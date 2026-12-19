@@ -57,9 +57,9 @@ val gitVersionCode: Int = versionCodeBase +
   hash 段永远反映 HEAD。例：tag `v12.1.0`、HEAD `abc1234` → 发版 APK 的 `versionName` =
   `12.1.0-abc1234`。
 - **永远不要**手改 `versionCode` / `versionName`，发版走 [`scripts/release.sh`](../scripts/release.sh)。
-- **历史与归档**：2026-12-19 起仓库公开发布于 GitHub，历史从单个提交重新开始（[DECISIONS.md](../DECISIONS.md)
-  ADR-046）；之前的 tag 与 changelog 只存在于私有归档。重置后的第一次发版，自动 changelog 只含初始提交之后的
-  提交，版本说明需手工补充。
+- **历史重置**：2026-12-19 起仓库公开发布于 GitHub，历史从单个提交重新开始（[DECISIONS.md](../DECISIONS.md)
+  ADR-046）；之前的 tag 与 changelog 未保留（私有 Gitea 仓库与旧历史均已删除）。重置后的第一次发版，自动 changelog
+  只含初始提交之后的提交，版本说明需手工补充。
 
 ---
 

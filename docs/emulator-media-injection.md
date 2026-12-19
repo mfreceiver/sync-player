@@ -124,7 +124,8 @@ fuser -k 2222/tcp                     # 停 SFTP（勿用 pkill，见坑 1）
 
 ## 基线版本构建
 
-复现「上一个版本」的行为时用 worktree 隔离，勿切主工作树：
+复现「上一个版本」的行为时用 worktree 隔离，勿切主工作树。只有历史重置（[DECISIONS.md](../DECISIONS.md)
+ADR-046）之后打出的 tag 存在于本仓库，重置之前的 tag 已不可用：
 
 ```bash
 git worktree add "$WORK/sync-vX.Y.Z" vX.Y.Z

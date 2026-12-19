@@ -3,7 +3,7 @@
 > 架构决策记录（ADR）。**只追加**：新决策加在文件末尾、编号递增；旧条目不改写，被取代时只在旧条目的「状态」行加一句「被 ADR-00X 取代」。
 > 每条只记「为什么这么选、放弃了什么」——怎么做在 [`ARCHITECTURE.md`](ARCHITECTURE.md) 与 [`docs/specs/`](docs/specs/)。
 > **红线**：本文件不得出现真实主机名、真实路径、账号或凭据，示例一律用 `<host>`、`<user>`、`<path>` 占位。
-> **引用说明**（2026-12-19）：过程文档（`docs/reviews/`、`docs/analysis/`、`docs/ocmar/`、`docs/automatic/`、`todo.md`）与公开历史重置之前的提交号不随公开仓库发布；旧条目里指向它们的路径/提交号只在私有归档中可查，按「只追加」约定不改写原文。见 ADR-046。
+> **引用说明**（2026-12-19）：过程文档（`docs/reviews/`、`docs/analysis/`、`docs/ocmar/`、`docs/automatic/`、`todo.md`）与公开历史重置之前的提交号不随公开仓库发布；旧条目里指向它们的路径/提交号已无处可查（旧历史未保留，见 ADR-046 的修订），按「只追加」约定不改写原文。见 ADR-046。
 
 ## 模板
 
@@ -1121,3 +1121,4 @@
   - 代价：本文件旧条目引用的提交号与过程文档路径在公开仓库中不可解析（见文首「引用说明」）；重置后的第一次发版，自动 changelog 只含初始提交之后的提交，版本说明需手工补充；GitHub 上旧的 Release 资产需另行归档。
   - 需要守住的不变量：`versionCodeBase` 只增不减；`origin` 必须指向 github.com（`release.sh` 从 `origin` 推导发布坐标）；归档分支、归档远端与 bundle 不得推到公开远端。
 - **影响文件**：`app/build.gradle.kts`、`scripts/release.sh`、`scripts/env.sh`、`scripts/setup-signing.sh`、`.gitignore`、`docs/release.md`、`README.md`、`LICENSE`、`SECURITY.md`、`NOTICE`
+- **修订（2026-12-19 同日）**：私有 Gitea 仓库已删除，旧历史不再保留任何归档——归档远端、本地 `archive/pre-github` 分支与 bundle 均已清除，148 个旧 tag 及其 changelog、GitHub 上旧的 Release（v13.2.0）及其资产随之不存在。上文决策第 2 条中关于归档的表述，以及「后果」里的「旧的 Release 资产需另行归档」与「归档分支、归档远端与 bundle 不得推到公开远端」，自本修订起作废（已无归档可推）。强推覆盖掉的旧提交对象在 GitHub 回收之前仍可能按提交号访问，需联系 GitHub Support 才能立即清除。
