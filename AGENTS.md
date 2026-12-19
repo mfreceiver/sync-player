@@ -81,3 +81,4 @@ python3 scripts/arch_check.py # 仅快速检查 app/src/main/java 依赖方向�
 5. **结构化错误不回退到 Throwable.message**：UI 用错误码→资源文案。
 6. **删除 fail-closed**：文件存在性探测失败时保留 DB 行，绝不按"猜测不存在"删除。
 7. **公开仓库卫生**：仓库公开可见——不提交内部主机名/地址、个人绝对路径、凭据、过程文档与本地 agent 元数据（`.gitignore` 已拦截签名材料与 `.sisyphus/`）；提交前用 `git diff --cached` 自查。
+8. **凭据与远端 URL 纪律**：凭据只经凭据助手（如 `git credential fill` / `gh auth token`）按需取得，经 stdin 配置流或请求头传递，绝不进 argv、文件或日志；git 远端 URL 严禁携带 userinfo（`user:token@`），脚本打印远端 URL 前须先脱敏（如 `sed -E 's#(://)[^/@]+@#\1***@#'`）；不在会话/日志中回显未脱敏的远端 URL、环境文件或真实密钥。

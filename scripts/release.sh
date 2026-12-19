@@ -91,7 +91,7 @@ github_publish() {
   origin="$(git remote get-url origin)"
   repo="${origin#*github.com[:/]}"; repo="${repo%.git}"; repo="${repo%/}"
   [[ "$origin" == *github.com* && "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] ||
-    { echo "❌ 无法从 origin 解析 GitHub 仓库（owner/repo）: $origin" >&2; return 1; }
+    { echo "❌ 无法从 origin 解析 GitHub 仓库（owner/repo）: $(printf '%s' "$origin" | sed -E 's#(://)[^/@]+@#\1***@#')" >&2; return 1; }
   GITHUB_REPO="$repo"
   RELEASE_URL="https://github.com/$GITHUB_REPO/releases/tag/$TAG"
   [[ -f "dist/$APK_NAME" ]] || { echo "❌ 未找到 dist/$APK_NAME" >&2; ls dist 2>/dev/null >&2; return 1; }
