@@ -1,0 +1,453 @@
+package cn.vectory.syncplayer.player
+
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.Lifecycle
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import cn.vectory.syncplayer.NoOpTestApp
+import cn.vectory.syncplayer.R
+import cn.vectory.syncplayer.data.local.entity.VideoItemEntity
+import cn.vectory.syncplayer.data.model.OrientationPreference
+import cn.vectory.syncplayer.playback.actions.UndoResult
+import io.mockk.clearMocks
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.runs
+import io.mockk.verify
+import io.mockk.verifyOrder
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Pins the wiring of [PlayerScreen] — which ViewModel / ExoPlayer calls the screen makes, in
+ * which order, and how its own state evolves — behind the [createPlayer] seam. Every case
+ * asserts on calls and state only: no structure, no user-facing text, so the screen body can
+ * be reorganised freely as long as the behaviour is kept.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = NoOpTestApp::class)
+class PlayerScreenWiringTest {
+
+    @get:Rule
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    private lateinit var exoPlayer: ExoPlayer
+    private lateinit var viewModel: PlayerViewModel
+    private val addedListeners = mutableListOf<Player.Listener>()
+    private val uiState = MutableStateFlow(PlayerUiState())
+    private val gestureSeekState = MutableStateFlow(GestureSeekUiState())
+    private val overlayState = MutableStateFlow(PlayerOverlayUiState())
+    private val orientationPreference = MutableStateFlow<OrientationPreference?>(null)
+    private val progressScrubState = MutableStateFlow(ProgressScrubUiState())
+    private val seekPresentation = MutableStateFlow(SeekPresentation())
+    private val currentPosition = MutableStateFlow(0L)
+    private var playerPosition = 0L
+    private var exits = 0
+
+    @Before
+    fun setUp() {
+        exoPlayer = mockk(relaxed = true)
+        viewModel = mockk(relaxed = true)
+        addedListeners.clear()
+        every { exoPlayer.currentPosition } returns POSITION_MS
+        every { exoPlayer.duration } returns DURATION_MS
+        every { exoPlayer.isPlaying } returns false
+        every { exoPlayer.playWhenReady } returns false
+        every { exoPlayer.currentMediaItem } returns null
+        every { exoPlayer.applicationLooper } returns Looper.getMainLooper()
+        every { exoPlayer.addListener(capture(addedListeners)) } just runs
+        every { viewModel.uiState } returns uiState
+        every { viewModel.gestureSeekState } returns gestureSeekState
+        every { viewModel.overlayState } returns overlayState
+        every { viewModel.orientationPreference } returns orientationPreference
+        every { viewModel.progressScrubState } returns progressScrubState
+        every { viewModel.seekPresentation } returns seekPresentation
+        every { viewModel.currentPosition } returns currentPosition
+        every { viewModel.pendingSeekCommit } returns null
+        every { viewModel.consumeRestorePosition(any()) } returns 0L
+        composeRule.setContent {
+            PlayerScreen(
+                viewModel = viewModel,
+                videoItemId = VIDEO_ID,
+                onExit = { exits++ },
+                createPlayer = { exoPlayer },
+            )
+        }
+    }
+
+    @Test
+    fun `ON_STOP pauses clears the autoplay intent and saves progress for the current media`() {
+        showVideo(7L)
+        verify(exactly = 1) { exoPlayer.play() }
+
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+
+        verify(exactly = 1) { exoPlayer.pause() }
+        verify(exactly = 1) { viewModel.saveProgress(POSITION_MS, DURATION_MS, videoId = 7L) }
+
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        showVideo(8L)
+
+        verify(exactly = 2) { exoPlayer.prepare() }
+        // Only item 7 autoplayed: the stop cleared the intent before item 8 was prepared.
+        verify(exactly = 1) { exoPlayer.play() }
+    }
+
+    @Test
+    fun `EOF advances with autoplay forced on and records the auto switch time`() {
+        val listener = screenListener()
+        showVideo(7L)
+        every { viewModel.getNextVideoId() } returns 8L
+        // A system pause clears the intent first, so item 8 can only start because EOF forced it back on.
+        listener.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
+        listener.onPlaybackStateChanged(Player.STATE_ENDED)
+
+        verifyOrder {
+            viewModel.saveProgress(POSITION_MS, DURATION_MS, videoId = 7L)
+            exoPlayer.pause()
+            viewModel.loadVideo(8L)
+        }
+        verify(exactly = 1) { viewModel.updateAutoSwitchTime() }
+        verify(exactly = 1) { exoPlayer.pause() }
+
+        showVideo(8L)
+
+        // Item 7 via the initial intent, item 8 via EOF after that intent had been cleared.
+        verify(exactly = 2) { exoPlayer.play() }
+    }
+
+    @Test
+    fun `EOF without a next item exits exactly once even if the callback repeats`() {
+        val listener = screenListener()
+        showVideo(7L)
+        every { viewModel.getNextVideoId() } returns null
+
+        listener.onPlaybackStateChanged(Player.STATE_ENDED)
+        listener.onPlaybackStateChanged(Player.STATE_ENDED)
+        uiState.value = uiState.value.copy(queueExhausted = true)
+        composeRule.waitForIdle()
+
+        assertEquals(1, exits)
+    }
+
+    @Test
+    fun `system pause is adopted into the autoplay intent while a user request is ignored`() {
+        val listener = screenListener()
+        showVideo(7L)
+
+        listener.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
+        showVideo(8L)
+        listener.onPlayWhenReadyChanged(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        showVideo(9L)
+
+        verify(exactly = 3) { exoPlayer.prepare() }
+        // Only item 7 (initial intent): the focus loss was adopted, the user request was not.
+        verify(exactly = 1) { exoPlayer.play() }
+    }
+
+    @Test
+    fun `manual switch saves outgoing progress then pauses then loads the target`() {
+        showVideo(7L)
+        every { viewModel.getNextVideoId() } returns 8L
+
+        composeRule.onNodeWithTag("player_aurora_next_video").performClick()
+
+        verifyOrder {
+            viewModel.showOverlay(PlayerOverlay.Next)
+            viewModel.saveProgress(POSITION_MS, DURATION_MS, videoId = 7L)
+            exoPlayer.pause()
+            viewModel.loadVideo(8L)
+        }
+        verify(exactly = 0) { viewModel.updateAutoSwitchTime() }
+
+        // The button path is not debounced — only the gesture NEXT zone has the 500 ms guard.
+        composeRule.onNodeWithTag("player_aurora_next_video").performClick()
+        verify(exactly = 2) { viewModel.loadVideo(8L) }
+    }
+
+    @Test
+    fun `manual switch reads the play state before pausing`() {
+        val listener = screenListener()
+        showVideo(7L)
+        every { viewModel.getNextVideoId() } returns 8L
+        var playWhenReady = false
+        every { exoPlayer.playWhenReady } answers { playWhenReady }
+        every { exoPlayer.pause() } answers { playWhenReady = false }
+        // The intent is cleared, but the user is playing: the switch must carry "playing" over.
+        listener.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
+        playWhenReady = true
+
+        composeRule.onNodeWithTag("player_aurora_next_video").performClick()
+        showVideo(8L)
+
+        // Item 7 via the initial intent; item 8 because the switch read "playing" before pausing.
+        verify(exactly = 2) { exoPlayer.play() }
+    }
+
+    @Test
+    fun `disposing saves progress before releasing and removes the listener exactly once`() {
+        val listener = screenListener()
+        showVideo(7L)
+        uiState.value = uiState.value.copy(playbackSpeed = 1.5f)
+        uiState.value = uiState.value.copy(currentGainDb = 3f)
+        uiState.value = uiState.value.copy(duration = 100L)
+        composeRule.waitForIdle()
+        verify(exactly = 1) { exoPlayer.addListener(listener) }
+
+        composeRule.activityRule.scenario.close()
+
+        verifyOrder {
+            viewModel.saveProgress(POSITION_MS, DURATION_MS, videoId = 7L)
+            exoPlayer.release()
+        }
+        // Once from the ON_STOP observer while the activity is being destroyed, once from disposal.
+        verify(exactly = 2) { viewModel.saveProgress(POSITION_MS, DURATION_MS, videoId = 7L) }
+        verify(exactly = 1) { exoPlayer.removeListener(listener) }
+        verify(exactly = 1) { exoPlayer.release() }
+    }
+
+    @Test
+    fun `back press exits once and leaves the progress save to disposal`() {
+        showVideo(7L)
+
+        pressBack()
+        pressBack()
+
+        assertEquals(1, exits)
+        verify(exactly = 0) { viewModel.saveProgress(any(), any(), any()) }
+        verify(exactly = 1) { exoPlayer.pause() }
+
+        composeRule.activityRule.scenario.close()
+
+        // ON_STOP observer + disposal; doExit itself never saved (asserted above).
+        verify(exactly = 2) { viewModel.saveProgress(POSITION_MS, DURATION_MS, videoId = 7L) }
+    }
+
+    @Test
+    fun `back closes the settings panel before exiting`() {
+        showVideo(7L)
+        openSettingsPanel()
+
+        pressBack()
+
+        assertEquals(0, exits)
+        composeRule.onNodeWithTag("player_aurora_settings_panel").assertDoesNotExist()
+    }
+
+    @Test
+    fun `settings panel closes when controls hide`() {
+        showVideo(7L)
+        openSettingsPanel()
+
+        uiState.value = uiState.value.copy(showControls = false)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("player_aurora_settings_panel").assertDoesNotExist()
+    }
+
+    @Test
+    fun `error event is cleared after its snackbar and a new sequence is shown again`() {
+        uiState.value = uiState.value.copy(error = ErrorEvent("first", seq = 1L))
+        composeRule.waitForIdle()
+        advancePastSnackbarDuration()
+
+        verify(exactly = 1) { viewModel.clearError(1L) }
+
+        uiState.value = uiState.value.copy(error = ErrorEvent("second", seq = 2L))
+        composeRule.waitForIdle()
+        advancePastSnackbarDuration()
+
+        verify(exactly = 1) { viewModel.clearError(2L) }
+    }
+
+    @Test
+    fun `undo action targets the video captured at toggle time`() {
+        showVideo(7L)
+        every { viewModel.toggleTrashed(any()) } answers { firstArg<(Long) -> Unit>().invoke(7L) }
+        coEvery { viewModel.undoDelete(any()) } returns UndoResult.Success
+        openSettingsPanel()
+        // The recycle row sits below the fold of the panel on a small screen.
+        composeRule.onNodeWithTag("player_aurora_recycle_action").performScrollTo()
+        // The undo confirmation only stays up for a fixed window and automatic idling would
+        // run straight through it before the action can be clicked: drive the clock by hand.
+        composeRule.mainClock.autoAdvance = false
+
+        composeRule.onNodeWithTag("player_aurora_recycle_action").performClick()
+        val undoLabel = composeRule.activity.getString(R.string.undo_action)
+        advanceUntil { composeRule.onAllNodesWithText(undoLabel).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText(undoLabel).performClick()
+        composeRule.mainClock.advanceTimeBy(FRAME_SETTLE_MS)
+
+        coVerify(exactly = 1) { viewModel.undoDelete(expectedId = 7L) }
+    }
+
+    @Test
+    fun `progress poll keeps writing progress while the player plays and stops once it does not`() {
+        showVideo(7L)
+        var playing = true
+        var progressWrites = 0
+        every { exoPlayer.isPlaying } answers { playing }
+        every { viewModel.updatePlaybackProgress(any(), any(), any()) } answers { progressWrites++ }
+        composeRule.mainClock.autoAdvance = false
+
+        // The composition key says "playing"; only the live player can end the poll (AND-063).
+        uiState.value = uiState.value.copy(isPlaying = true)
+        composeRule.mainClock.advanceTimeBy(POLL_WINDOW_MS)
+        val writesWhilePlaying = progressWrites
+
+        playing = false
+        composeRule.mainClock.advanceTimeBy(POLL_WINDOW_MS)
+
+        assertTrue(writesWhilePlaying > 0)
+        assertEquals(writesWhilePlaying, progressWrites)
+    }
+
+    @Test
+    fun `progress poll stops rewriting the gesture position once a gesture seek starts`() {
+        val gestureView = startGestureSeekMidPoll()
+
+        // GesturePlayerView offsets its seek target from currentPosition: the base has to stay
+        // where playback was when the gesture began, not follow the player underneath it.
+        assertEquals(1_000L, gestureView.currentPosition)
+        // Only the gesture view write is held back; the poll itself keeps feeding progress.
+        verify { viewModel.updatePlaybackProgress(5_000L, DURATION_MS, videoId = VIDEO_ID) }
+    }
+
+    @Test
+    fun `progress poll resumes rewriting the gesture position once the gesture seek ends`() {
+        val gestureView = startGestureSeekMidPoll()
+        assertEquals(1_000L, gestureView.currentPosition)
+
+        playerPosition = 9_000L
+        gestureSeekState.value = gestureSeekState.value.copy(isSeeking = false)
+        composeRule.mainClock.advanceTimeBy(POLL_WINDOW_MS)
+
+        assertEquals(9_000L, gestureView.currentPosition)
+    }
+
+    /**
+     * Drives the poll by hand from 1 s, then starts a gesture seek while the player has already
+     * moved on to 5 s. Playback itself does not change, so only the live gesture flag can tell
+     * the running poll to hold the position base. Returns the screen's [GesturePlayerView].
+     */
+    private fun startGestureSeekMidPoll(): GesturePlayerView {
+        showVideo(7L)
+        playerPosition = 1_000L
+        var pollTicks = 0
+        every { exoPlayer.isPlaying } returns true
+        every { exoPlayer.currentPosition } answers { playerPosition }
+        every { viewModel.updatePlaybackProgress(any(), any(), any()) } answers { pollTicks++ }
+        composeRule.mainClock.autoAdvance = false
+
+        uiState.value = uiState.value.copy(isPlaying = true)
+        composeRule.mainClock.advanceTimeBy(POLL_WINDOW_MS)
+        val gestureView = gestureView()
+        assertEquals(1_000L, gestureView.currentPosition)
+
+        gestureSeekState.value = gestureSeekState.value.copy(isSeeking = true)
+        // A tick that falls due in the frame of the change still runs before that frame's
+        // recomposition, so let two more ticks pass — the player still at 1 s — before playback
+        // moves on. From then on only the live flag can hold the position base.
+        val ticksAtGestureStart = pollTicks
+        advanceUntil { pollTicks >= ticksAtGestureStart + 2 }
+
+        playerPosition = 5_000L
+        composeRule.mainClock.advanceTimeBy(POLL_WINDOW_MS)
+        return gestureView
+    }
+
+    /**
+     * The screen builds its [GesturePlayerView] itself; it is looked up in the view tree only to
+     * read the position base the poll writes.
+     */
+    private fun gestureView(): GesturePlayerView {
+        fun find(view: View): GesturePlayerView? {
+            if (view is GesturePlayerView) return view
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) find(view.getChildAt(i))?.let { return it }
+            }
+            return null
+        }
+        return requireNotNull(find(composeRule.activity.findViewById(android.R.id.content))) {
+            "GesturePlayerView is not in the view tree"
+        }
+    }
+
+    /**
+     * The listener PlayerScreen registers on the player. PlayerView registers its own listener
+     * too, so ours is identified by behaviour: only it forwards is-playing to the ViewModel.
+     */
+    private fun screenListener(): Player.Listener {
+        clearMocks(viewModel, recordedCalls = true, answers = false)
+        return addedListeners.first { listener ->
+            listener.onIsPlayingChanged(true)
+            runCatching { verify(exactly = 1) { viewModel.setPlaying(true) } }.isSuccess
+        }
+    }
+
+    private fun showVideo(id: Long) {
+        uiState.value = uiState.value.copy(
+            videoItem = VideoItemEntity(
+                id = id,
+                relativePath = "dir/$id.mp4",
+                fileName = "$id.mp4",
+                fileSize = 1L,
+            ),
+        )
+        composeRule.waitForIdle()
+    }
+
+    private fun openSettingsPanel() {
+        composeRule.onNodeWithTag("player_aurora_open_settings").performClick()
+        composeRule.onNodeWithTag("player_aurora_settings_panel").assertExists()
+    }
+
+    private fun pressBack() {
+        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+    }
+
+    private fun advancePastSnackbarDuration() {
+        composeRule.mainClock.advanceTimeBy(SNACKBAR_WINDOW_MS)
+        composeRule.waitForIdle()
+    }
+
+    /** Advances the hand-driven clock in small steps until [condition] holds (autoAdvance off). */
+    private fun advanceUntil(timeoutMs: Long = STEP_LIMIT_MS, condition: () -> Boolean) {
+        var elapsed = 0L
+        while (!condition() && elapsed < timeoutMs) {
+            composeRule.mainClock.advanceTimeBy(STEP_MS)
+            elapsed += STEP_MS
+        }
+        assertTrue("condition not met within ${timeoutMs}ms of virtual time", condition())
+    }
+
+    private companion object {
+        const val VIDEO_ID = 7L
+        const val POSITION_MS = 12_000L
+        const val DURATION_MS = 120_000L
+        const val SNACKBAR_WINDOW_MS = 10_000L
+        const val FRAME_SETTLE_MS = 300L
+        const val POLL_WINDOW_MS = 1_000L
+        const val STEP_MS = 100L
+        const val STEP_LIMIT_MS = 900L
+    }
+}

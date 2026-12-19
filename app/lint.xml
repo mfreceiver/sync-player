@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Lint 的局部豁免。只按文件路径或依赖 jar 名缩小范围；全局开关仍然只在 app/build.gradle.kts 的 lint { } 里。
+
+  - TrustAllX509TrustManager：bcpkix-jdk18on 1.87 自带 org.bouncycastle.est.jcajce.JcaJceUtils$1
+    （EST 客户端工具里 checkServerTrusted 为空的 X509TrustManager）。bcpkix 只作为 sshj 的依赖留在
+    classpath 上（本应用只用密码认证，不走 EST）；按 jar 名忽略，app 源码里的同类问题照常报出。
+-->
+<lint>
+    <issue id="TrustAllX509TrustManager">
+        <ignore regexp="bcpkix-jdk18on" />
+    </issue>
+</lint>

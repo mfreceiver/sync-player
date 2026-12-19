@@ -1,0 +1,107 @@
+# config/detekt/detekt.yml — detekt 2.0 配置（配合 buildUponDefaultConfig = true）
+#
+# 只写**覆盖项**；未列出的规则/阈值沿用 detekt 自带默认配置
+# （完整默认值可用 `./gradlew :app:detektGenerateConfig` 重新生成对照，不要提交生成结果）。
+#
+# 门禁跑的是**带类型解析**的两个任务（见 app/build.gradle.kts 与 scripts/check.sh）：
+#   ./gradlew :app:detektDebug          → src/main
+#   ./gradlew :app:detektDebugUnitTest  → src/test
+# 只有带类型解析的任务才会执行标注了 RequiresAnalysisApi 的规则（LongParameterList、UnusedImport、
+# UnsafeCallOnNullableType 等）；不带 classpath 的 `detekt` 任务会**静默跳过**这些规则，不能当门禁。
+#
+# 存量债务只在基线里豁免，新增违规必须失败。基线按编译目标拆成两个文件（插件以 detekt {} 的 baseline 路径为前缀派生）：
+#   app/detekt-baseline-debug.xml         ← src/main   ← ./gradlew :app:detektBaselineDebug
+#   app/detekt-baseline-debugUnitTest.xml ← src/test   ← ./gradlew :app:detektBaselineDebugUnitTest
+# 刷新后评审 diff 再提交（只应收窄或随重构移动）。禁止对全库跑自动格式化（autoCorrect=false）。
+# 不要提交 app/detekt-baseline.xml：那是 plain `detekt`/`detektBaseline` 任务的 light 模式产物，只在按目标的基线
+# 文件缺失时才会被回退使用，且不覆盖类型解析规则。
+#
+# 基线语义是「规则:文件名:签名」ID 的**集合**（不计数）：同文件、同签名（如同一个类里另一个 `catch (e: Exception)`）
+# 的新增违规会被既有条目一并豁免——这是 detekt 基线的固有局限；新函数/新行内容（新签名）仍会失败。
+#
+# 单测规则覆盖说明（`buildUponDefaultConfig = true`）：
+# - `TooManyFunctions` 与 `TooGenericExceptionCaught` 保留上游自带的 `**/test/**` 排除，仅作用于 src/main；
+# - 其余核心规则（如 `LongMethod`、`LongParameterList`、`CyclomaticComplexMethod`、`ComplexCondition`、
+#   `NestedBlockDepth`、`ReturnCount`、`SwallowedException`、`EmptyCatchBlock`、`MaxLineLength`）均对 `:app:detektDebugUnitTest` 生效。
+#
+# 报告：app/build/reports/detekt/debug.{html,md}（src/main）、debugUnitTest.{html,md}（src/test）
+
+config:
+  # 配置写错（未知规则/属性、阈值类型错误）直接失败，而不是静默忽略
+  validation: true
+  warningsAsErrors: false
+
+complexity:
+  active: true
+  LongMethod:
+    active: true
+    allowedLines: 60
+  LongParameterList:
+    active: true
+    allowedFunctionParameters: 5
+    allowedConstructorParameters: 6
+    ignoreDefaultParameters: false
+    ignoreDataClasses: true
+    # Compose 组件通过参数做状态提升，参数多是框架惯例而非设计问题
+    ignoreAnnotated: ['Composable']
+  ComplexCondition:
+    active: true
+    allowedConditions: 3
+  NestedBlockDepth:
+    active: true
+    allowedDepth: 4
+  CyclomaticComplexMethod:
+    active: true
+    allowedComplexity: 14
+  TooManyFunctions:
+    active: true
+    allowedFunctionsPerFile: 11
+    allowedFunctionsPerClass: 11
+    allowedFunctionsPerInterface: 11
+    allowedFunctionsPerObject: 11
+    allowedFunctionsPerEnum: 11
+  LargeClass:
+    active: true
+    allowedLines: 600
+
+exceptions:
+  active: true
+  SwallowedException:
+    active: true
+  TooGenericExceptionCaught:
+    active: true
+
+potential-bugs:
+  active: true
+
+style:
+  active: true
+  MaxLineLength:
+    active: true
+    maxLineLength: 120
+  ReturnCount:
+    active: true
+    max: 2
+    # 卫语句（函数体顶层的 `if (x) return …`）是降低嵌套的惯用写法，不计入 return 数
+    excludeGuardClauses: true
+  # Compose 界面代码大量使用 dp/sp 字面量，Android Kotlin 风格指南也不要求命名常量
+  MagicNumber:
+    active: false
+  # Compose 约定对 androidx.compose.foundation.layout / material3 / runtime 使用星号导入
+  # （Android Studio 默认代码风格同样如此），强制展开只会与 IDE 自动导入互相打架
+  WildcardImport:
+    active: false
+
+coroutines:
+  active: true
+  # 项目约定通过 Hilt 注入 @IoDispatcher 等 CoroutineDispatcher（见 AGENTS.md「Performance」），
+  # 提供 dispatcher 的模块本身必须直接引用 Dispatchers.IO，此规则与约定冲突
+  InjectDispatcher:
+    active: false
+
+naming:
+  active: true
+  FunctionNaming:
+    active: true
+    # Compose 约定：@Composable 函数以大写开头（是 UI 组件，不是普通函数）
+    ignoreAnnotated: ['Composable']

@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "note": "架构违例白名单（只减不增）。条目格式与规则见 scripts/arch_check.py；不绑定行号。修复旧债后运行 `python3 scripts/arch_check.py --prune-baseline` 删减过时条目；禁止手工新增条目（新增违例会直接使检查失败）。",
+  "rules": {
+    "layering": [],
+    "scc_cycle": [],
+    "legacy_storage_port": [],
+    "module_outside_di": [],
+    "screen_progress_subscription": []
+  }
+}

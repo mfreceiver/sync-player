@@ -1,0 +1,243 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ArrayPrimitive:AuroraCoarsePreviewPositionTest.kt:AuroraCoarsePreviewPositionTest$arrayOf(0)</ID>
+    <ID>ComplexCondition:SeekPreviewEngineTest.kt:SeekPreviewEngineTest$e.stackTrace.any { it.className == "_COROUTINE._BOUNDARY" } &amp;&amp; e.cause != null &amp;&amp; e.cause!!.javaClass == e.javaClass &amp;&amp; e.cause!!.message == e.message</ID>
+    <ID>EmptyFunctionBlock:ChunkedEncryptSinkTest.kt:ChunkedEncryptSinkTest.&lt;no name provided&gt;${}</ID>
+    <ID>EmptyFunctionBlock:CryptoRoundtripTest.kt:CryptoRoundtripTest.ByteHandle${}</ID>
+    <ID>EmptyFunctionBlock:SyncDownloadPipelineAttemptGateTest.kt:SyncDownloadPipelineAttemptGateTest.&lt;no name provided&gt;${}</ID>
+    <ID>EmptyFunctionBlock:VolumeSpaceReservationTest.kt:VolumeSpaceReservationTest.StaticSpacePort${}</ID>
+    <ID>ExceptionRaisedInUnexpectedLocation:SyncDownloadPipelineVolumeTest.kt:FakeSyncStoragePort$override suspend fun finalize: Boolean</ID>
+    <ID>IgnoredReturnValue:BrowserContentCoordinatorTest.kt:BrowserContentCoordinatorTest$getSubFolders("videos")</ID>
+    <ID>IgnoredReturnValue:BrowserViewModelErrorTest.kt:BrowserViewModelErrorTest$getSubFolders("videos")</ID>
+    <ID>LargeClass:BrowseItemBuilderTest.kt:BrowseItemBuilderTest</ID>
+    <ID>LargeClass:SearchViewModelTest.kt:SearchViewModelTest</ID>
+    <ID>LargeClass:SeekPreviewEngineTest.kt:SeekPreviewEngineTest</ID>
+    <ID>LargeClass:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest</ID>
+    <ID>LargeClass:SyncPreviewViewModelTest.kt:SyncPreviewViewModelTest</ID>
+    <ID>LargeClass:SyncServiceDrainCoordinatorTest.kt:SyncServiceDrainCoordinatorTest</ID>
+    <ID>LargeClass:SyncSourceRepositoryTest.kt:SyncSourceRepositoryTest</ID>
+    <ID>LargeClass:UndoDeleteUseCaseTest.kt:UndoDeleteUseCaseTest</ID>
+    <ID>LongMethod:SeekPreviewEngineTest.kt:SeekPreviewEngineTest$@Test fun `retired session closes before the pending request takes the ephemeral path`</ID>
+    <ID>LongMethod:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest$@Test fun `a cancelled begin whose reclaim runs after a newer install leaves the newer session untouched`</ID>
+    <ID>LongMethod:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest$@Test fun `cancelling a superseded begin never retires the newer session`</ID>
+    <ID>LongMethod:SyncDownloadPipelineAttemptGateTest.kt:SyncDownloadPipelineAttemptGateTest$@Test fun `cancellation after DB commit skips extractor and keeps committed row and final`</ID>
+    <ID>LongMethod:SyncDownloadPipelineTest.kt:SyncDownloadPipelineTest$@Test fun `orphan ciphertext is not reclaimed by next download`</ID>
+    <ID>LongParameterList:AuroraPreviewOffsetTest.kt:AuroraPreviewOffsetTest$private fun geometry: PreviewGeometry</ID>
+    <ID>LongParameterList:BrowseItemBuilderTest.kt:BrowseItemBuilderTest$private fun childStat: ChildVideoStat</ID>
+    <ID>LongParameterList:BrowseItemBuilderTest.kt:BrowseItemBuilderTest$private fun descStat: DescendantFilterStat</ID>
+    <ID>LongParameterList:BrowseItemBuilderTest.kt:BrowseItemBuilderTest$private fun dirInput: BrowseItemBuilder.Input</ID>
+    <ID>LongParameterList:BrowseItemBuilderTest.kt:BrowseItemBuilderTest$private fun fileInput: BrowseItemBuilder.Input</ID>
+    <ID>LongParameterList:BrowseItemBuilderTest.kt:BrowseItemBuilderTest$private fun flat: FlatItemWithPlayback</ID>
+    <ID>LongParameterList:BrowseItemBuilderTest.kt:BrowseItemBuilderTest$private fun vid: VideoItemEntity</ID>
+    <ID>LongParameterList:BrowserContentStateTest.kt:BrowserContentStateTest$private fun state</ID>
+    <ID>LongParameterList:ScanStorageProbeTest.kt:ScanStorageProbeTest$private fun StorageRow</ID>
+    <ID>LongParameterList:SeekPreviewEngineTest.kt:SeekPreviewEngineTest.FakeDecoder</ID>
+    <ID>LongParameterList:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest$private fun newExtractor</ID>
+    <ID>LongParameterList:SyncServiceDrainCoordinatorTest.kt:SyncServiceDrainCoordinatorTest$private fun kit: Kit</ID>
+    <ID>LongParameterList:SyncServiceDrainCoordinatorTest.kt:SyncServiceDrainCoordinatorTest.Kit</ID>
+    <ID>LongParameterList:VideoItemDaoPathSemanticsTest.kt:VideoItemDaoPathSemanticsTest$private fun insert: Long</ID>
+    <ID>MapGetWithNotNullAssertionOperator:SyncDownloadPipelineAttemptGateTest.kt:SyncDownloadPipelineAttemptGateTest$rows[4242L]!!</ID>
+    <ID>MapGetWithNotNullAssertionOperator:SyncDownloadPipelineAttemptGateTest.kt:SyncDownloadPipelineAttemptGateTest$rows[42L]!!</ID>
+    <ID>MaxLineLength:Audit20260913V4ImageViewerErrorAndSaveTest.kt:Audit20260913V4ImageViewerErrorAndSaveTest$fun</ID>
+    <ID>MaxLineLength:Audit20260913V5SkippedCountTest.kt:Audit20260913V5SkippedCountTest$"(captured=${partialFmtArgs}, escaped=${scopeEscapes.map { it.javaClass.simpleName + ":" + it.message }})"</ID>
+    <ID>MaxLineLength:AuroraPreviewOffsetTest.kt:AuroraPreviewOffsetTest$assertEquals(324.5f, geometry(0.5f, rootWidthPx = root, navigationLeftPx = navLeft, navigationRightPx = navRight, edgePaddingPx = 64f, nominalPreviewWidthPx = 368f).offsetXPx, 0f)</ID>
+    <ID>MaxLineLength:AuroraPreviewOffsetTest.kt:AuroraPreviewOffsetTest$assertEquals(586f, geometry(1f, rootWidthPx = root, navigationLeftPx = navLeft, navigationRightPx = navRight, edgePaddingPx = 64f, nominalPreviewWidthPx = 368f).offsetXPx, 0f)</ID>
+    <ID>MaxLineLength:AuroraPreviewOffsetTest.kt:AuroraPreviewOffsetTest$assertEquals(63f, geometry(0f, rootWidthPx = root, navigationLeftPx = navLeft, navigationRightPx = navRight, edgePaddingPx = 64f, nominalPreviewWidthPx = 368f).offsetXPx, 0f)</ID>
+    <ID>MaxLineLength:AuroraPreviewOffsetTest.kt:AuroraPreviewOffsetTest$val g = geometry(0.5f, rootWidthPx = 240f, navigationLeftPx = 40f, navigationRightPx = 40f, nominalPreviewWidthPx = 184f)</ID>
+    <ID>MaxLineLength:AuroraPreviewOffsetTest.kt:AuroraPreviewOffsetTest$val g = geometry(0f, rootWidthPx = 1080f, navigationLeftPx = 48f, edgePaddingPx = 56f, nominalPreviewWidthPx = 368f)</ID>
+    <ID>MaxLineLength:AuroraPreviewOffsetTest.kt:AuroraPreviewOffsetTest$val g = geometry(fraction, rootWidthPx = 300f, navigationLeftPx = 40f, navigationRightPx = 40f, edgePaddingPx = 160f)</ID>
+    <ID>MaxLineLength:AuroraPreviewOffsetTest.kt:AuroraPreviewOffsetTest$val g = geometry(fraction, rootWidthPx = root, navigationLeftPx = navLeft, navigationRightPx = navRight, edgePaddingPx = 64f, nominalPreviewWidthPx = 368f)</ID>
+    <ID>MaxLineLength:BiometricAuthManagerTest.kt:BiometricAuthManagerTest$biometricManager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)</ID>
+    <ID>MaxLineLength:BrowserViewModelErrorTest.kt:BrowserViewModelErrorTest$assertEquals(FirstRunState.NEEDS_SOURCE, (vm.startupState.value as SubscriptionState.Ready&lt;BrowserStartupData&gt;).data.firstRun)</ID>
+    <ID>MaxLineLength:DatabaseV6Test.kt:DatabaseV6Test$assertEquals(listOf(initial.remoteRelativePath), db.scanStagingDao().getEntries(scanId).map { it.remoteRelativePath })</ID>
+    <ID>MaxLineLength:DualVolumeSyncStoragePortTest.kt:DualVolumeSyncStoragePortTest$every { systemVolume.getDescription(context) } returnsMany listOf(candidate.dir.path, candidate.uuid.uppercase())</ID>
+    <ID>MaxLineLength:DualVolumeSyncStoragePortTest.kt:DualVolumeSyncStoragePortTest$fun</ID>
+    <ID>MaxLineLength:ImageMetadataExtractorTest.kt:ImageMetadataExtractorTest$val sut = ImageMetadataExtractor(videoRepository, storeLazy, TestDatasetIdSource, context, decoder, ConstDateReader(1L))</ID>
+    <ID>MaxLineLength:ImageMetadataExtractorTest.kt:ImageMetadataExtractorTest$val sut = ImageMetadataExtractor(videoRepository, storeLazy, TestDatasetIdSource, context, decoder, NullDateReader)</ID>
+    <ID>MaxLineLength:ImageMetadataExtractorTest.kt:ImageMetadataExtractorTest$val sut = ImageMetadataExtractor(videoRepository, storeLazy, TestDatasetIdSource, context, decoder, throwingReader)</ID>
+    <ID>MaxLineLength:LocalCopyRemovalTest.kt:LocalCopyRemovalTest$assertTrue(runCatching { fileOperations.commitFolderRemoval(snapshot) }.exceptionOrNull() is IllegalStateException)</ID>
+    <ID>MaxLineLength:LocalCopyRemovalTest.kt:LocalCopyRemovalTest$assertTrue(runCatching { fileOperations.commitFolderRemoval(snapshot) }.exceptionOrNull() is RemovalScopeChanged)</ID>
+    <ID>MaxLineLength:LocalCopyRemovalTest.kt:LocalCopyRemovalTest$assertTrue(runCatching { fileOperations.prepareFolderRemoval("album") }.exceptionOrNull() is RemovalScopeChanged)</ID>
+    <ID>MaxLineLength:LocalCopyRemovalTest.kt:LocalCopyRemovalTest$assertTrue(runCatching { fileOperations.prepareFolderRemoval(path) }.exceptionOrNull() is RemovalScopeChanged)</ID>
+    <ID>MaxLineLength:MediaContentProviderTest.kt:MediaContentProviderTest$val</ID>
+    <ID>MaxLineLength:MediaFileStoreRefTest.kt:MediaFileStoreRefTest$val existing = StorageRef(83L, VolumeIds.external("card-1"), datasetId, "g", StorageFormat.CTR_V2, ByteArray(8), 1L)</ID>
+    <ID>MaxLineLength:OrphanRebuildContractTest.kt:OrphanRebuildContractTest$coVerify(exactly = 0) { store.deleteRef(any()); store.deleteThumb(any&lt;StorageRef&gt;()); repository.deleteMediaRecord(any()) }</ID>
+    <ID>MaxLineLength:OrphanRebuildContractTest.kt:OrphanRebuildContractTest$val external = row.copy(volumeId = "external:card", storageFormat = "CTR_V2", iv = ByteArray(8), generation = "old")</ID>
+    <ID>MaxLineLength:PlayerViewModelLoadVideoTest.kt:PlayerViewModelLoadVideoTest$advanceUntilIdle()</ID>
+    <ID>MaxLineLength:PlayerViewModelLoadVideoTest.kt:PlayerViewModelLoadVideoTest$coEvery { playbackRepository.getByVideoId(1L) } returns PlaybackRecordEntity(videoItemId = 1L, position = 10_000L, duration = 60_000L)</ID>
+    <ID>MaxLineLength:PlayerViewModelLoadVideoTest.kt:PlayerViewModelLoadVideoTest$coEvery { playbackRepository.getByVideoId(2L) } returns PlaybackRecordEntity(videoItemId = 2L, position = 5_000L, duration = 60_000L)</ID>
+    <ID>MaxLineLength:PlayerViewModelLoadVideoTest.kt:PlayerViewModelLoadVideoTest$coEvery { playbackRepository.getByVideoId(3L) } returns PlaybackRecordEntity(videoItemId = 3L, position = 7_777L)</ID>
+    <ID>MaxLineLength:PlayerViewModelLoadVideoTest.kt:PlayerViewModelLoadVideoTest$fun</ID>
+    <ID>MaxLineLength:PlayerViewModelSaveProgressTest.kt:PlayerViewModelSaveProgressTest$assertEquals(43L, vm.uiState.value.videoItem?.id)</ID>
+    <ID>MaxLineLength:PlayerViewModelSaveProgressTest.kt:PlayerViewModelSaveProgressTest$coEvery { playbackRepository.saveProgress(eq(43L), any(), any()) } coAnswers { persistedById[43L] = secondArg() }</ID>
+    <ID>MaxLineLength:PlayerViewModelSaveProgressTest.kt:PlayerViewModelSaveProgressTest$fun</ID>
+    <ID>MaxLineLength:QueueNavigationCoordinatorTest.kt:QueueNavigationCoordinatorTest$QueueSnapshotStore(dir, StandardTestDispatcher(scheduler), QueueSnapshotStore.DEFAULT_MAX_FILE_BYTES, QueueSnapshotStore.DEFAULT_MAX_IDS)</ID>
+    <ID>MaxLineLength:QueueNavigationCoordinatorTest.kt:QueueNavigationCoordinatorTest$coordinator.navigateToImageViewer(currentId = 5L, ids = listOf(4L, 5L, 6L)) { tokenRef.set(it); ready.set(true) }</ID>
+    <ID>MaxLineLength:RemovalContractTest.kt:RemovalContractTest$private val ctr = plain.copy(volumeId = "external:card", storageFormat = "CTR_V2", generation = "g", iv = ByteArray(8))</ID>
+    <ID>MaxLineLength:RemovalRoutingTest.kt:RemovalRoutingTest$assertEquals(DeleteOutcome.Failed(SyncErrorCode.DATABASE_ERROR), legacy.removeLocalFiles(row.id, RemovalIntent.LocalCopy))</ID>
+    <ID>MaxLineLength:RemovalRoutingTest.kt:RemovalRoutingTest$assertEquals(DeleteOutcome.Failed(SyncErrorCode.STORAGE_ERROR), port.removeLocalFiles(row.id, RemovalIntent.LocalCopy))</ID>
+    <ID>MaxLineLength:ResetRemovalContractTest.kt:ResetRemovalContractTest$Lazy { store }</ID>
+    <ID>MaxLineLength:ResetTransactionTest.kt:ResetTransactionTest$val id = db.videoItemDao().upsert(VideoItemEntity(relativePath = "a.mp4", fileName = "a.mp4", fileSize = 10))</ID>
+    <ID>MaxLineLength:SearchViewModelTest.kt:SearchViewModelTest$assertEquals("old result must remain attributed to the old resultKey", "a", waiting.displayedResult?.resultKey?.query)</ID>
+    <ID>MaxLineLength:SearchViewModelTest.kt:SearchViewModelTest$assertEquals("old result must still be attributed to the old scope", SearchScope.ALL, mid.displayedResult?.resultKey?.scope)</ID>
+    <ID>MaxLineLength:SearchViewModelTest.kt:SearchViewModelTest$assertEquals("retained result must stay attributed to the old resultKey", "a", waiting.displayedResult?.resultKey?.query)</ID>
+    <ID>MaxLineLength:SearchViewModelTest.kt:SearchViewModelTest$fileOps.markFolderRead(eq("media/AlphaDir"), eq(true), any&lt;CoroutineScope&gt;(), any&lt;(String) -&gt; Unit&gt;(), any&lt;() -&gt; Unit&gt;())</ID>
+    <ID>MaxLineLength:SearchViewModelTest.kt:SearchViewModelTest$fun</ID>
+    <ID>MaxLineLength:SearchViewModelTest.kt:SearchViewModelTest$verify { undoDeleteUseCase.performTrashToggle(eq(7L), any(), any&lt;CoroutineScope&gt;(), any&lt;(String) -&gt; Unit&gt;(), any()) }</ID>
+    <ID>MaxLineLength:SearchViewModelTest.kt:SearchViewModelTest$verify(exactly = 0) { fileOps.toggleTrashed(any(), any(), any&lt;CoroutineScope&gt;(), any&lt;(String) -&gt; Unit&gt;(), any()) }</ID>
+    <ID>MaxLineLength:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest$"round $round: prefetch native installs must stay at S1+S2 (ephemeral fallback detected): ${pfInstalls.get()}"</ID>
+    <ID>MaxLineLength:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest$"the cancelled caller must surface CancellationException, got ${s1Outcome.exceptionOrNull()?.javaClass?.simpleName}"</ID>
+    <ID>MaxLineLength:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest$assertTrue("the newer session must survive the older begin's cancellation", extractor.hasLiveSessionForTest())</ID>
+    <ID>MaxLineLength:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest$fun</ID>
+    <ID>MaxLineLength:SftpTransportCancellationTest.kt:SftpTransportCancellationTest$.</ID>
+    <ID>MaxLineLength:SftpTransportCancellationTest.kt:SftpTransportCancellationTest$every { sftpClient.ls("/.sync-player-quarantine") } throws SFTPException(Response.StatusCode.PERMISSION_DENIED, "test")</ID>
+    <ID>MaxLineLength:SftpTransportCancellationTest.kt:SftpTransportCancellationTest$fun</ID>
+    <ID>MaxLineLength:SftpTransportCancellationTest.kt:SftpTransportCancellationTest$runBlocking { client.downloadConfirmedTo("media.mp4", RemoteDownloadVersion(1, 2000), OutputStream.nullOutputStream()) }</ID>
+    <ID>MaxLineLength:SmbFileClientRootScanTest.kt:SmbFileClientRootScanTest$every { factory.create(match { it.startsWith("${root}.sync-player-quarantine/scan-") }, any()) } returns destination</ID>
+    <ID>MaxLineLength:SmbFileClientRootScanTest.kt:SmbFileClientRootScanTest$every { factory.create(match { it.startsWith("${root}.sync-player-quarantine/scan-") }, any()) } returns isolated</ID>
+    <ID>MaxLineLength:StaleGenerationSweeperTest.kt:StaleGenerationSweeperTest$StaleGenerationSweeper(registry, DatasetIdSource { "dataset" }, dao, StandardTestDispatcher(testScheduler)).sweep()</ID>
+    <ID>MaxLineLength:StaleGenerationSweeperTest.kt:StaleGenerationSweeperTest$fun</ID>
+    <ID>MaxLineLength:StaleGenerationSweeperTest.kt:StaleGenerationSweeperTest$val sweeper = StaleGenerationSweeper(registry, DatasetIdSource { "dataset" }, dao, StandardTestDispatcher(testScheduler))</ID>
+    <ID>MaxLineLength:StorageManagementViewModelTest.kt:StorageManagementViewModelTest$fun</ID>
+    <ID>MaxLineLength:StorageManagementViewModelTest.kt:StorageManagementViewModelTest$private val firstVolume = SyncVolumeInfo(firstCard.volumeId, isExternal = true, isAvailable = true, isDefault = false)</ID>
+    <ID>MaxLineLength:StorageManagementViewModelTest.kt:StorageManagementViewModelTest$private val internalVolume = SyncVolumeInfo(VOLUME_ID_INTERNAL, isExternal = false, isAvailable = true, isDefault = true)</ID>
+    <ID>MaxLineLength:StorageManagementViewModelTest.kt:StorageManagementViewModelTest$private val secondVolume = SyncVolumeInfo(secondCard.volumeId, isExternal = true, isAvailable = true, isDefault = false)</ID>
+    <ID>MaxLineLength:StorageManagementViewModelTest.kt:StorageManagementViewModelTest$volumeOperationErrorResource(VolumeOperationError(4L, VolumeOperation.REGISTER, SyncErrorCode.DATABASE_ERROR))</ID>
+    <ID>MaxLineLength:SyncDeleteExecutorTest.kt:SyncDeleteExecutorTest$authorizations.add(action, DeleteAuthorization(DeleteEndpoint.from(source, "revision", relation), row, "videos/a.mp4", "scan"))</ID>
+    <ID>MaxLineLength:SyncDeleteExecutorTest.kt:SyncDeleteExecutorTest$coEvery { client.quarantineAndDelete(any(), any(), any(), any(), any()) } throws SyncException(SyncErrorCode.REMOTE_DELETE_FAILED, SyncOperation.DELETE)</ID>
+    <ID>MaxLineLength:SyncDeleteExecutorTest.kt:SyncDeleteExecutorTest$coEvery { playbackRepository.getByVideoId(7L) } returns PlaybackRecordEntity(videoItemId = 7L, isTrashed = false)</ID>
+    <ID>MaxLineLength:SyncDeleteExecutorTest.kt:SyncDeleteExecutorTest$fun</ID>
+    <ID>MaxLineLength:SyncDeleteExecutorTest.kt:SyncDeleteExecutorTest$private</ID>
+    <ID>MaxLineLength:SyncDownloadPipelineTest.kt:SyncDownloadPipelineTest$/** 计划 #9（红）：finalize false + 探测 ABSENT（new 变体，双检误报 false 形状）——按已提交回滚；false 必须显式抛 FINALIZE_FAILED，不进 verify/元数据提交。 */</ID>
+    <ID>MaxLineLength:SyncDownloadPipelineTest.kt:SyncDownloadPipelineTest$coEvery { videoRepository.updateSyncMetadata(any(), any(), any(), any()) } throws CancellationException("bug007-meta-commit-cancel")</ID>
+    <ID>MaxLineLength:SyncDownloadPipelineTest.kt:SyncDownloadPipelineTest$coEvery { videoRepository.updateSyncMetadata(any(), any(), any(), any()) } throws IOException("meta-commit-boom")</ID>
+    <ID>MaxLineLength:SyncEngineTest.kt:SyncEngineTest$fun</ID>
+    <ID>MaxLineLength:SyncOutcomePersistenceTest.kt:SyncOutcomePersistenceTest$assertPropagatesOriginalCancellation(run, "finalization write failure must not replace the original cancellation")</ID>
+    <ID>MaxLineLength:SyncOutcomePersistenceTest.kt:SyncOutcomePersistenceTest$fun</ID>
+    <ID>MaxLineLength:SyncPlanReviewComposeTest.kt:SyncPlanReviewComposeTest$composeRule.onNode(SemanticsMatcher.expectValue(PlanReviewSummaryKey, ready.value.summary), useUnmergedTree = true)</ID>
+    <ID>MaxLineLength:SyncPreviewViewModelStaleTerminalTest.kt:SyncPreviewViewModelStaleTerminalTest$deleteTasks = SyncPreviewDeleteTasks(syncEngine, syncRelationRepository, PreviewDeleteScopeModule.provideScope())</ID>
+    <ID>MaxLineLength:SyncPreviewViewModelStaleTerminalTest.kt:SyncPreviewViewModelStaleTerminalTest$toDownload = listOf(SyncAction(type = SyncActionType.DOWNLOAD, relativePath = "videos/a.enc", fileSize = 10L))</ID>
+    <ID>MaxLineLength:SyncPreviewViewModelTest.kt:SyncPreviewViewModelTest$DryRunResult(listOf(fresh, excluded, changed.copy(fileSize = 525), downloadAction("new")), listOf(localCopy))</ID>
+    <ID>MaxLineLength:SyncPreviewViewModelTest.kt:SyncPreviewViewModelTest$assertEquals(PlanSummary(SyncMode.DOWNLOAD, 1, 100L, 0, 0L, retainedCount = 2), (vm.state.value as SyncPreviewState.Ready).summary)</ID>
+    <ID>MaxLineLength:SyncPreviewViewModelTest.kt:SyncPreviewViewModelTest$assertTrue("error from dryRun must land in ScanFailed, not stick in Scanning", state is SyncPreviewState.ScanFailed)</ID>
+    <ID>MaxLineLength:SyncPreviewViewModelTest.kt:SyncPreviewViewModelTest$coEvery { syncEngine.dryRunReview(1L, true) } returns DryRunResult(emptyList(), emptyList(), SyncException(SyncErrorCode.UNKNOWN, SyncOperation.SCAN))</ID>
+    <ID>MaxLineLength:SyncPreviewViewModelTest.kt:SyncPreviewViewModelTest$coEvery { syncEngine.dryRunReview(1L, true) } returns DryRunResult(emptyList(), listOf(deleteAction("a/del.enc")))</ID>
+    <ID>MaxLineLength:SyncPreviewViewModelTest.kt:SyncPreviewViewModelTest$coEvery { syncEngine.executeConfirmedDeleteWithResult(1L, any(), any()) } returns BothEndsDeleteResult(SyncRunOutcome.SUCCESS)</ID>
+    <ID>MaxLineLength:SyncPreviewViewModelTest.kt:SyncPreviewViewModelTest$coEvery { syncEngine.executeConfirmedDeleteWithResult(any(), any(), any()) } returns BothEndsDeleteResult(SyncRunOutcome.SUCCESS)</ID>
+    <ID>MaxLineLength:SyncPreviewViewModelTest.kt:SyncPreviewViewModelTest$coEvery { syncEngine.executeConfirmedDeleteWithResult(any(), any(), any()) } throws OutOfMemoryError("delete-oom")</ID>
+    <ID>MaxLineLength:SyncPreviewViewModelTest.kt:SyncPreviewViewModelTest$coVerify(exactly = 1) { syncEngine.executeConfirmedDeleteWithResult(1L, match { it.single() === fresh }, any()) }</ID>
+    <ID>MaxLineLength:SyncPreviewViewModelTest.kt:SyncPreviewViewModelTest$deleteTasks: SyncPreviewDeleteTasks = SyncPreviewDeleteTasks(syncEngine, syncRelationRepository, PreviewDeleteScopeModule.provideScope())</ID>
+    <ID>MaxLineLength:SyncPreviewViewModelTest.kt:SyncPreviewViewModelTest$val deleteTasks = SyncPreviewDeleteTasks(syncEngine, syncRelationRepository, PreviewDeleteScopeModule.provideScope())</ID>
+    <ID>MaxLineLength:SyncProgressPublisherTest.kt:SyncProgressPublisherTest$fun</ID>
+    <ID>MaxLineLength:SyncProgressPublisherTest.kt:SyncProgressPublisherTest$sut.completeDownload("f$i", transferredSoFar = 0L, totalDownloadBytes = 0L, completedFiles = i + 1, totalFiles = 50)</ID>
+    <ID>MaxLineLength:SyncRemovalIntentTest.kt:SyncRemovalIntentTest$authorizations.add(deleteBoth, DeleteAuthorization(DeleteEndpoint.from(source, "revision", relation), row, "a.mp4", "scan"))</ID>
+    <ID>MaxLineLength:SyncRemovalIntentTest.kt:SyncRemovalIntentTest$coEvery { client.connect(any(), any()) } throws SyncException(SyncErrorCode.ACCESS_DENIED, SyncOperation.CONNECT)</ID>
+    <ID>MaxLineLength:SyncRemovalIntentTest.kt:SyncRemovalIntentTest$coEvery { client.listFiles("/") } returns listOf(RemoteFile(local.relativePath, local.fileName, false, local.fileSize, 1000))</ID>
+    <ID>MaxLineLength:SyncRemovalIntentTest.kt:SyncRemovalIntentTest$coEvery { client.quarantineAndDelete(any(), any(), any(), any(), any()) } throws SyncException(SyncErrorCode.REMOTE_DELETE_FAILED, SyncOperation.DELETE)</ID>
+    <ID>MaxLineLength:SyncRemovalIntentTest.kt:SyncRemovalIntentTest$coEvery { port.removeLocalFiles(row.id, RemovalIntent.BothEnds) } returns DeleteOutcome.Failed(SyncErrorCode.STORAGE_ERROR)</ID>
+    <ID>MaxLineLength:SyncRemovalIntentTest.kt:SyncRemovalIntentTest$coEvery { port.usableSpace(confirmedTarget) } returns SyncSpaceOutcome.Unavailable(SyncErrorCode.STORAGE_UNAVAILABLE)</ID>
+    <ID>MaxLineLength:SyncRemovalIntentTest.kt:SyncRemovalIntentTest$coVerify(exactly = 0) { port.finalize(any()); port.updateSyncStorageMetadata(any(), any(), any(), any(), any()) }</ID>
+    <ID>MaxLineLength:SyncRemovalIntentTest.kt:SyncRemovalIntentTest$coVerifyOrder { client.quarantineAndDelete(any(), any(), any(), any(), any()); port.removeLocalFiles(row.id, RemovalIntent.BothEnds) }</ID>
+    <ID>MaxLineLength:SyncRemovalIntentTest.kt:SyncRemovalIntentTest$private val row = VideoItemEntity(id = 7, syncRelationId = 1L, relativePath = "a.mp4", fileName = "a.mp4", fileSize = 10)</ID>
+    <ID>MaxLineLength:SyncRemovalIntentTest.kt:SyncRemovalIntentTest$task.confirmedPlan = ConfirmedMirrorPlan(1, 1, checkNotNull(review.evidence), review.toDownload + review.toDelete)</ID>
+    <ID>MaxLineLength:SyncRemovalIntentTest.kt:SyncRemovalIntentTest$val endpoint = DeleteEndpoint.from(checkNotNull(sources.getById(2)), revision, checkNotNull(relations.getById(1)))</ID>
+    <ID>MaxLineLength:SyncRemovalIntentTest.kt:SyncRemovalIntentTest$val local = row.copy(volumeId = "external:volume", generation = "old", storageFormat = "CTR_V2", iv = ByteArray(8))</ID>
+    <ID>MaxLineLength:SyncRemovalIntentTest.kt:SyncRemovalIntentTest$val source = SyncSource(id = 2, name = "s", protocol = SyncProtocol.SMB, host = "h", port = 445, username = "u", password = "p")</ID>
+    <ID>MaxLineLength:SyncSourceEditViewModelResultTest.kt:SyncSourceEditViewModelResultTest$coVerify(exactly = 1) { syncSourceRepository.save(match { it.host == "original" &amp;&amp; it.password == "original-password" }) }</ID>
+    <ID>MaxLineLength:SyncSourceRepositoryTest.kt:SyncSourceRepositoryTest$assertEquals("suppressed 顺序 = [清键失败, 行回滚失败]（在 primary 上）", listOf&lt;Throwable&gt;(clearBoom, rowBoom), primary!!.suppressed.toList())</ID>
+    <ID>MaxLineLength:SyncSourceRepositoryTest.kt:SyncSourceRepositoryTest$runCatching { repository.getAllWithCredentials() }.exceptionOrNull() is SyncSourceCredentialUncertainException</ID>
+    <ID>MaxLineLength:SyncStoragePortTest.kt:SyncStoragePortTest$coEvery { videoRepository.getById(5L) } returns VideoItemEntity(id = 5, relativePath = "f.mp4", fileName = "f.mp4", fileSize = 100)</ID>
+    <ID>MaxLineLength:SyncTrashResurrectionRegressionTest.kt:SyncTrashResurrectionRegressionTest$coEvery { client.quarantineAndDelete(any(), any(), any(), any(), any()) } throws SyncException(SyncErrorCode.REMOTE_DELETE_FAILED, SyncOperation.DELETE)</ID>
+    <ID>MaxLineLength:TransportCancellationRegressionTest.kt:TransportCancellationRegressionTest$syncLogRepository.log(action = any(), relativePath = any(), status = "FAILED", dryRun = any(), fileSize = any(), errorMessage = any())</ID>
+    <ID>MaxLineLength:UndoDeleteUseCaseTest.kt:UndoDeleteUseCaseTest$coEvery { fileOps.commitManualFileRemoval(match { it.id == id }) } returns DeleteMediaResult.Failed(id, syncException)</ID>
+    <ID>MaxLineLength:VideoItemDaoColumnOwnershipTest.kt:VideoItemDaoColumnOwnershipTest$dao.updateVideoMetadata(seeded.id, duration = 90000L, width = 1920, height = 1080, bitrate = 8_000_000L, frameRate = 29.97f)</ID>
+    <ID>MaxLineLength:VideoItemDaoDescendantStatsTest.kt:VideoItemDaoDescendantStatsTest$fun</ID>
+    <ID>MaxLineLength:VideoMetadataExtractorTest.kt:VideoMetadataExtractorTest$every { anyConstructed&lt;MediaMetadataRetriever&gt;().getScaledFrameAtTime(any(), any(), any(), any()) } returns null</ID>
+    <ID>MaxLineLength:VideoMetadataExtractorTest.kt:VideoMetadataExtractorTest$every { anyConstructed&lt;MediaMetadataRetriever&gt;().getScaledFrameAtTime(any(), any(), any(), any()) } throws OutOfMemoryError("thumb-decode-oom")</ID>
+    <ID>MaxLineLength:VideoMetadataExtractorTest.kt:VideoMetadataExtractorTest$every { anyConstructed&lt;MediaMetadataRetriever&gt;().setDataSource(any&lt;android.content.Context&gt;(), uri) } returns Unit</ID>
+    <ID>MaxLineLength:VideoMetadataExtractorTest.kt:VideoMetadataExtractorTest$verify(exactly = 1) { anyConstructed&lt;MediaMetadataRetriever&gt;().getScaledFrameAtTime(any(), any(), any(), any()) }</ID>
+    <ID>MaxLineLength:VolumeSpaceReservationTest.kt:VolumeSpaceReservationTest$assertTrue(reservation.tryReserve(VOLUME_ID_INTERNAL, Long.MAX_VALUE / 2, port) is VolumeSpaceReservation.Result.Reserved)</ID>
+    <ID>NoNameShadowing:Audit20260913V5SkippedCountTest.kt:Audit20260913V5SkippedCountTest${ flattenInts(it) }</ID>
+    <ID>NoNameShadowing:LocalCopyRemovalTest.kt:LocalCopyRemovalTest${ it.relativePath.startsWith("album/") }</ID>
+    <ID>NoNameShadowing:SyncDownloadPipelineAttemptGateTest.kt:SyncDownloadPipelineAttemptGateTest${ it.relativePath == firstArg&lt;String&gt;() }</ID>
+    <ID>NoNameShadowing:SyncDownloadPipelineRealStorageTest.kt:SyncDownloadPipelineRealStorageTest${ it.relativePath == firstArg&lt;String&gt;() }</ID>
+    <ID>NoNameShadowing:SyncDownloadPipelineRetryTest.kt:SyncDownloadPipelineRetryTest${ it.relativePath == firstArg&lt;String&gt;() }</ID>
+    <ID>NoNameShadowing:SyncDownloadPipelineTest.kt:SyncDownloadPipelineTest${ it.relativePath == firstArg&lt;String&gt;() }</ID>
+    <ID>NoNameShadowing:SyncEngineTest.kt:SyncEngineTest${ if (it.relationId == rel &amp;&amp; it.status == "PENDING") it.copy(status = "RUNNING") else it }</ID>
+    <ID>NoNameShadowing:SyncEngineTest.kt:SyncEngineTest${ if (it.relationId == rel &amp;&amp; it.status == "RUNNING") it.copy(status = "PENDING") else it }</ID>
+    <ID>NoNameShadowing:SyncEngineTest.kt:SyncEngineTest${ if (it.relationId == rel) it.copy(status = "CANCELLED") else it }</ID>
+    <ID>NoNameShadowing:SyncEngineTest.kt:SyncEngineTest${ if (it.relationId == rel) it.copy(status = "COMPLETED") else it }</ID>
+    <ID>NoNameShadowing:SyncEngineTest.kt:SyncEngineTest${ if (it.relationId == rel) it.copy(status = "FAILED") else it }</ID>
+    <ID>NoNameShadowing:SyncEngineTest.kt:SyncEngineTest${ it.relationId == rel &amp;&amp; it.status == "PENDING" }</ID>
+    <ID>NoNameShadowing:SyncEngineTest.kt:SyncEngineTest${ it.relationId == rel }</ID>
+    <ID>NoNameShadowing:SyncRemoteScannerTest.kt:SyncRemoteScannerTest${ emit(it) }</ID>
+    <ID>NoNameShadowing:SyncRemovalIntentTest.kt:SyncRemovalIntentTest${ it.copy(id = ++nextRowId) }</ID>
+    <ID>NoNameShadowing:SyncRepairIntegrationTest.kt:SyncRepairIntegrationTest${ it.relativePath == firstArg&lt;String&gt;() }</ID>
+    <ID>RedundantSuspendModifier:SyncServiceDrainCoordinatorTest.kt:SyncServiceDrainCoordinatorTest$suspend</ID>
+    <ID>SleepInsteadOfDelay:SeekPreviewEngineTest.kt:SeekPreviewEngineTest$sleep(10)</ID>
+    <ID>SleepInsteadOfDelay:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest$sleep(10)</ID>
+    <ID>SleepInsteadOfDelay:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest$sleep(2)</ID>
+    <ID>SleepInsteadOfDelay:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest$sleep(200)</ID>
+    <ID>SleepInsteadOfDelay:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest$sleep(50)</ID>
+    <ID>StringShouldBeRawString:QueueSnapshotStoreTest.kt:QueueSnapshotStoreTest$"SPQ1\ngen=1\ncount=1\n1\n"</ID>
+    <ID>SwallowedException:MediaFileStoreTest.kt:MediaFileStoreTest$e: AccessDeniedException</ID>
+    <ID>SwallowedException:UndoDeleteUseCaseTest.kt:UndoDeleteUseCaseTest$e: CancellationException</ID>
+    <ID>TooGenericExceptionThrown:PlayerViewModelSaveProgressTest.kt:PlayerViewModelSaveProgressTest$throw RuntimeException("db")</ID>
+    <ID>TooGenericExceptionThrown:SeekPreviewEngineTest.kt:SeekPreviewEngineTest$throw RuntimeException("logger exploded")</ID>
+    <ID>TooGenericExceptionThrown:SyncDeleteExecutorTest.kt:SyncDeleteExecutorTest$throw RuntimeException("finalization write boom")</ID>
+    <ID>TooGenericExceptionThrown:SyncOutcomePersistenceTest.kt:SyncOutcomePersistenceTest$throw RuntimeException("boom")</ID>
+    <ID>TooGenericExceptionThrown:SyncOutcomePersistenceTest.kt:SyncOutcomePersistenceTest$throw RuntimeException("finalization write boom")</ID>
+    <ID>TooGenericExceptionThrown:SyncPreviewViewModelTest.kt:SyncPreviewViewModelTest$throw RuntimeException("late storage failure")</ID>
+    <ID>TooGenericExceptionThrown:SyncServiceDrainCoordinatorTest.kt:SyncServiceDrainCoordinatorTest$throw RuntimeException("armStop-boom")</ID>
+    <ID>TooGenericExceptionThrown:SyncServiceDrainCoordinatorTest.kt:SyncServiceDrainCoordinatorTest$throw RuntimeException("consume-boom")</ID>
+    <ID>UnnecessaryBracesAroundTrailingLambda:DualVolumeSyncStoragePortTest.kt:DualVolumeSyncStoragePortTest$DualVolumeSyncStoragePort</ID>
+    <ID>UnusedImport:Audit20260913V5SkippedCountTest.kt:import java.io.IOException</ID>
+    <ID>UnusedImport:BiometricAuthManagerTest.kt:import org.junit.Assert.assertNotNull</ID>
+    <ID>UnusedImport:BrowseItemBuilderTest.kt:import cn.vectory.syncplayer.data.local.dao.VideoItemDao</ID>
+    <ID>UnusedImport:MediaCryptoMasterTest.kt:import java.io.ByteArrayOutputStream</ID>
+    <ID>UnusedImport:MediaFileStoreRefTest.kt:import cn.vectory.syncplayer.crypto.CryptoScheme</ID>
+    <ID>UnusedImport:MediaFileStoreTest.kt:import java.io.IOException</ID>
+    <ID>UnusedImport:PlayerViewModelProgressScrubTest.kt:import kotlinx.coroutines.flow.collect</ID>
+    <ID>UnusedImport:PlayerViewModelToggleTest.kt:import kotlinx.coroutines.flow.MutableStateFlow</ID>
+    <ID>UnusedImport:PlayerViewModelToggleTest.kt:import kotlinx.coroutines.test.UnconfinedTestDispatcher</ID>
+    <ID>UnusedImport:QueueNavigationCoordinatorTest.kt:import io.mockk.every</ID>
+    <ID>UnusedImport:QueueNavigationCoordinatorTest.kt:import io.mockk.verify</ID>
+    <ID>UnusedImport:SearchViewModelTest.kt:import kotlinx.coroutines.CancellationException</ID>
+    <ID>UnusedImport:SettingsViewModelTest.kt:import org.junit.Assert.assertNull</ID>
+    <ID>UnusedImport:StaleGenerationSweeperTest.kt:import org.junit.Assert.assertEquals</ID>
+    <ID>UnusedImport:StaleGenerationSweeperTest.kt:import org.junit.Assert.assertFalse</ID>
+    <ID>UnusedImport:SyncDownloadPipelineRealStorageTest.kt:import org.junit.Assert.assertNotNull</ID>
+    <ID>UnusedImport:SyncEngineProgressTest.kt:import cn.vectory.syncplayer.storage.MediaExistence</ID>
+    <ID>UnusedImport:SyncPendingTaskManagerTest.kt:import io.mockk.verify</ID>
+    <ID>UnusedImport:SyncPendingTaskManagerTest.kt:import org.junit.Assert.assertNotNull</ID>
+    <ID>UnusedImport:SyncPlayerHostKeyVerifierTest.kt:import java.io.IOException</ID>
+    <ID>UnusedImport:SyncProgressPublisherTest.kt:import app.cash.turbine.test</ID>
+    <ID>UnusedImport:SyncRelationEditViewModelRemotePathTest.kt:import org.junit.Assert.assertNotNull</ID>
+    <ID>UnusedImport:SyncServiceDrainCoordinatorTest.kt:import kotlinx.coroutines.Dispatchers</ID>
+    <ID>UnusedImport:SyncStoragePortTest.kt:import cn.vectory.syncplayer.data.local.entity.StorageDatasetEntity</ID>
+    <ID>UnusedImport:UndoDeleteUseCaseTest.kt:import io.mockk.every</ID>
+    <ID>UnusedPrivateFunction:SyncPlayerHostKeyVerifierTest.kt:SyncPlayerHostKeyVerifierTest$private fun knownHostsProps: Properties</ID>
+    <ID>UnusedPrivateProperty:SeekPreviewEngineTest.kt:SeekPreviewEngineTest.ScriptedRejectPool$val</ID>
+    <ID>UnusedPrivateProperty:SyncDownloadPipelineClientReuseTest.kt:SyncDownloadPipelineClientReuseTest$private val source = SyncSource( id = 10L, name = "s", protocol = SyncProtocol.SMB, host = "h", port = 445, username = "u", password = "p" )</ID>
+    <ID>UnusedVariable:PlayerScreenSwitchAutoplayTest.kt:PlayerScreenSwitchAutoplayTest$var isPlaying = true</ID>
+    <ID>UnusedVariable:RemoteFileClientContractTest.kt:RemoteFileClientContractTest$val remotePath: String = firstArg()</ID>
+    <ID>UnusedVariable:SeekPreviewEngineTest.kt:SeekPreviewEngineTest$val parked = scope.async { engine.extract("uriA", 0L) }</ID>
+    <ID>UnusedVariable:SeekPreviewEngineTest.kt:SeekPreviewEngineTest$val parkedExtract = scope.async { engine.extract("uriA", 0L) }</ID>
+    <ID>UnusedVariable:SeekPreviewEngineTest.kt:SeekPreviewEngineTest$val second = scope.async(start = CoroutineStart.UNDISPATCHED) { engine.extract("uriA", 200L) }</ID>
+    <ID>UseCheckOrError:AppLockManagerTest.kt:AppLockManagerTest$throw IllegalStateException()</ID>
+    <ID>UseCheckOrError:BrowserViewModelErrorTest.kt:BrowserViewModelErrorTest$throw IllegalStateException()</ID>
+    <ID>UseCheckOrError:SeekPreviewEngineTest.kt:SeekPreviewEngineTest.RejectFirstSubmitsPool.&lt;no name provided&gt;$throw IllegalStateException("submit rejected")</ID>
+    <ID>UseCheckOrError:SeekPreviewEngineTest.kt:SeekPreviewEngineTest.ScriptedRejectPool.&lt;no name provided&gt;$throw IllegalStateException("submit rejected")</ID>
+    <ID>UseCheckOrError:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest.RejectingLane$throw IllegalStateException("submit rejected")</ID>
+    <ID>UseCheckOrError:SettingsViewModelTest.kt:SettingsViewModelTest$throw IllegalStateException("bug")</ID>
+    <ID>UseEmptyCounterpart:SearchViewModelTest.kt:SearchViewModelTest$listOf&lt;Long&gt;()</ID>
+    <ID>UseEmptyCounterpart:SmbFileClientRootScanTest.kt:SmbFileClientRootScanTest$arrayOf()</ID>
+    <ID>UseEmptyCounterpart:SmbTransportCancellationTest.kt:SmbTransportCancellationTest$arrayOf&lt;jcifs.smb.SmbFile&gt;()</ID>
+    <ID>VarCouldBeVal:AuroraCoarsePreviewPositionTest.kt:AuroraCoarsePreviewPositionTest$var lastSubmitted: Long? = 120L</ID>
+    <ID>VarCouldBeVal:PlayerScreenSwitchAutoplayTest.kt:PlayerScreenSwitchAutoplayTest$var isPlaying = true</ID>
+    <ID>VariableNaming:ImageMetadataExtractorTest.kt:ImageMetadataExtractorTest$/** P1-11：datasetId 源桩（外部 ref 路由测试用）。 */ private val TestDatasetIdSource = DatasetIdSource { "ds-test" }</ID>
+    <ID>VariableNaming:VideoMetadataExtractorTest.kt:VideoMetadataExtractorTest$/** P1-11：datasetId 源桩（构造签名用）。 */ private val TestDatasetIdSource = DatasetIdSource { "ds-test" }</ID>
+  </CurrentIssues>
+</SmellBaseline>

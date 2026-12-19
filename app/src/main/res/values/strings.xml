@@ -1,0 +1,564 @@
+<resources>
+    <!-- app_name is injected via manifestPlaceholders in build.gradle.kts as the stable string "Sync Player".
+         The git-derived version is shown on the About screen via BuildConfig.VERSION_NAME. -->
+
+    <!-- Common -->
+    <string name="common_close">关闭</string>
+    <string name="common_retry">重试</string>
+    <string name="subscription_load_failed">暂时无法读取数据，请重试。</string>
+    <string name="common_cancel">取消</string>
+    <string name="common_delete">删除</string>
+    <string name="common_save">保存</string>
+    <string name="common_saving">保存中…</string>
+    <string name="common_stop">停止</string>
+    <string name="common_back">返回</string>
+    <string name="common_confirm">确定</string>
+
+    <!-- Player error (generic; never surface underlying PlaybackException.message) -->
+    <string name="player_error_generic">无法播放该视频</string>
+
+    <!-- Player -->
+    <string name="player_speed_up">加速</string>
+    <string name="player_speed_multiplier">%1$s×</string>
+
+    <!-- Player Overlays -->
+    <string name="player_overlay_previous">上一个</string>
+    <string name="player_overlay_next">下一个</string>
+    <string name="player_overlay_no_previous">没有上一个</string>
+    <string name="player_overlay_no_next">没有下一个</string>
+    <string name="player_overlay_trash_in">放入回收站</string>
+    <string name="player_overlay_trash_out">移出回收站</string>
+    <string name="player_overlay_orientation_fullscreen">全屏</string>
+    <string name="player_overlay_orientation_rotation">跟随系统</string>
+
+    <!-- Browser -->
+    <string name="browser_settings">设置</string>
+    <string name="browser_app_title">Sync Player</string>
+
+    <!-- First Run Onboarding -->
+    <string name="onboarding_needs_source_title">连接你的数据源</string>
+    <string name="onboarding_needs_source_desc">Sync Player 通过 SMB 或 SFTP 从 NAS、服务器同步媒体文件。先配置一个数据源开始使用。</string>
+    <string name="onboarding_needs_relation_title">创建同步关系</string>
+    <string name="onboarding_needs_relation_desc">数据源已就绪。接下来创建同步关系，指定要同步的远端目录和本地基目录。</string>
+    <string name="onboarding_needs_sync_title">开始同步</string>
+    <string name="onboarding_needs_sync_desc">新文件会保存到设置中的默认存储位置。本机存储为应用私有明文，已登记的外部存储卡使用加密存储。</string>
+    <string name="onboarding_action_configure_source">配置数据源</string>
+    <string name="onboarding_action_configure_relation">配置同步关系</string>
+    <string name="onboarding_action_sync_now">立即同步</string>
+    <string name="source_fingerprint_trusted">%1$s:%2$d · 首次连接时已信任</string>
+    <string name="source_fingerprint_value">%1$s · %2$s</string>
+    <string name="source_fingerprint_accepted_at">信任时间：%1$s</string>
+    <string name="relation_discard_title">放弃编辑？</string>
+    <string name="relation_discard_message">未保存的更改将丢失。</string>
+    <string name="relation_discard_confirm">放弃</string>
+    <string name="relation_discard_cancel">继续编辑</string>
+    <string name="source_retrust_action">重新信任主机密钥</string>
+    <string name="source_retrust_title">重新信任主机密钥？</string>
+    <string name="source_retrust_changed">已信任的指纹发生变化，请核对当前指纹后重新确认。</string>
+    <string name="source_retrust_confirm">重新信任</string>
+    <string name="source_retrust_message">将清除 %1$s:%2$d 的指纹 %3$s。引用此主机和端口的所有 SFTP 数据源都会受影响。请先通过独立渠道核对服务器的新指纹。下次连接时会信任服务器提供的新密钥。</string>
+    <string name="source_fingerprint_rotation">若服务器更换了主机密钥，请先通过独立渠道核对新指纹，再到数据源编辑页点“重新信任主机密钥”。</string>
+    <string name="onboarding_later">稍后再说</string>
+    <string name="onboarding_dismiss">关闭引导</string>
+    <string name="browser_root_dir">根目录</string>
+    <string name="browser_sync">同步</string>
+    <string name="browser_search">搜索</string>
+    <string name="browser_sort_filter">排序筛选</string>
+    <string name="browser_sort">排序</string>
+    <string name="browser_filter">筛选</string>
+    <string name="browser_browse">浏览</string>
+    <string name="browser_view">视图</string>
+    <string name="browser_advanced_filter">高级筛选</string>
+    <string name="browser_star_rating">星级</string>
+    <string name="browser_clear_filter">清除</string>
+    <string name="browser_sort_filename">按文件名排序</string>
+    <string name="browser_sort_duration">按时长排序</string>
+    <string name="browser_sort_size">按大小排序</string>
+    <string name="browser_filter_all">全部</string>
+    <string name="browser_filter_media_only">仅媒体</string>
+    <string name="browser_filter_unwatched">未观看</string>
+    <string name="browser_browse_directory">目录浏览</string>
+    <string name="browser_browse_file">文件浏览</string>
+    <string name="browser_view_list">列表视图</string>
+    <string name="browser_view_grid">宫格视图</string>
+    <string name="browser_view_staggered">瀑布流视图</string>
+    <string name="browser_cannot_play">该文件无法播放</string>
+    <string name="browser_hidden_by_filter">已通过筛选隐藏%d个文件</string>
+    <string name="browser_video_count">视频数：%d</string>
+    <string name="browser_played_count">已播放：%d</string>
+    <string name="browser_trashed_count">回收站：%d个</string>
+    <string name="browser_select_directory">选择目录</string>
+    <string name="browser_root_label">根目录</string>
+    <string name="browser_collapse">折叠</string>
+    <string name="browser_expand">展开</string>
+
+    <!-- Search -->
+    <string name="search_title">搜索</string>
+    <string name="search_hint">搜索文件名或文件夹名</string>
+    <string name="search_clear">清除</string>
+    <string name="search_scope_label">搜索范围：%s</string>
+    <string name="search_scope_all">全部</string>
+    <string name="search_scope_files">仅文件</string>
+    <string name="search_scope_folders">仅文件夹</string>
+    <string name="search_empty_hint">输入关键词开始搜索</string>
+    <string name="search_no_results">未找到匹配的结果</string>
+
+    <!-- Sync Preview -->
+    <string name="sync_preview_title">同步预览</string>
+    <string name="sync_preview_switch_relation">切换同步关系</string>
+    <string name="sync_preview_download">下载</string>
+    <string name="sync_preview_delete_label">删除</string>
+    <string name="sync_preview_hint">按下方预览按钮查看同步内容</string>
+    <string name="sync_preview_button">预览</string>
+    <string name="sync_preview_confirm_download">确认下载</string>
+    <string name="sync_preview_confirm_delete">永久删除</string>
+    <string name="sync_preview_confirm_remove_local">移除本机副本</string>
+    <string name="sync_preview_confirm_download_and_remove">下载并移除副本</string>
+    <string name="sync_preview_completed">同步已完成</string>
+    <string name="sync_preview_up_to_date">已同步，无需操作</string>
+    <string name="sync_preview_rescan">重新扫描</string>
+    <string name="sync_preview_select_all">全选</string>
+    <string name="sync_preview_select_none">全不选</string>
+    <string name="sync_preview_nothing_selected">尚未勾选任何项</string>
+    <string name="sync_preview_no_executable_actions">勾选的项目已无可执行操作</string>
+    <string name="sync_preview_download_summary">将下载 %1$d 项 (%2$s)，并移除 %3$d 个本机副本 (%4$s)。不会删除远端文件。</string>
+    <string name="sync_preview_delete_summary">将从本机和远端永久删除 %1$d 项 (%2$s)。</string>
+    <string name="sync_preview_delete_warning">本机和远端的文件都会永久删除，无法撤销。</string>
+    <string name="sync_preview_download_only_summary">将下载 %1$d 项 (%2$s)。</string>
+    <string name="sync_preview_remove_local_summary">将移除 %1$d 个本机副本 (%2$s)。不会删除远端文件。</string>
+    <string name="sync_preview_remove_local_warning">若远端已无对应文件，移除本机副本后将无法重新下载。</string>
+    <string name="sync_preview_warning">警告</string>
+    <string name="sync_preview_completed_files">已完成 %1$d / %2$d 个文件</string>
+    <string name="sync_preview_remaining">剩余 %d 个</string>
+    <string name="sync_preview_downloading">正在下载 %d 个文件</string>
+    <string name="sync_preview_content_desc_download">下载</string>
+    <string name="sync_preview_content_desc_delete">删除</string>
+
+    <!-- Settings -->
+    <string name="settings_title">设置</string>
+    <string name="settings_section_sync">同步与存储</string>
+    <string name="settings_section_playback">播放</string>
+    <string name="settings_section_system">系统集成</string>
+    <string name="settings_section_maintenance">维护与关于</string>
+    <string name="settings_configure_source">配置数据源</string>
+    <string name="settings_configure_sync">配置同步关系</string>
+    <string name="settings_quick_recycle">快捷回收</string>
+    <string name="settings_quick_recycle_desc">启用后，双击视频画面中下方可标记回收或恢复。</string>
+    <string name="settings_volume_balance">音量均衡</string>
+    <string name="settings_volume_balance_desc">点击进行增益分析</string>
+    <string name="settings_orientation_follow_system">播放器跟随系统方向</string>
+    <string name="settings_orientation_follow_system_desc">开启后全屏播放不再强制切换横竖屏，跟随系统旋转设置</string>
+    <string name="settings_app_lock">应用安全锁</string>
+    <string name="settings_no_auth">设备未设置任何认证方式</string>
+    <string name="settings_auth_support">当前支持: %s</string>
+    <string name="settings_rebuild_metadata">重建元数据</string>
+    <string name="settings_rebuild_metadata_desc">扫描本地文件并重建数据库记录</string>
+    <string name="settings_app_version">应用版本</string>
+    <string name="settings_notifications">同步通知权限</string>
+    <string name="settings_notifications_granted">已授权：同步结果会显示在通知栏</string>
+    <string name="settings_notifications_denied">未授权：点击前往系统设置开启</string>
+    <string name="settings_show_onboarding">重新显示新手引导</string>
+    <string name="settings_show_onboarding_desc">在媒体库为空时重新显示配置引导卡片</string>
+
+    <!-- Sync Source -->
+    <string name="source_list_title">数据源</string>
+    <string name="source_add">新增</string>
+    <string name="source_edit">编辑数据源</string>
+    <string name="source_new">新增数据源</string>
+    <string name="source_empty">尚未配置数据源，点击右下角 + 新增数据源</string>
+    <string name="source_name">名称</string>
+    <string name="source_name_placeholder">家庭NAS</string>
+    <string name="source_server">服务器地址</string>
+    <string name="source_server_placeholder">192.168.1.100</string>
+    <string name="source_port">端口</string>
+    <string name="source_username">用户名</string>
+    <string name="source_password">密码</string>
+    <string name="source_show_password">显示密码</string>
+    <string name="source_hide_password">隐藏密码</string>
+    <string name="source_test_connection">测试连接</string>
+    <string name="source_testing">测试中…</string>
+    <string name="source_delete_source">删除数据源</string>
+    <string name="source_delete_confirm_title">删除数据源</string>
+    <string name="source_delete_confirm_text">确定要删除该数据源吗？请先删除所有关联的同步关系。</string>
+    <string name="source_edit_label">编辑</string>
+
+    <!-- Sync Source Edit ViewModel -->
+    <string name="source_connect_success">连接成功</string>
+    <string name="source_connect_failed">连接失败: %s</string>
+    <string name="source_save_success">保存成功</string>
+    <string name="source_save_failed">保存失败: %s</string>
+    <string name="source_delete_success">删除成功</string>
+    <string name="source_delete_failed">删除失败: %s</string>
+    <string name="source_has_relations">该数据源仍有 %d 个同步关系，请先删除所有同步关系</string>
+
+    <!-- Sync Relation -->
+    <string name="relation_list_title">同步关系</string>
+    <string name="relation_add">新增</string>
+    <string name="relation_edit">编辑同步关系</string>
+    <string name="relation_new">新增同步关系</string>
+    <string name="relation_empty">尚未配置同步关系，点击右下角 + 新增同步关系</string>
+    <string name="relation_last_sync">上次同步: %s</string>
+    <string name="relation_never_synced">从未同步</string>
+    <string name="relation_edit_label">编辑</string>
+    <string name="relation_friendly_name">友好名称</string>
+    <string name="relation_name_placeholder">电影同步</string>
+    <string name="relation_source">数据源</string>
+    <string name="relation_select_source">请选择数据源</string>
+    <string name="relation_expand">展开</string>
+    <string name="relation_remote_dir">远端目录</string>
+    <string name="relation_remote_dir_placeholder">/share/电影</string>
+    <string name="relation_browse">浏览</string>
+    <string name="relation_local_base_dir">本地基目录</string>
+    <string name="relation_local_dir_placeholder">动作片</string>
+    <string name="relation_local_path_supporting">同步目录的逻辑名称。新文件保存在设置中选定的默认存储位置。</string>
+    <string name="relation_test_remote">测试远端目录</string>
+    <string name="relation_testing">测试中…</string>
+    <string name="relation_delete_confirm_title">删除同步关系</string>
+    <string name="relation_delete_confirm_text">确定要删除该同步关系吗？已同步的本地文件不会被删除。</string>
+    <string name="relation_browse_remote">浏览远端目录</string>
+    <string name="relation_current_path">当前路径: %s</string>
+    <string name="relation_parent_dir">.. (上级目录)</string>
+    <string name="relation_select_dir">选择此目录</string>
+    <string name="relation_no_subdirs">没有子目录</string>
+
+    <!-- Sync Relation Edit ViewModel -->
+    <string name="relation_select_source_first">请先选择数据源</string>
+    <string name="relation_input_remote_first">请先输入远端目录</string>
+    <string name="relation_dir_accessible">目录可访问</string>
+    <string name="relation_dir_not_exist">目录不存在</string>
+    <string name="relation_timeout_check_network">连接超时，请检查网络</string>
+    <string name="relation_access_failed">无法访问: %s</string>
+    <string name="relation_complete_fields">请完善所有字段</string>
+    <string name="relation_base_dir_conflict">本地基目录与现有同步关系冲突，基目录不能互相嵌套</string>
+    <string name="relation_invalid_base_path">本地基目录路径无效</string>
+    <string name="relation_invalid_remote_path">远端目录路径无效</string>
+    <string name="relation_save_success">保存成功</string>
+    <string name="relation_save_failed">保存失败: %s</string>
+    <string name="relation_delete_success">删除成功</string>
+    <string name="relation_remote_path_not_found">远程路径不存在，请检查路径是否正确</string>
+    <string name="relation_remote_timeout">连接服务器超时，请检查网络连接</string>
+    <string name="relation_remote_browse_failed">浏览远程目录失败</string>
+
+    <!-- Gain Analysis -->
+    <string name="gain_title">增益分析</string>
+    <string name="gain_discover">发现</string>
+    <string name="gain_process">处理</string>
+    <string name="gain_complete">分析完成 — 无需要分析的文件</string>
+    <string name="gain_discover_hint">点击下方"发现"按钮查找缺少增益信息的文件</string>
+    <string name="gain_discovered_count">发现 %d 个需要分析的文件</string>
+    <string name="gain_completed_files">已完成 %1$d / %2$d 个文件</string>
+    <string name="gain_remaining">剩余 %d 个</string>
+    <string name="gain_analyzing">正在分析 %d 个文件</string>
+    <string name="gain_analysis">分析</string>
+    <string name="gain_failed_count">失败 %d 项</string>
+    <string name="gain_failed_files_title">失败文件</string>
+    <string name="gain_failed_file">失败：%s</string>
+    <string name="gain_retry_failed">重试失败项</string>
+
+    <!-- Metadata Rebuild -->
+    <string name="metadata_title">重建元数据</string>
+    <string name="metadata_discover">发现</string>
+    <string name="metadata_process">处理</string>
+    <string name="metadata_complete">重建完成</string>
+    <string name="metadata_discover_hint">点击下方"发现"按钮扫描需要处理的文件</string>
+    <string name="metadata_completed_items">已完成 %1$d / %2$d 项</string>
+    <string name="metadata_remaining_items">剩余 %d 项</string>
+    <string name="metadata_incomplete_records">发现 %d 个文件缺少元数据</string>
+
+    <!-- About -->
+    <string name="about_title">关于</string>
+    <string name="about_card_title">关于</string>
+    <string name="about_app_version">应用版本</string>
+    <string name="about_sync_logs">同步日志</string>
+    <string name="about_collapse">收起</string>
+    <string name="about_view_logs">查看日志</string>
+    <string name="about_no_logs">暂无日志记录</string>
+    <string name="about_clear_logs">清除日志</string>
+
+    <!-- Lock Screen -->
+    <string name="lock_app_locked">应用已锁定</string>
+    <string name="lock_verify_prompt">请验证身份以继续使用</string>
+    <string name="lock_verify">验证</string>
+    <string name="lock_open_security_settings">打开系统安全设置</string>
+
+    <!-- Biometric Auth (used by BiometricAuthManager) -->
+    <string name="biometric_capability_class3_class2">Class 3 (强生物识别) + Class 2 (弱生物识别) + 锁屏密码</string>
+    <string name="biometric_capability_class3">Class 3 (强生物识别) + 锁屏密码</string>
+    <string name="biometric_capability_class2">Class 2 (弱生物识别) + 锁屏密码</string>
+    <string name="biometric_capability_device_credential">仅锁屏密码</string>
+    <string name="biometric_capability_none">未设置任何认证方式</string>
+    <string name="biometric_title_lock">应用已锁定</string>
+    <string name="biometric_subtitle_lock">请验证身份以继续使用</string>
+    <string name="biometric_title_enable_lock">启用安全锁</string>
+    <string name="biometric_title_disable_lock">关闭安全锁</string>
+    <string name="biometric_subtitle_enable_lock">验证身份以开启应用锁</string>
+    <string name="biometric_subtitle_disable_lock">验证身份以关闭应用锁</string>
+
+    <!-- Context Menu -->
+    <string name="context_share">分享</string>
+    <string name="context_no_record">该文件缺少数据库记录，请先重建元数据</string>
+    <string name="context_share_failed">分享失败：文件不存在或无法访问</string>
+    <string name="context_restore">从回收站恢复</string>
+    <string name="context_trash">放入回收站</string>
+    <string name="context_total_files">总文件数：%d</string>
+    <string name="context_video_files">视频文件数：%d</string>
+    <string name="context_image_files">图片文件数：%d</string>
+    <string name="context_total_size">总大小：%s</string>
+    <string name="context_mark_read">标记已读</string>
+    <string name="context_mark_unread">标记未读</string>
+    <string name="context_share_file">分享文件</string>
+
+    <!-- FileOperations errors -->
+    <string name="error_only_base_dir_trash">仅同步基目录内的文件可标记回收站</string>
+
+    <!-- Sync outcome status labels (F02: structured terminal state display) -->
+    <string name="sync_status_success">成功</string>
+    <string name="sync_status_partial_failed">部分失败</string>
+    <string name="sync_status_failed">失败</string>
+    <string name="sync_status_cancelled">已取消</string>
+    <string name="sync_status_unknown">历史状态未知</string>
+    <string name="sync_status_failed_count">失败 %1$d 项</string>
+
+    <!-- Media ContentProvider errors (non-leaking) -->
+    <string name="media_error_not_found">未找到媒体文件</string>
+    <string name="media_error_invalid">媒体文件无效</string>
+
+    <!-- Content Descriptions -->
+    <string name="player_exit">退出</string>
+    <string name="player_restore">恢复</string>
+    <string name="player_trash">回收</string>
+    <string name="player_pause">暂停</string>
+    <string name="player_play">播放</string>
+    <string name="folder">文件夹</string>
+    <string name="sync_base_dir">同步基目录</string>
+    <string name="thumbnail">缩略图</string>
+    <string name="media_type_video">视频</string>
+    <string name="media_type_image">图片</string>
+    <string name="media_type_file">文件</string>
+    <string name="trash_status">回收站</string>
+    <string name="star_rated">已评分</string>
+    <string name="star_unrated">未评分</string>
+
+    <!-- Sync Error Codes (resolved by syncErrorMessage, keyed off SyncErrorCode) -->
+    <string name="sync_error_network_unavailable">网络不可用，请检查网络连接</string>
+    <string name="sync_error_authentication_failed">认证失败，请检查用户名和密码</string>
+    <string name="sync_error_access_denied">访问被拒绝，请检查用户权限</string>
+    <string name="sync_error_not_connected">未连接到服务器，请先建立连接</string>
+    <string name="sync_error_scan_incomplete">远端扫描未完成，请缩小同步范围或检查网络后重试</string>
+    <string name="sync_error_download_failed">下载失败</string>
+    <string name="sync_error_remote_delete_failed">删除远程文件失败</string>
+    <string name="sync_error_finalize_failed">文件写入完成失败</string>
+    <string name="sync_error_storage_error">存储操作失败</string>
+    <string name="sync_error_thumbnail_error">缩略图处理失败</string>
+    <string name="sync_error_database_error">数据库操作失败</string>
+    <string name="sync_error_unknown">操作失败，请重试</string>
+    <string name="sync_error_host_key_mismatch">服务器主机密钥已变更，连接已被阻止。请通过独立渠道核对新指纹后，在数据源编辑页点“重新信任主机密钥”。</string>
+    <string name="sync_error_insufficient_space">可用空间不足：需要 %1$s，剩余 %2$s</string>
+    <string name="sync_error_storage_unavailable">存储位置当前不可用，请检查存储卡后重试</string>
+    <string name="sync_error_storage_io_transient">存储读写暂时失败</string>
+    <string name="sync_error_key_unavailable">加密密钥暂不可用</string>
+
+    <!-- Storage management: dual-volume (external SD encrypted storage v2) -->
+    <string name="storage_default_volume_section">默认存储位置</string>
+    <string name="storage_volume_internal">本机存储</string>
+    <string name="storage_volume_external">外部存储卡</string>
+    <string name="storage_volume_unavailable">（不可用）</string>
+    <string name="storage_volume_free_space">剩余空间 %1$s</string>
+    <string name="storage_volume_set_default">设为默认</string>
+    <string name="storage_volume_current_default">当前默认</string>
+    <string name="storage_volume_register">登记外部存储卡</string>
+    <string name="storage_volume_unregister">注销</string>
+    <string name="storage_volume_numbered">%1$s %2$d</string>
+    <string name="storage_volume_registered">已登记</string>
+    <string name="storage_volume_no_candidates">未检测到可登记的外部存储卡</string>
+    <string name="storage_volume_unregister_title">注销「%1$s」？</string>
+    <string name="storage_volume_unregister_body">卡上的文件会保留，但重新登记前无法访问此卡上的媒体。若此卡是默认存储位置，默认位置将改为本机存储。</string>
+    <string name="storage_reset_volume_unavailable">有存储位置当前不可用，无法安全重置；请插入所有存储卡后重试</string>
+    <string name="storage_set_default_failed">无法切换默认存储，请确认目标存储可用后重试。</string>
+    <string name="storage_registration_residual_notice">存储卡已登记。旧安装留下的文件可能仍占用空间。确认远端副本完整后，可用文件管理工具清理确认属于旧安装的媒体文件。</string>
+    <string name="storage_register_failed">无法登记存储卡，请确认存储卡已插入且可写，再重试。</string>
+    <string name="storage_unregister_failed">无法保存存储卡注销设置，请重新打开应用后重试。</string>
+
+    <!-- Sync Notification -->
+    <string name="sync_notif_channel_name">文件同步</string>
+    <string name="sync_notif_channel_desc">显示文件同步进度</string>
+    <string name="sync_notif_downloading_n">正在下载 %1$d 个文件</string>
+    <string name="sync_notif_progress">%1$d/%2$d</string>
+    <string name="sync_notif_eta">  剩余 %1$s</string>
+    <string name="sync_notif_complete_files">共 %1$d 个文件</string>
+    <string name="sync_notif_partial_content">成功 %1$d / 失败 %2$d / 共 %3$d</string>
+    <string name="sync_notif_summary_content">成功 %1$d / 共 %2$d</string>
+
+    <!-- Sync Preview ViewModel -->
+    <string name="sync_preview_busy">有同步任务正在进行，请等待完成后再预览</string>
+
+    <!-- Metadata Rebuild -->
+    <string name="metadata_orphaned_records_label">损坏记录: %1$d</string>
+    <string name="metadata_pending_count">待处理: %1$d</string>
+    <string name="metadata_cleanup_summary">成功 %1$d，失败 %2$d</string>
+
+    <!-- Folder Delete -->
+    <string name="error_folder_delete_partial">部分文件删除失败：成功 %1$d，跳过 %2$d，失败 %3$d</string>
+
+    <!-- Undo Delete Snackbar -->
+    <string name="undo_trash_message">已移入回收站</string>
+    <string name="undo_delete_message">已删除</string>
+    <string name="undo_action">撤销</string>
+    <string name="undo_failed_message">撤销失败，文件状态已变更</string>
+
+    <!-- Lock Screen -->
+    <string name="lock_cooldown">验证失败次数过多，请 %1$d 秒后重试</string>
+
+    <!-- Storage Management -->
+    <string name="storage_title">存储管理</string>
+    <string name="storage_management">存储管理</string>
+    <string name="storage_management_desc">当前存储：%1$s</string>
+    <string name="storage_current_internal">内部存储</string>
+    <string name="settings_default_volume_loading">正在检查</string>
+    <string name="settings_default_volume_external_unavailable">外部存储卡（未插入或不可用）</string>
+    <string name="settings_default_volume_unknown">无法读取</string>
+    <string name="storage_usage_section">存储占用与重置</string>
+    <string name="storage_usable_space">可用空间：%1$s</string>
+    <string name="storage_file_count">媒体文件：%1$d 个</string>
+    <string name="storage_reset">重置存储</string>
+    <string name="storage_reset_warning_title">确认重置存储</string>
+    <string name="storage_reset_warning_body">此操作将删除所有本地媒体文件和缩略图，并清除数据库记录。此操作不可恢复。</string>
+    <string name="storage_reset_in_progress">正在重置存储…</string>
+    <string name="storage_reset_failed">重置失败</string>
+    <string name="storage_reset_partial">%1$d 个已删除，%2$d 个无法删除</string>
+
+    <!-- Debug Log -->
+    <string name="debug_log_title">调试日志</string>
+    <string name="debug_log_clear">清空</string>
+    <string name="debug_log_empty">暂无日志记录</string>
+    <string name="debug_log_level_all">全部</string>
+    <string name="debug_log_level_debug">DEBUG</string>
+    <string name="debug_log_level_info">INFO</string>
+    <string name="debug_log_level_warn">WARN</string>
+    <string name="debug_log_level_error">ERROR</string>
+
+    <!-- SyncRelation storage info -->
+    <string name="relation_current_storage">新文件目标：%1$s</string>
+    <string name="relation_storage_path">存储格式：%1$s</string>
+    <string name="storage_current_external">已登记的外部存储卡</string>
+    <string name="storage_format_plain">应用私有明文</string>
+    <string name="storage_format_encrypted">加密存储（CTR_V2）</string>
+
+    <!-- Player accessibility -->
+    <string name="player_a11y_seek_forward_10s">快进 10 秒</string>
+    <string name="player_a11y_seek_backward_10s">快退 10 秒</string>
+    <string name="player_a11y_rotation">跟随系统旋转</string>
+    <string name="player_a11y_fullscreen">全屏</string>
+    <string name="player_settings_group_direction">方向</string>
+    <string name="player_settings_group_speed">倍速</string>
+    <string name="player_settings_recycle">移入回收站</string>
+    <string name="player_settings_restore">从回收站恢复</string>
+    <string name="player_settings_recycle_hint">当前视频将移入回收站</string>
+    <string name="player_a11y_fine_scrub_progress">播放进度；向下拖动可降低定位速度</string>
+    <string name="player_a11y_open_settings">打开播放器设置</string>
+    <string name="player_a11y_recycle_action">移入回收站</string>
+    <string name="player_a11y_restore_action">从回收站恢复</string>
+    <string name="player_speed_value_1x">1×</string>
+    <string name="player_speed_value_1_5x">1.5×</string>
+    <string name="player_speed_value_2x">2×</string>
+
+    <!-- Browser filter accessibility -->
+    <string name="browser_a11y_star_filter_mode">星级筛选模式</string>
+    <string name="browser_a11y_star_filter_mode_off">关闭</string>
+    <string name="browser_a11y_star_filter_mode_equals">等于</string>
+    <string name="browser_a11y_star_filter_mode_greater_than">大于</string>
+    <string name="browser_a11y_star_filter_mode_less_than">小于</string>
+    <string name="filter_star_rating_a11y_n">第 %1$d 星，%2$s</string>
+
+    <!-- Player media navigation accessibility -->
+    <string name="player_a11y_prev_video">上一个视频</string>
+    <string name="player_a11y_next_video">下一个视频</string>
+    <string name="relation_delete_failed">删除失败</string>
+    <string name="media_write_not_supported">不支持写入访问</string>
+    <string name="source_edit_load_failed">无法读取数据源，请重试或返回。</string>
+    <string name="relation_edit_load_failed">无法读取同步配置，请重试或返回。</string>
+    <string name="source_credentials_recovery">无法确认已保存密码是否正确。为安全起见，密码输入框已清空。请重新输入密码并保存；如果此连接不使用密码，请明确确认。</string>
+    <string name="source_confirm_empty_password">确认此连接不使用密码</string>
+    <string name="relation_credentials_recovery">此数据源的密码需要重新确认。请返回设置，编辑对应数据源，重新输入密码并保存后再试。</string>
+
+    <!-- D1 同步预览终态语义（ora-2）：失败/取消不再显示「已完成」；按类型映射文案，不暴露底层 message。 -->
+    <string name="sync_preview_result_partial_failed">同步部分完成：%1$d 个文件未成功，%2$d 个已完成</string>
+    <string name="sync_preview_result_failed">同步失败，可重新扫描后重试</string>
+    <string name="sync_preview_result_cancelled">同步已取消，已完成的内容保持不变</string>
+    <string name="sync_preview_issue_auth">认证失败，请检查同步源账号与权限</string>
+    <string name="sync_preview_issue_path">远端路径不存在或不可访问，请检查同步关系中的远端目录和权限。</string>
+    <string name="sync_preview_issue_network">网络连接失败，请检查网络后重试</string>
+    <string name="sync_preview_issue_scan_incomplete">扫描不完整，请重试</string>
+    <string name="sync_preview_issue_storage">存储异常，请检查目标存储是否可读写后重试。</string>
+    <string name="sync_preview_issue_volume_unavailable">目标存储不可用，请重新插入存储卡并确认系统已识别后重试。</string>
+    <string name="sync_preview_issue_key_unavailable">暂时无法使用存储加密密钥，请解锁设备后重试。</string>
+    <string name="sync_preview_issue_insufficient_space">目标存储空间不足，请清理该存储位置的空间后重新预览。</string>
+    <string name="sync_preview_issue_database">无法读取或保存同步记录，请重新打开应用后再预览。</string>
+    <string name="sync_preview_issue_storage_io">存储读写暂时失败，请检查存储是否可用后重试。</string>
+    <string name="sync_preview_issue_unknown">同步检查失败，请重试</string>
+    <string name="sync_preview_deleting">正在删除…</string>
+    <string name="sync_preview_stopping">正在停止…</string>
+    <string name="sync_preview_confirm_dialog_title">确认执行</string>
+    <string name="image_viewer_no_image">图片不可用</string>
+    <string name="image_viewer_load_failed">无法打开图片，请确认文件和存储位置可用后重试。</string>
+    <string name="image_viewer_zoom_in">放大</string>
+    <string name="image_viewer_zoom_out">缩小</string>
+    <string name="image_viewer_previous">上一张</string>
+    <string name="image_viewer_next">下一张</string>
+    <string name="image_viewer_show_controls">显示看图控件</string>
+    <string name="image_viewer_hide_controls">隐藏看图控件</string>
+    <string name="sync_notification_permission_title">后台同步通知</string>
+    <string name="sync_notification_permission_explanation">允许通知后，离开应用时也能查看同步进度和结果。</string>
+    <string name="sync_notification_permission_enable">开启通知</string>
+    <string name="sync_notification_permission_skip">无需通知</string>
+    <!-- D3 同步预览运行归属：其它 relation 占用引擎时拒绝提交并如实告知。 -->
+    <string name="sync_preview_another_sync_running">另一同步任务正在进行，请等待其完成后再试</string>
+
+    <!-- 播放器：秒级 seek -->
+    <string name="player_seek_back_1s">后退1秒</string>
+    <string name="player_seek_forward_1s">前进1秒</string>
+    <!-- F1 浏览器空态与可撤销删除入口 -->
+    <string name="browser_empty_library">资料库还没有文件</string>
+    <string name="browser_empty_library_detail">添加同步源并同步后，文件会显示在这里</string>
+    <string name="browser_empty_folder">这个文件夹是空的</string>
+    <string name="browser_empty_folder_detail">这里暂时没有可浏览的文件</string>
+    <string name="browser_empty_filtered">没有符合条件的文件</string>
+    <string name="browser_empty_filtered_detail">试试清除筛选条件</string>
+    <string name="browser_empty_clear_filters">清除筛选</string>
+    <string name="browser_empty_error">无法显示文件</string>
+    <string name="browser_empty_error_detail">请稍后重试</string>
+    <string name="browser_empty_retry">重试</string>
+    <string name="context_delete_with_undo">删除（可撤销）</string>
+    <!-- 搜索旧结果归属提示：旧结果保留展示但禁止操作 -->
+    <string name="search_results_updating">更新中，当前结果暂不可操作</string>
+    <string name="search_failed_change_query">搜索失败，请修改关键词后重试</string>
+    <string name="search_retry">重试搜索</string>
+    <string name="search_delete_failed">操作失败，请重试</string>
+    <string name="error_unknown_host_generic">无法解析主机地址，请检查服务器设置。</string>
+    <string name="error_connection_refused_generic">服务器拒绝连接，请检查服务状态。</string>
+    <string name="error_connection_timeout_generic">连接超时，请检查网络及服务器状态。</string>
+    <string name="sync_error_insufficient_space_generic">存储空间不足，请释放空间后重试。</string>
+    <!-- Manual removal ownership and folder confirmation -->
+    <string name="removal_verify_scope">正在核对归属</string>
+    <string name="removal_scope_changed">无法确认删除范围，已保留文件。请刷新后重试。</string>
+    <string name="removal_folder_empty">此文件夹没有可删除的本机文件。</string>
+    <string name="removal_prepare_failed">读取删除范围失败，已保留文件。请稍后重试。</string>
+    <string name="removal_folder_confirmation">将删除 %1$d 个本机文件（含子目录），此操作无法撤销。</string>
+    <!-- P0-2 · 同步计划复核与运行结果 -->
+    <string name="plan_review_required">计划已失效。请重新扫描并确认。</string>
+    <string name="plan_review_counts">下载 %1$d · 移除本机副本 %2$d · 双端永久删除 %3$d · 保留 %4$d</string>
+    <string name="plan_review_diff">新增 %1$d · 版本变化 %2$d · 已消失 %3$d · 保留原勾选 %4$d</string>
+    <string name="plan_row_changed">版本已变化 · %1$s</string>
+    <string name="plan_delete_permanent">双端永久删除无法撤销。</string>
+    <string name="run_partial_counts">完成 %1$d · 暂缓 %2$d · 失败 %3$d · 待核对 %4$d · 未开始 %5$d</string>
+    <string name="sync_run_remote_uncertain">服务器上的删除结果待核对。请由服务器管理者确认后再重新扫描。</string>
+    <string name="sync_quarantine_review_required">服务器隔离区需要核对。请由服务器管理者检查后再重新扫描。</string>
+    <string name="sync_notif_private_scanning">正在扫描同步文件…</string>
+    <string name="sync_notif_private_downloading">已下载 %1$d%%</string>
+    <string name="sync_notif_private_deleting">正在清理同步文件…</string>
+    <string name="sync_notif_private_syncing">正在处理同步任务…</string>
+    <string name="sync_notif_private_complete">同步完成</string>
+    <string name="sync_notif_private_partial">同步完成（部分失败）</string>
+    <string name="sync_notif_private_failed">同步失败</string>
+    <string name="sync_notif_private_cancelled">同步已取消</string>
+</resources>

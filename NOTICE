@@ -1,0 +1,34 @@
+Sync Player
+Copyright 2026 mfreceiver
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+---------------------------------------------------------------------------
+Third-party software distributed with Sync Player
+---------------------------------------------------------------------------
+
+AndroidX / Jetpack (Compose, Material 3, Room, Navigation, Lifecycle,
+    DataStore, Security, Biometric, AppCompat, ExifInterface, Core)   Apache-2.0
+Kotlin and kotlinx-coroutines (JetBrains)                             Apache-2.0
+Dagger / Hilt (Google)                                                Apache-2.0
+Media3 / ExoPlayer (AndroidX)                                         Apache-2.0
+Coil (CoilKit)                                                        Apache-2.0
+SSHJ (hierynomus)                                                     Apache-2.0
+Bouncy Castle (bcprov-jdk18on, bcutil-jdk18on, bcpkix-jdk18on)        Bouncy Castle Licence (MIT-style)
+jcifs-ng (AGNO3 Software GmbH and contributors)                       LGPL-2.1
+
+Transitive dependencies are distributed under the licenses of their
+respective projects.
+
+jcifs-ng is included as an unmodified build of the published artifact;
+its source is available at https://github.com/codelibs/jcifs-ng .
