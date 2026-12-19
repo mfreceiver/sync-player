@@ -48,7 +48,7 @@ case "\$STUB_MODE:\$2" in
   shared:android/release-shared/key-password) echo "$STUB_KEY_PASSWORD" ;;
   no-store-password:android/release-shared/store-file) echo "$STUB_STORE_FILE" ;;
   legacy:sync-player/release/store-file) echo "/legacy/never-in-store.keystore" ;;
-  legacy:sync-player/release/store-password) echo "LEGACY-STORE-PW" ;;
+  legacy:sync-player/release/store-password) echo "store-pw-2222222222" ;;
   *) exit 1 ;;
 esac
 EOF
@@ -84,14 +84,14 @@ expect_stderr() { # <场景> <stderr 必须含有的诊断片段>
 echo "==> setup-signing.sh 自测"
 
 # a) 共享条目齐备：预置的 local.properties 里有要保留的键、要被替换的旧 release.*，且没有 sdk.dir
-printf 'java.home=/keep/java-home\nunrelated.key=keep-me\nrelease.storePassword=OLD-STORE-PW\n' > "$LP"
+printf 'java.home=/keep/java-home\nunrelated.key=keep-me\nrelease.storePassword=store-pw-3333333333\n' > "$LP"
 chmod 644 "$LP"
 run shared
 expect_rc "a) 桩 pass 只有共享条目 android/release-shared/*" 0
 check "a)" "四个 release.* 取自共享条目" \
   "[[ \"\$(prop release.storeFile)\" == \"\$STUB_STORE_FILE\" && \"\$(prop release.storePassword)\" == \"\$STUB_STORE_PASSWORD\" && \"\$(prop release.keyAlias)\" == \"\$STUB_KEY_ALIAS\" && \"\$(prop release.keyPassword)\" == \"\$STUB_KEY_PASSWORD\" ]]"
 check "a)" "非 release.* 键保留" "[[ \"\$(prop java.home)\" == /keep/java-home && \"\$(prop unrelated.key)\" == keep-me ]]"
-check "a)" "旧的 release.* 被替换" "! grep -q OLD-STORE-PW \"\$LP\""
+check "a)" "旧的 release.* 被替换" "! grep -q 'store-pw-3333333333' \"\$LP\""
 check "a)" "sdk.dir 补上" "[[ \"\$(prop sdk.dir)\" == \"\$TMP/sdk\" ]]"
 check "a)" "文件 mode 600" "[[ \"\$(stat -c %a \"\$LP\")\" == 600 ]]"
 check "a)" "stdout/stderr 里没有口令" "! grep -e \"\$STUB_STORE_PASSWORD\" -e \"\$STUB_KEY_PASSWORD\" \"\$TMP/out\" \"\$TMP/err\""
@@ -113,14 +113,14 @@ expect_stderr "c)" "android/release-shared"
 # d) 没有共享条目：回退平文件（默认路径在 \$HOME/.android 下，HOME 已指向临时目录）
 cat > "$TMP/home/.android/sync-player_release.creds" <<'EOF'
 release.storeFile=/flat/flat.keystore
-release.storePassword=FLAT-STORE-PW
+release.storePassword=store-pw-4444444444
 release.keyAlias=flat-alias
-release.keyPassword=FLAT-KEY-PW
+release.keyPassword=key-pw-5555555555
 EOF
 chmod 600 "$TMP/home/.android/sync-player_release.creds"
 run legacy   # 任意一个不应答共享条目的模式即可
 expect_rc "d) pass 无共享条目、只有平文件" 0
 check "d)" "四个 release.* 取自平文件" \
-  "[[ \"\$(prop release.storeFile)\" == /flat/flat.keystore && \"\$(prop release.storePassword)\" == FLAT-STORE-PW && \"\$(prop release.keyAlias)\" == flat-alias && \"\$(prop release.keyPassword)\" == FLAT-KEY-PW ]]"
+  "[[ \"\$(prop release.storeFile)\" == /flat/flat.keystore && \"\$(prop release.storePassword)\" == store-pw-4444444444 && \"\$(prop release.keyAlias)\" == flat-alias && \"\$(prop release.keyPassword)\" == key-pw-5555555555 ]]"
 
 if [[ "$FAILED" -eq 0 ]]; then echo "✅ 自测通过"; else echo "❌ 自测失败" >&2; exit 1; fi
