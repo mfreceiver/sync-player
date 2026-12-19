@@ -6,8 +6,9 @@
 # 就重跑本脚本。
 #
 # Source priority:
-#   1. `pass` 条目（GPG 加密，首选）: sync-player/release/{store-file,store-password,key-alias,key-password}
-#      （与 ocdroid / x-liker 家族一致）
+#   1. `pass` 条目（GPG 加密，首选）: android/release-shared/{store-file,store-password,key-alias,key-password}
+#      （跨应用共享的发布签名 keystore，与家族其它项目同一约定；本项目没有专属条目，签名身份必须
+#      与已发布包一致，所以不提供"换一把钥匙"的旁路）
 #   2. $SYNC_PLAYER_RELEASE_CREDS 平文件（默认 $HOME/.android/sync-player_release.creds，
 #      mode 600，仓库外）。FALLBACK。
 #
@@ -37,7 +38,9 @@ if [[ -z "$JAVA_BIN" || ! -x "$JAVA_BIN" ]]; then
     exit 1
 fi
 
-PASS_PREFIX="sync-player/release"
+# 跨应用共享的发布签名条目（与家族其它项目同一约定）。本项目专属的 sync-player/release/* 从未入过库，
+# 前缀写错会让这条恢复链路静默失效——scripts/setup_signing_test.sh 守这一点。
+PASS_PREFIX="android/release-shared"
 
 # 单一凭据源判定（P3-1）：一旦 pass 命中 store-file，四个字段都只从 pass 取；
 # pass 缺失或未命中时整体回退平文件。避免逐字段回退造成两源拼接（如 pass 的

@@ -67,13 +67,14 @@ val gitVersionCode: Int = versionCodeBase +
 
 ### 3.1 本地签名（开发机）
 
-签名凭据的 **source of truth 是 `pass`（GPG 加密）**，与 ocdroid / x-liker 家族一致。`pass` 条目：
+签名凭据的 **source of truth 是 `pass`（GPG 加密）**。发布签名 keystore 跨应用共享，`pass` 条目与家族其它项目
+同一约定（本项目**没有**专属条目）：
 
 ```
-sync-player/release/store-file       → keystore 绝对路径
-sync-player/release/store-password   → keystore 密码
-sync-player/release/key-alias        → key alias（缺省 release）
-sync-player/release/key-password     → key 密码（缺省同 store 密码）
+android/release-shared/store-file       → keystore 绝对路径
+android/release-shared/store-password   → keystore 密码
+android/release-shared/key-alias        → key alias（缺省 release）
+android/release-shared/key-password     → key 密码（缺省同 store 密码）
 ```
 
 [`scripts/setup-signing.sh`](../scripts/setup-signing.sh) 从 `pass` 重新生成 gitignored 的
@@ -86,6 +87,11 @@ sync-player/release/key-password     → key 密码（缺省同 store 密码）
 > `local.properties` 不入库，丢了大不了重跑 `setup-signing.sh`。fallback：若 `pass` 不可用，
 > `setup-signing.sh` 读 `$SYNC_PLAYER_RELEASE_CREDS`（默认 `$HOME/.android/sync-player_release.creds`，
 > 仓库外，mode 600）。
+
+凭据来源的自测：`./scripts/setup_signing_test.sh`（桩 `pass` + 临时目录里的脚本副本，不读真实密码库、
+不碰仓库里的 `local.properties`）。它守的是「前缀写错 → 恢复链路静默失效」：共享条目齐备时四个值取自
+共享条目且输出里不出现口令；密码库里只有本项目专属条目时必须失败、不写文件（不得悄悄换一把钥匙）；
+共享条目缺口令时失败并指出条目路径；没有共享条目时回退平文件。
 
 ### 3.2 构建环境
 
@@ -220,7 +226,7 @@ release:         发版元提交（自动跳过）
 
 ### 6.1 本地（source of truth = `pass`）
 
-- **`pass`**（GPG 加密）是签名凭据的 source of truth，条目 `sync-player/release/{store-file,store-password,key-alias,key-password}`——与 ocdroid / x-liker 家族一致。
+- **`pass`**（GPG 加密）是签名凭据的 source of truth，条目 `android/release-shared/{store-file,store-password,key-alias,key-password}`——跨应用共享的发布签名，与家族其它项目同一约定；本项目没有专属条目（理由见 `DECISIONS.md` ADR-047）。
 - `scripts/setup-signing.sh` 从 `pass` 重新生成 gitignored 的 `local.properties`（保留 `sdk.dir` / `java.home` 等非 `release.*` 键）；fallback `$SYNC_PLAYER_RELEASE_CREDS` 平文件。
 - `app/build.gradle.kts` 的 `signingConfigs.release` 在配置期读 `local.properties`；缺省值：`storeFile=release.keystore`、`keyAlias=release`、`keyPassword=storePassword`。
 - keystore 文件本身不入库；重建 `local.properties` 只需重跑 `setup-signing.sh`。完整链路：`pass → setup-signing.sh → local.properties`。
@@ -229,6 +235,7 @@ release:         发版元提交（自动跳过）
 ### 6.2 注意
 
 - **keystore 密码改了 / 换了新 key** → 重跑 `./scripts/setup-signing.sh` 覆盖 `local.properties`。
+  keystore 是跨应用共享的：口令轮换后家族各项目都要重跑各自的注入脚本。
 - **签名指纹变了**（换 key）→ 手机上的旧版本需**先卸载**，签名不同无法覆盖安装。
 
 ---
@@ -258,6 +265,10 @@ Release 正文 = tag 注解 + `### Checksums (SHA256)` 节（v13.4.0 起的格�
 
 - **keystore 密码不匹配 / alias 不存在**
   → 修正 `local.properties`（或重跑 `./scripts/setup-signing.sh`）后重发。
+
+- **`setup-signing.sh` 报「读不到 release.storeFile/storePassword」**
+  → 密码库里缺 `android/release-shared/*` 条目（本项目不读专属条目）。补齐共享条目，或提供
+    `$SYNC_PLAYER_RELEASE_CREDS` 平文件后重跑；不要改脚本去迁就另一组条目——那等于换签名钥匙。
 
 - **assembleRelease 失败**
   → 流程在打 tag 前终止，不会留下 tag / push；修好后直接重跑 `release.sh` 即可。

@@ -1122,3 +1122,29 @@
   - 需要守住的不变量：`versionCodeBase` 只增不减；`origin` 必须指向 github.com（`release.sh` 从 `origin` 推导发布坐标）；归档分支、归档远端与 bundle 不得推到公开远端。
 - **影响文件**：`app/build.gradle.kts`、`scripts/release.sh`、`scripts/env.sh`、`scripts/setup-signing.sh`、`.gitignore`、`docs/release.md`、`README.md`、`LICENSE`、`SECURITY.md`、`NOTICE`
 - **修订（2026-12-19 同日）**：私有 Gitea 仓库已删除，旧历史不再保留任何归档——归档远端、本地 `archive/pre-github` 分支与 bundle 均已清除，148 个旧 tag 及其 changelog、GitHub 上旧的 Release（v13.2.0）及其资产随之不存在。上文决策第 2 条中关于归档的表述，以及「后果」里的「旧的 Release 资产需另行归档」与「归档分支、归档远端与 bundle 不得推到公开远端」，自本修订起作废（已无归档可推）。强推覆盖掉的旧提交对象在 GitHub 回收之前仍可能按提交号访问，需联系 GitHub Support 才能立即清除。
+
+## ADR-047 发布签名凭据改读跨应用共享条目 `android/release-shared/*`
+
+- **状态**：已采纳
+- **日期**：2026-12-19
+- **背景**：`scripts/setup-signing.sh` 自引入起读的是本项目专属前缀 `sync-player/release/*`，但这组条目从未入过密码库。
+  实际的 keystore 与口令一直在 `android/release-shared/*`（家族各项目共用的发布签名；已发布包的证书即出自它）。
+  `local.properties` 此前是手工写入的，所以发版一直正常，恢复链路（`pass → setup-signing.sh → local.properties`）
+  却是断的：ADR-046 之后签名完全依赖这条链路，`local.properties` 一旦被仓库操作误清，就无法再发版。
+- **决策**：
+  1. `PASS_PREFIX` 改为 `android/release-shared`，与家族其它项目同一约定。「单一凭据源」判定不变：一旦 `pass`
+     命中 store-file，四个字段都只从 `pass` 取；否则整体回退平文件，不做逐字段拼接。
+  2. 不保留本项目专属条目作为第二来源。签名身份必须与已发布包一致，多一个来源就多一条「悄悄换钥匙」的路径。
+  3. 新增 `scripts/setup_signing_test.sh`（桩 `pass` + 临时目录里的脚本副本，不读真实密码库、不碰仓库里的
+     `local.properties`），覆盖四个场景：共享条目齐备、只有旧条目（必须 fail-closed 且不写文件）、共享条目
+     缺口令、回退平文件。与 `release_keep_check_test.sh` 一样手工跑，不接入 `check.sh`。
+- **放弃的方案**：
+  - 往密码库里补一组 `sync-player/release/*`：多一份口令副本、多一处轮换点，且与家族约定背离。
+  - 在本脚本里钉死证书 SHA-256（家族部分项目这么做）：能把「取错 keystore」也拦下，但指纹校验属于发版门禁的
+    职责而不是凭据搬运的职责；`setup-signing.sh` 只搬凭据，指纹校验待发版门禁统一时再议。
+- **后果**：
+  - 正面：恢复链路重新可用；签名身份不变——四个值与原 `local.properties` 逐字节相同，已发布包的证书不变。
+  - 代价：keystore 是共享的，口令轮换后家族各项目都要重跑各自的注入脚本；密码库里没有共享条目的机器上，
+    只能用平文件 fallback。
+  - 需要守住的不变量：`PASS_PREFIX` 与家族约定一致；只有旧条目时必须失败而不是回退。
+- **影响文件**：`scripts/setup-signing.sh`、`scripts/setup_signing_test.sh`、`docs/release.md`
