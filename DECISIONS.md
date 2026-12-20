@@ -1219,3 +1219,24 @@
   - 已知缺口：HEIC 的方向在容器层（`irot`），不在 JPEG EXIF 段，当前读不到 ⇒ 按原像素落盘；已入库的行不会被自动重做（「重建元数据」只收 `width == null` 的行），修复只对新下载 / 新扫描的图片生效。
   - 需要守住的不变量：CE-first；缩略图写入经 `SyncStoragePort`（不变量 7）；删除与两阶段提交不涉及。
 - **影响文件**：`sync/ImageMetadataExtractor.kt`（含薄层 `BitmapDecoder` / `BitmapFactoryDecoder` / `ExifDateReader` / `AndroidExifDateReader`）、`di/MediaBindingsModule.kt`，及 `ImageMetadataExtractorTest`、新 `BitmapFactoryDecoderTest`；`docs/specs/storage-security.md`、`SMOKE_TESTS.md`
+
+## ADR-052 镜像删除的缺席证明改用完整远端根索引，空列表与不完整枚举不作为删除依据
+
+- **状态**：已采纳
+- **日期**：2026-12-20
+- **背景**：`DELETE_LOCAL`（含下载阶段的镜像清理尾扫）用逐个 `probePresence(relativePath)` 判断本地行在远端是否还在：每个文件一次远端往返（5000 行即 5000 次），而且「探测不到」可能是瞬时错误被归一化成缺席；枚举本身也没有完整性证据——符号链接被静默跳过、共享根被挂成空目录时「空列表」会推导出整库 `DELETE_LOCAL`。
+- **决策**：
+  1. 干跑与尾扫共用 `CompleteRemoteRoot`（媒体条目 + 阻断路径的内存索引，暂存只存这两样）。本地行仅当 `presence(远端相对路径) == ProvenAbsent` 才计划 / 提交镜像删除；`Present` 或 `Unknown`（端点路径别名、阻断子树、非规范路径、SMB URL 元字符）一律不计划 / 记 `held`。
+  2. 空列表保护：远端一个媒体都没有却推导出删除 ⇒ 干跑抛 `RemoteScanIncompleteException` 走 E8；尾扫整批 `held` + `SCAN_INCOMPLETE`。远端与本地都为空仍是无动作。
+  3. 尾扫时计划里的 `DOWNLOAD` 版本与索引不符同样整批 `held`。
+  4. 传输层枚举完整性：扫描根先复核为目录；每个目录枚举两遍、名字集合不一致即 `RemoteScanIncompleteException`；符号链接与「和媒体文件同名的目录」登记为阻断路径（不递归、不算文件）；其它类型条目按扫描未完成处理。
+  5. `probePresence` 实现与直测保留（协议层的存在性分类仍有独立价值），但引擎不再调用它作为删除依据。
+- **放弃的方案**：
+  - 继续用 `probePresence` 但加重试 / 多数表决：仍是 O(n) 次远端往返，且瞬时错误与真缺席无法区分。
+  - 只比较「远端媒体数量」之类的启发式：数量相同不代表路径相同。
+  - 遇到空远端时弹确认框让用户决定：确认框本身是 E8 禁止的「部分快照推导删除」入口，且 5000 个文件的确认没有信息量。
+- **后果**：
+  - 正面：删除判定从 O(n) 次远端往返降到一次枚举；枚举不完整时 fail-closed。
+  - 代价：远端真的被清空（或共享根填错）时，本地副本不再自动清理，整次扫描报 `SCAN_INCOMPLETE`——需要在远端恢复后重新扫描；符号链接、媒体同名目录之下的本地行永远不会被判缺席（保留，需手动处理）；每个目录多一次枚举，目录列表往返约翻倍（内存不变）。
+  - 需要守住的不变量：E8（空列表保护并入其下）；删除 fail-closed；CE 先传播；两阶段提交不涉及。
+- **影响文件**：`sync/RemoteFile.kt`（`blockedSubtree`）、`sync/RemoteFileClient.kt`、`sync/SyncRemoteScanner.kt`（`CompleteRemoteRoot`、`readCompleteScan` 及拆出的 `appendStagedEntries` / `markStagingFailed`）、`sync/SyncEngine.kt`（`removeMirrorCopies`）、`sync/sftp/SftpFileClient.kt`、`sync/smb/SmbFileClient.kt` 与拆出的 `sync/smb/SmbRecursiveListing.kt`（`listSmbTree`，原 `listFilesRecursive`），及 `CompleteRemoteRootPresenceTest`、测试支撑 `CompleteScanTestSupport.kt` 与引擎 / 取消 / 自愈回归用例；`docs/specs/sync.md`、`ARCHITECTURE.md`

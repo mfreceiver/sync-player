@@ -120,7 +120,6 @@ class SyncEngineDeleteFallbackTest {
         coEvery { port.snapshotDefaultVolume() } returns SyncVolumeTarget.INTERNAL
         coEvery { client.listFiles("/") } returns
             listOf(RemoteFile(local.relativePath, local.fileName, false, local.fileSize, 1000))
-        coEvery { client.probePresence(local.relativePath) } returns RemotePresence.ProvenAbsent
         coEvery { repository.getByRelativePathAndRelationId(local.relativePath, 1) } returns local
         val trashedRecord = PlaybackRecordEntity(videoItemId = row.id, isTrashed = true)
         coEvery { playback.getTrashed() } returns listOf(trashedRecord)

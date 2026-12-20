@@ -163,13 +163,14 @@ class SyncRemovalIntentTest {
         (classifyRemovalRef(row, dataset) as RefResolution.Ready).snapshot
 
     private fun stubMirror(local: VideoItemEntity = row, dataset: String? = null) {
-        coEvery { repository.getBySyncRelationId(1) } returns listOf(local)
+        coEvery { repository.getBySyncRelationId(1) } returns listOf(local, keptLocal)
         coEvery { port.probeFinalized(local.id, local.fileSize) } returns MediaProbeState.VALID
+        coEvery { port.probeFinalized(keptLocal.id, keptLocal.fileSize) } returns MediaProbeState.VALID
         coEvery { port.resolveRemovalRef(local.id) } returns RefResolution.Ready(snapshot(local, dataset))
         every { port.isVolumeAvailable(local.volumeId) } returns true
         coEvery { port.snapshotDefaultVolume() } returns SyncVolumeTarget.INTERNAL
-        coEvery { client.listFiles("/") } returns emptyList()
-        coEvery { client.probePresence(local.relativePath) } returns RemotePresence.ProvenAbsent
+        // ADR-052：远端仍有一个已同步的媒体（根索引非空），待删行才可被证明缺席；删除不再看 probePresence。
+        coEvery { client.listFiles("/") } returns listOf(keptRemote)
     }
 
     private suspend fun queue(review: DryRunResult, confirmed: Boolean = true): RunKey {
@@ -208,6 +209,10 @@ class SyncRemovalIntentTest {
             repository.deleteMediaRecord(row.id)
         }
         coVerify(exactly = 0) { client.quarantineAndDelete(any(), any(), any(), any(), any()) }
+        // ADR-052：镜像删除的缺席证明只来自完整根索引，不再逐个探测远端。
+        coVerify(exactly = 0) { client.probePresence(any()) }
+        // 干跑一次 + 尾扫一次，都是完整枚举（未配置扫描暂存时引擎直接走 listFiles）。
+        coVerify(exactly = 2) { client.listFiles("/") }
     }
 
     @Test
@@ -216,18 +221,23 @@ class SyncRemovalIntentTest {
         for (inFileOperation in listOf(false, true)) {
             stubMirror(row)
             stubMirror(next)
-            coEvery { repository.getBySyncRelationId(1) } returns listOf(row, next)
+            coEvery { repository.getBySyncRelationId(1) } returns listOf(row, next, keptLocal)
             val key = queue(engine.dryRunReview(1))
             val cancellation = CancellationException()
-            coEvery { client.probePresence(next.relativePath) } answers {
-                if (!inFileOperation) throw cancellation
-                RemotePresence.ProvenAbsent
+            // ADR-052：远端缺席由一次完整扫描的根索引证明，没有逐项远端探测——
+            // 「文件操作之前」的取消点改为提交下一项之前的本地快照复核。
+            var firstCommitted = false
+            coEvery { port.resolveRemovalRef(next.id) } answers {
+                if (!inFileOperation && firstCommitted) throw cancellation
+                RefResolution.Ready(snapshot(next))
             }
             coEvery { port.removeConfirmedFiles(any()) } answers {
                 if (firstArg<RemovalSnapshot>().ref.id == next.id) throw cancellation
                 DeleteOutcome.Removed
             }
-            coEvery { repository.deleteMediaRecord(row.id) } returns Unit
+            coEvery { repository.deleteMediaRecord(row.id) } answers {
+                firstCommitted = true
+            }
 
             assertSame(cancellation, runCatching { engine.consumeAndExecute(key) }.exceptionOrNull())
 
@@ -277,7 +287,7 @@ class SyncRemovalIntentTest {
             coEvery { client.listFiles("/") } coAnswers {
                 tailEntered.complete(Unit)
                 resumeTail.await()
-                emptyList()
+                listOf(keptRemote)
             }
             val run = async { engine.consumeAndExecute(key) }
             tailEntered.await()
@@ -294,11 +304,16 @@ class SyncRemovalIntentTest {
     fun remoteReturnAfterCompleteTailScanHoldsRemoval() = runTest(dispatcher) {
         stubMirror()
         val key = queue(engine.dryRunReview(1))
-        coEvery { client.probePresence(row.relativePath) } returns RemotePresence.Present
+        // 尾扫时远端又出现了待删行：根索引精确命中 ⇒ 扣住，绝不删除
+        coEvery { client.listFiles("/") } returns listOf(
+            keptRemote, RemoteFile(row.relativePath, row.fileName, false, row.fileSize, 1000)
+        )
 
         assertFalse(engine.consumeAndExecute(key).second)
         assertEquals(1, counts(key).held)
+        // 干跑一次 + 尾扫一次，都是完整枚举（未配置扫描暂存时引擎直接走 listFiles）。
         coVerify(exactly = 2) { client.listFiles("/") }
+        coVerify(exactly = 0) { client.probePresence(any()) }
         verifyNoDestructiveCalls()
     }
 
@@ -343,7 +358,8 @@ class SyncRemovalIntentTest {
     @Test
     fun failedDownloadHoldsAllMirrorRemovals() = runTest(dispatcher) {
         stubMirror()
-        coEvery { client.listFiles("/") } returns listOf(RemoteFile("download.mp4", "download.mp4", false, 20, 1000))
+        coEvery { client.listFiles("/") } returns
+            listOf(RemoteFile("download.mp4", "download.mp4", false, 20, 1000), keptRemote)
         coEvery { repository.getByRelativePathAndRelationId("download.mp4", 1) } returns null
         coEvery { port.usableSpace(any()) } returns SyncSpaceOutcome.Available(10_000_000L)
         every { port.isExternalVolume(any()) } returns false
@@ -364,7 +380,7 @@ class SyncRemovalIntentTest {
     fun failedTailScanKeepsCommittedDownloadAndHoldsTheOldCopy() = runTest(dispatcher) {
         stubMirror()
         val remote = RemoteFile("next.mp4", "next.mp4", false, 20, 1000)
-        coEvery { client.listFiles("/") } returns listOf(remote)
+        coEvery { client.listFiles("/") } returns listOf(remote, keptRemote)
         coEvery { repository.getByRelativePathAndRelationId("next.mp4", 1) } returns null
         coEvery { repository.upsert(any()) } returns 20L
         coEvery { port.usableSpace(any()) } returns SyncSpaceOutcome.Available(10_000_000L)
@@ -473,6 +489,8 @@ class SyncRemovalIntentTest {
         coEvery { repository.getBySyncRelationId(1) } returns emptyList()
         coEvery { port.snapshotDefaultVolume() } returns SyncVolumeTarget.INTERNAL
         val attempt = stubNewDownload(remote)
+        // Pass 1 没有本地行：远端只列 next.mp4，否则 kept.mp4 也会成为待下载项。
+        coEvery { client.listFiles("/") } returns listOf(remote)
         val downloadKey = queue(engine.dryRunReview(1))
         val downloadEntered = CompletableDeferred<Unit>()
         val resumeDownload = CompletableDeferred<Unit>()
@@ -497,7 +515,7 @@ class SyncRemovalIntentTest {
         coEvery { client.listFiles("/") } coAnswers {
             scanEntered.complete(Unit)
             resumeScan.await()
-            listOf(remote)
+            listOf(remote, keptRemote)
         }
         val changedRun = async { engine.consumeAndExecute(changedKey) }
         scanEntered.await()
@@ -551,7 +569,7 @@ class SyncRemovalIntentTest {
     }
 
     private fun stubNewDownload(remote: RemoteFile): SyncWriteAttempt {
-        coEvery { client.listFiles("/") } returns listOf(remote)
+        coEvery { client.listFiles("/") } returns listOf(remote, keptRemote)
         coEvery { repository.getByRelativePathAndRelationId(remote.path, 1) } returns null
         coEvery { repository.upsert(any()) } returns 20L
         coEvery { port.usableSpace(any()) } returns SyncSpaceOutcome.Available(10_000_000L)
@@ -590,7 +608,9 @@ class SyncRemovalIntentTest {
         coEvery { repository.getByRelativePathAndRelationId(local.relativePath, 1) } returns local
         coEvery { playback.getTrashed() } returns listOf(trashed)
         coEvery { playback.getByVideoId(row.id) } returns trashed
-        coEvery { client.listFiles("/") } returns listOf(RemoteFile(local.relativePath, local.fileName, false, local.fileSize, 1000))
+        coEvery { client.listFiles("/") } returns listOf(
+            keptRemote, RemoteFile(local.relativePath, local.fileName, false, local.fileSize, 1000)
+        )
         coEvery { port.removeConfirmedFiles(any()) } returns DeleteOutcome.Removed
         coEvery { repository.deleteMediaRecord(local.id) } returns Unit
 
@@ -633,7 +653,9 @@ class SyncRemovalIntentTest {
         val trashed = PlaybackRecordEntity(videoItemId = row.id, isTrashed = true)
         coEvery { playback.getTrashed() } returns listOf(trashed)
         coEvery { playback.getByVideoId(row.id) } returns trashed
-        coEvery { client.listFiles("/") } returns listOf(RemoteFile(local.relativePath, local.fileName, false, local.fileSize, 1000))
+        coEvery { client.listFiles("/") } returns listOf(
+            keptRemote, RemoteFile(local.relativePath, local.fileName, false, local.fileSize, 1000)
+        )
         coEvery { port.removeConfirmedFiles(any()) } returns DeleteOutcome.Removed
         coEvery { repository.deleteMediaRecord(local.id) } returns Unit
         val review = engine.dryRunReview(1)

@@ -264,6 +264,7 @@ app/src/main/java/cn/vectory/syncplayer/
 │   ├── RemoteScanIncompleteException.kt / ErrorMessageMapper.kt / SyncSafeLog.kt
 │   │                               #   ErrorMessageMapper：classifyRemoteError + syncErrorResources 真相表（错误码 × 场景 → 字符串资源）
 │   ├── RemoteFileClient.kt / RemoteFileClientFactory.kt / smb/SmbFileClient.kt / sftp/SftpFileClient.kt
+│   ├── smb/SmbRecursiveListing.kt        # SMB 递归枚举（listSmbTree：E8 不可恢复失败 + R1 取消检查点 + ADR-052 双枚举完整性）
 │   │                               #   RemoteFileClientFactory = fun interface 契约（每次 create 返回新客户端，连接归调用方）；
 │   │                               #   协议分支与 smb / sftp 客户端构造在 di/SyncModule.kt，sync 包不 import sync.smb / sync.sftp
 │   ├── sftp/SyncPlayerHostKeyVerifier.kt   # TOFU（fail-closed，known_hosts 写入 tmp + fsync + rename）；实现 data.repository.HostFingerprintStore

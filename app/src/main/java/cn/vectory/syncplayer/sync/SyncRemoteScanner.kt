@@ -32,6 +32,10 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 
 interface BatchedRemoteScan {
+    /**
+     * 递归扫描并以批次流式回调。流里除媒体文件外，还可能出现 [RemoteFile.blockedSubtree] 条目
+     * （存在但未被枚举的子树）；扫描器把它们计入阻断路径集合，不计入远端索引（ADR-052）。
+     */
     suspend fun scanFiles(path: String, onBatch: suspend (List<RemoteFile>) -> Unit)
 
     companion object {
@@ -131,39 +135,45 @@ internal class SyncRemoteScanner(
         val underQuarantine = segments.any { it.equals(QUARANTINE_DIRECTORY, ignoreCase = true) }
         if (underQuarantine && !file.isDirectory) throw RemoteScanQuarantineBlockedException()
         val kind = syncMediaKind(file.name)
-        return if (underQuarantine || file.isDirectory || kind == MediaKind.OTHER) {
+        // 隔离区下的普通文件已在上面抛出，走到这里的 underQuarantine 只可能是目录。
+        return if (file.blockedSubtree || file.isDirectory || kind == MediaKind.OTHER) {
             null
         } else {
             ScanEntry(file.path, file.name, file.size, file.lastModified, false, kind)
         }
     }
 
-    private suspend fun readCompleteScan(client: RemoteFileClient, relationId: Long, path: String): List<ScanEntry> {
+    /** 阻断路径入索引前只接受规范路径（形态在 [CompleteRemoteRoot.presence] 里再判一次）。 */
+    private fun blockedPathOf(file: RemoteFile): String {
+        if (file.path.split('/').any { !it.isPathComponent() }) throw RemoteScanIncompleteException()
+        return file.path.trimEnd('/')
+    }
+
+    /** 一次完整远端扫描的本地视图：媒体条目 + 阻断路径（相对扫描根，无尾斜杠）。 */
+    internal class CompleteScan(
+        val entries: List<ScanEntry>,
+        val blockedPaths: Set<String>,
+    )
+
+    private suspend fun readCompleteScan(client: RemoteFileClient, relationId: Long, path: String): CompleteScan {
         val staging = scanStaging
-        if (staging == null) return client.listFiles(path).mapNotNull(::toScanEntry)
+        if (staging == null) {
+            val files = client.listFiles(path)
+            return CompleteScan(
+                files.mapNotNull(::toScanEntry),
+                files.asSequence().filter { it.blockedSubtree }.mapTo(HashSet(), ::blockedPathOf),
+            )
+        }
 
         // The two production transports stream into the OPEN scan. Only a COMPLETE scan
         // is readable by the planner. Abandoned OPEN rows are purged in a later session.
         val batchedClient = checkNotNull(client as? BatchedRemoteScan)
+        val blocked = HashSet<String>()
         val scanId = staging.openScan(relationId)
-        try {
-            batchedClient.scanFiles(path) { files ->
-                val entries = files.mapNotNull(::toScanEntry)
-                if (entries.isNotEmpty()) staging.appendEntries(scanId, entries)
-            }
-            currentCoroutineContext().ensureActive()
-            staging.markComplete(scanId)
-        } catch (e: Exception) {
-            try {
-                withContext(NonCancellable) { staging.markFailed(scanId) }
-            } catch (cleanupCancellation: CancellationException) {
-                throw if (e is CancellationException) e else cleanupCancellation
-            } catch (cleanupError: Exception) {
-                DebugLogger.w(TAG, SyncSafeLog.failure("SCAN staging cleanup", cleanupError))
-            }
-            throw e
-        }
+        val appended = appendStagedEntries(batchedClient, staging, scanId, path, blocked)
         val complete = staging.loadCompleteEntries(scanId)
+        // 暂存层完整性：读回的条目必须与本次流式追加的有效条目一一对应，任何缺失都按未完成处理。
+        if (complete.size != appended) throw RemoteScanIncompleteException()
         try {
             staging.purgeStaleScans()
         } catch (e: CancellationException) {
@@ -171,7 +181,45 @@ internal class SyncRemoteScanner(
         } catch (e: Exception) {
             DebugLogger.w(TAG, SyncSafeLog.failure("SCAN staging retention", e))
         }
-        return complete
+        return CompleteScan(complete, blocked)
+    }
+
+    /** 流式扫描写入 OPEN 暂存，返回本次追加的有效条目数；失败时先标记暂存失败，再原样上抛。 */
+    private suspend fun appendStagedEntries(
+        client: BatchedRemoteScan,
+        staging: ScanStagingStore,
+        scanId: Long,
+        path: String,
+        blocked: MutableSet<String>,
+    ): Int {
+        var appended = 0
+        try {
+            client.scanFiles(path) { files ->
+                files.asSequence().filter { it.blockedSubtree }.mapTo(blocked) { blockedPathOf(it) }
+                val entries = files.mapNotNull(::toScanEntry)
+                if (entries.isNotEmpty()) {
+                    staging.appendEntries(scanId, entries)
+                    appended += entries.size
+                }
+            }
+            currentCoroutineContext().ensureActive()
+            staging.markComplete(scanId)
+        } catch (e: Exception) {
+            markStagingFailed(staging, scanId, e)
+            throw e
+        }
+        return appended
+    }
+
+    /** 标记暂存失败的收尾不允许被打断；收尾自身取消时，原失败是 CE 则保留 CE，否则上抛收尾的 CE。 */
+    private suspend fun markStagingFailed(staging: ScanStagingStore, scanId: Long, failure: Exception) {
+        try {
+            withContext(NonCancellable) { staging.markFailed(scanId) }
+        } catch (cleanupCancellation: CancellationException) {
+            throw if (failure is CancellationException) failure else cleanupCancellation
+        } catch (cleanupError: Exception) {
+            DebugLogger.w(TAG, SyncSafeLog.failure("SCAN staging cleanup", cleanupError))
+        }
     }
 
     private inner class ScanAccumulator(
@@ -339,7 +387,8 @@ internal class SyncRemoteScanner(
                         localBasePath = relation.localBasePath
                     )
                     activeClient.connect(source, relation.remotePath)
-                    val remoteFiles = readCompleteScan(activeClient, relationId, relation.remotePath)
+                    val scan = readCompleteScan(activeClient, relationId, relation.remotePath)
+                    val remoteFiles = scan.entries
                     if (remoteFiles.mapTo(hashSetOf()) { it.remoteRelativePath }.size != remoteFiles.size) {
                         throw RemoteScanIncompleteException()
                     }
@@ -363,15 +412,27 @@ internal class SyncRemoteScanner(
                         currentAcc.planRemoteFile(remoteFile, localMap[localRelPath], trashedIds)
                     }
 
-                    val remoteLocalPaths = remoteFiles.filter { !it.isDirectory }.map {
-                        storagePaths.toLocalRelativePath(relation.localBasePath, it.remoteRelativePath)
-                    }.toSet()
+                    // ADR-052：本地行的去留只看同一次扫描的远端根索引——精确在场不处理、可证明缺席才计划
+                    // DELETE_LOCAL、其余（端点路径别名 / 阻断路径之下 / 非规范路径 / SMB 路径含 URL
+                    // 元字符）一律不计划，绝不带着「说不清」的对象进入删除。
+                    val remoteRoot = CompleteRemoteRoot(
+                        remoteFiles.associateBy { it.remoteRelativePath },
+                        scan.blockedPaths,
+                        source.protocol,
+                        relation.remotePath,
+                    )
                     for (localVideo in localVideos) {
-                        if (localVideo.relativePath !in remoteLocalPaths &&
-                            syncMediaKind(localVideo.relativePath.substringAfterLast('/')) != MediaKind.OTHER
-                        ) {
+                        if (syncMediaKind(localVideo.relativePath.substringAfterLast('/')) == MediaKind.OTHER) continue
+                        val remoteRelPath =
+                            storagePaths.toPathUnderBase(relation.localBasePath, localVideo.relativePath)
+                        if (remoteRoot.presence(remoteRelPath) == RemotePresence.ProvenAbsent) {
                             currentAcc.planLocalDeletion(localVideo)
                         }
+                    }
+                    // ADR-052 空远端保护：远端没有任何媒体文件却推导出本地删除 ⇒ 按扫描未完成处理
+                    //（本地探针的 IO_ERROR 在上面的循环里先行抛出，不会被这里掩盖）。
+                    if (remoteRoot.isEmpty && currentAcc.toDelete.isNotEmpty()) {
+                        throw RemoteScanIncompleteException()
                     }
 
                     // P2: CONFIRMING 边界——先把缓冲整批落库成功，再进入确认相位。
@@ -438,21 +499,51 @@ internal class SyncRemoteScanner(
         }
     }
 
-    /** Proof and point probes must come from the same complete scan session. */
+    /**
+     * 尾扫得到的远端根完整索引（ADR-052）：把「远端是否还有这个路径」变成纯本地查询，镜像删除
+     * 不再逐文件探测远端。[presence] 的判定全部在本地相对路径空间完成：
+     * - 精确命中远端媒体文件 ⇒ [RemotePresence.Present]；
+     * - 忽略大小写后命中远端文件或阻断路径（端点路径别名）⇒ Unknown(SCAN_INCOMPLETE)；
+     * - 阻断路径本身或其任一后代 ⇒ Unknown(SCAN_INCOMPLETE)——该子树没有被枚举；
+     * - 非规范路径，或 SMB 下候选路径 / 扫描根含 URL 元字符（`% ? #`）⇒ Unknown(SCAN_INCOMPLETE)；
+     * - 其余 ⇒ [RemotePresence.ProvenAbsent]。
+     */
     class CompleteRemoteRoot(
-        private val client: RemoteFileClient,
         private val files: Map<String, ScanEntry>,
+        blockedPaths: Set<String>,
+        private val protocol: SyncProtocol,
+        private val remoteRoot: String,
     ) {
+        private val presentIgnoreCase = files.keys.asSequence().map { it.lowercase() }.toHashSet()
+        private val blocked = blockedPaths.mapTo(HashSet()) { it.trimEnd('/') }
+        private val blockedIgnoreCase = blocked.asSequence().map { it.lowercase() }.toHashSet()
+
+        /** 远端没有任何媒体文件：此时不可能从「空列表」证明任何本地行的缺席。 */
+        val isEmpty: Boolean get() = files.isEmpty()
+
         fun matchesDownload(action: SyncAction): Boolean {
             val entry = files[action.relativePath] ?: return false
             return entry.sizeBytes == action.fileSize && entry.mtimeMillis == action.remoteModifiedTime
         }
 
-        suspend fun presence(path: String): RemotePresence = when {
-            !path.isCanonicalSyncPath() -> RemotePresence.Unknown(SyncErrorCode.SCAN_INCOMPLETE)
-            path in files -> RemotePresence.Present
-            else -> client.probePresence(path)
+        fun presence(path: String): RemotePresence {
+            if (!path.isCanonicalSyncPath()) return RemotePresence.Unknown(SyncErrorCode.SCAN_INCOMPLETE)
+            if (protocol == SyncProtocol.SMB && (hasUrlMeta(path) || hasUrlMeta(remoteRoot))) {
+                return RemotePresence.Unknown(SyncErrorCode.SCAN_INCOMPLETE)
+            }
+            if (path in files) return RemotePresence.Present
+            val lower = path.lowercase()
+            if (lower in presentIgnoreCase) return RemotePresence.Unknown(SyncErrorCode.SCAN_INCOMPLETE)
+            if (underAny(path, blocked) || underAny(lower, blockedIgnoreCase)) {
+                return RemotePresence.Unknown(SyncErrorCode.SCAN_INCOMPLETE)
+            }
+            return RemotePresence.ProvenAbsent
         }
+
+        private fun underAny(path: String, roots: Set<String>): Boolean =
+            roots.any { path == it || path.startsWith("$it/") }
+
+        private fun hasUrlMeta(p: String) = p.any { it == '%' || it == '?' || it == '#' }
     }
 
     suspend fun <T> withCompleteRoot(scope: PlanScope, block: suspend (CompleteRemoteRoot) -> T): T {
@@ -468,18 +559,18 @@ internal class SyncRemoteScanner(
         // 块成功时断开的取消 / Error 原样传播；普通断开失败尝试一次安全 WARN，日志后端正常返回或抛
         // 普通异常时保留结果，抛 CE / Error 时由它携带关闭失败逃出（`docs/specs/sync.md`「收尾断开规则」第 3 条）。
         return CleanupBoundary.withCleanup("MIRROR_REMOVAL disconnect", { client.disconnect() }) {
-            val files = try {
+            val root = try {
                 client.connect(source, endpoint.root)
-                val entries = readCompleteScan(client, endpoint.relationId, endpoint.root)
-                val byPath = entries.associateBy { it.remoteRelativePath }
-                if (byPath.size != entries.size) throw RemoteScanIncompleteException()
-                byPath
+                val scan = readCompleteScan(client, endpoint.relationId, endpoint.root)
+                val byPath = scan.entries.associateBy { it.remoteRelativePath }
+                if (byPath.size != scan.entries.size) throw RemoteScanIncompleteException()
+                CompleteRemoteRoot(byPath, scan.blockedPaths, source.protocol, endpoint.root)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 throw wrapSyncException(e)
             }
-            block(CompleteRemoteRoot(client, files))
+            block(root)
         }
     }
 

@@ -82,6 +82,7 @@ class SyncRemoteScannerDisconnectTest {
         coEvery { syncSourceRepository.getById(10L) } returns source
         every { clientFactory.create(SyncProtocol.SFTP) } returns client
         every { storagePaths.toLocalRelativePath("videos", any()) } answers { secondArg() }
+        every { storagePaths.toPathUnderBase(any(), any()) } answers { secondArg() }
     }
 
     private fun remote(p: String, size: Long, mtime: Long) = RemoteFile(

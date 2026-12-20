@@ -161,8 +161,10 @@ class SyncTrashResurrectionRegressionTest {
         val deleteOk = deleteExecutor.executeDeleteLocked(1L, actions)
         assertFalse(deleteOk)
 
-        // 「下一次同步」视角：远端快照已无 a.mp4 → 镜像同步推导 DELETE_LOCAL 自愈
-        coEvery { client.listFiles(any()) } returns emptyList()
+        // 「下一次同步」视角：远端快照已无 a.mp4（ADR-052：远端仍需有其它媒体，空远端会被判为扫描未完成而扣住）
+        coEvery { client.listFiles(any()) } returns listOf(
+            RemoteFile(path = "other.mp4", name = "other.mp4", isDirectory = false, size = 1000L, lastModified = 5000L)
+        )
         val scan = remoteScanner.dryRunLocked(1L)
 
         val selfHeal = scan.toDelete.singleOrNull { it.relativePath == "a.mp4" }

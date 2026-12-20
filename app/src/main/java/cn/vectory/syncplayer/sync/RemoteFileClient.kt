@@ -90,7 +90,10 @@ interface RemoteFileClient {
         throw RemoteDownloadReviewRequired()
     }
 
-    /** A point observation within the connected root. Deletion also requires a complete root scan. */
+    /**
+     * A point observation within the connected root. It is not a deletion basis: since ADR-052
+     * mirror removal decides only from the complete root index ([SyncRemoteScanner.CompleteRemoteRoot]).
+     */
     suspend fun probePresence(remotePath: String): RemotePresence =
         RemotePresence.Unknown(SyncErrorCode.UNKNOWN)
 

@@ -48,6 +48,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.sftp.FileAttributes
+import net.schmizz.sshj.sftp.FileMode
 import net.schmizz.sshj.sftp.RemoteResourceInfo
 import net.schmizz.sshj.sftp.SFTPClient
 import org.junit.After
@@ -254,6 +255,8 @@ class SyncRemoteScannerScanIncompleteTest {
                 every { isRegularFile } returns false
             }
             stubRealSftpClient(this) { sftp ->
+                every { sftp.stat("/remote") } returns
+                    FileAttributes.Builder().withType(FileMode.Type.DIRECTORY).build()
                 every { sftp.ls("/remote") } returns listOf(fileEntry, subDirEntry)
                 every { sftp.ls("/remote/sub") } throws IOException("sftp stream closed")
             }
@@ -384,7 +387,11 @@ class SyncRemoteScannerScanIncompleteTest {
         coEvery { port.resolveRemovalRef(local.id) } returns RefResolution.Ready(snap)
         every { port.isVolumeAvailable(local.volumeId) } returns true
         coEvery { port.snapshotDefaultVolume() } returns SyncVolumeTarget.INTERNAL
-        coEvery { client.listFiles("/") } returns emptyList()
+        // ADR-052：远端仍有一个已同步的媒体（根索引非空），本地行才可被证明缺席。
+        coEvery { client.listFiles("/") } returns listOf(keptRemote)
+        coEvery { videoRepository.getBySyncRelationId(1) } returns listOf(local, keptLocal)
+        coEvery { port.probeFinalized(keptLocal.id, keptLocal.fileSize) } returns MediaProbeState.VALID
+        // 引擎的完整扫描走批量端口 scanFiles，这里转发到上面的 listFiles 桩。
         val engine = SyncEngine(
             syncSourceRepository, syncRelationRepository, videoRepository, playbackRepository,
             syncLogRepository, mockk(relaxed = true), mockk(relaxed = true),

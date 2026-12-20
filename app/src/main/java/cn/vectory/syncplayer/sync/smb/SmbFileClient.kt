@@ -4,10 +4,8 @@ import android.content.Context
 import android.util.Log
 import cn.vectory.syncplayer.data.model.RemoteFile
 import cn.vectory.syncplayer.data.model.SyncSource
-import cn.vectory.syncplayer.domain.model.MediaKind
 import cn.vectory.syncplayer.sync.BatchedRemoteScan
 import cn.vectory.syncplayer.sync.CleanupBoundary
-import cn.vectory.syncplayer.sync.MAX_QUARANTINE_SCAN_DEPTH
 import cn.vectory.syncplayer.sync.QUARANTINE_DIRECTORY
 import cn.vectory.syncplayer.sync.QuarantinedRemoteDelete
 import cn.vectory.syncplayer.sync.RemoteDeleteAttempt
@@ -19,14 +17,12 @@ import cn.vectory.syncplayer.sync.quarantinePath
 import cn.vectory.syncplayer.sync.RemotePresence
 import cn.vectory.syncplayer.sync.isCanonicalSyncPath
 import cn.vectory.syncplayer.sync.isConfirmedRemoteDeleteCurrent
-import cn.vectory.syncplayer.sync.syncMediaKind
 import cn.vectory.syncplayer.sync.SyncSafeLog
 import cn.vectory.syncplayer.sync.RemoteFileClient
 import cn.vectory.syncplayer.sync.RemoteDownloadVersion
 import cn.vectory.syncplayer.sync.RemoteDownloadReviewRequired
 import cn.vectory.syncplayer.sync.requireDownloadVersion
 import cn.vectory.syncplayer.sync.RemoteScanIncompleteException
-import cn.vectory.syncplayer.sync.RemoteScanQuarantineBlockedException
 import cn.vectory.syncplayer.domain.sync.SyncErrorCode
 import cn.vectory.syncplayer.domain.sync.SyncException
 import cn.vectory.syncplayer.domain.sync.SyncOperation
@@ -388,7 +384,7 @@ class SmbFileClient internal constructor(
                     batch.clear()
                 }
             }
-            listFilesRecursive(dir, share, remoteSubPath, emit)
+            listSmbTree(dir, { extractRelativePath(it.url.toString(), share, remoteSubPath) }, emit)
             if (batch.isNotEmpty()) onBatch(batch.toList())
         }
 
@@ -403,7 +399,7 @@ class SmbFileClient internal constructor(
             // jcifs-ng 语义查证（SmbEnumerationUtil.listFiles, 2.1.10）：内部聚合
             // ArrayList 后 toArray 返回，实现上**不会返回 null**——空目录 = 空数组，
             // IO/权限失败 = 抛 SmbException。null 分支仅作防御：null 不可能表示
-            // "空"，一旦出现即按枚举失败处理（与 listFilesRecursive 中
+            // "空"，一旦出现即按枚举失败处理（与 [listSmbTree] 中
             // null → RemoteScanIncompleteException 的判据一致）。
             smbFile.listFiles() ?: throw SyncException(
                 SyncErrorCode.UNKNOWN, SyncOperation.BROWSE, host = currentHost
@@ -511,62 +507,6 @@ class SmbFileClient internal constructor(
             }
         }
         result
-    }
-
-    /**
-     * E8 递归枚举（不可恢复失败语义不变）+ R1 取消检查点。
-     *
-     * R1 注意：jcifs 底层阻塞调用本身不可中断——checkpoint 只能让取消在**下一个
-     * 条目/目录边界**生效（跳过剩余遍历、不再发起后续 listFiles，减少无用功）；
-     * 正在进行的网络调用仍会跑完。与 [SftpFileClient] 每目录入口检查点（CQ-001）对齐。
-     */
-    private suspend fun listFilesRecursive(
-        dir: SmbFile,
-        share: String,
-        remoteBasePath: String,
-        emit: suspend (RemoteFile) -> Unit
-    ) {
-        // R1: 递归入口检查点——已取消则立即以 CE 终结（CE 必须穿透，不得被吞）。
-        currentCoroutineContext().ensureActive()
-        // E8 (a): 列目录异常直接上抛，不得吞掉（原子树静默丢失会触发误删）。
-        // listFiles() 返回 null 同样视为不可恢复的不完整。
-        val children = dir.listFiles() ?: throw RemoteScanIncompleteException(remotePath = dir.path)
-
-        for (child in children) {
-            // R1: 条目边界检查点——取消在下一个条目生效，不再处理/枚举后续条目。
-            currentCoroutineContext().ensureActive()
-            // E8 (c): 单条目属性读取异常（length/lastModified/isDirectory 等）直接上抛，
-            // 不再 Log.w 后跳过——静默跳过单文件同样会产生残缺快照。
-            val name = child.name.trimEnd('/')
-            if (name.equals(QUARANTINE_DIRECTORY, ignoreCase = true)) {
-                try {
-                    if (!child.isDirectory || !SmbQuarantineOps.isDirClean(child)) {
-                        throw RemoteScanQuarantineBlockedException(remotePath = dir.path)
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    if (e is RemoteScanQuarantineBlockedException) throw e
-                    throw RemoteScanQuarantineBlockedException(remotePath = dir.path, cause = e)
-                }
-                continue
-            }
-            if (child.isDirectory) {
-                listFilesRecursive(child, share, remoteBasePath, emit)
-            } else if (syncMediaKind(name) != MediaKind.OTHER) {
-                val relPath = extractRelativePath(child.url.toString(), share, remoteBasePath)
-                emit(
-                    RemoteFile(
-                        path = relPath,
-                        name = name,
-                        isDirectory = false,
-                        size = child.length(),
-                        lastModified = child.lastModified
-                    )
-                )
-            }
-        }
     }
 
     private fun extractRelativePath(smbUrl: String, share: String, remoteBasePath: String): String {
@@ -763,7 +703,7 @@ class SmbFileClient internal constructor(
             try {
                 val quarantine = directory.listFiles(QUARANTINE_DIRECTORY)
                 if (quarantine == null || quarantine.any { entry ->
-                        entry.use { !it.isDirectory || !SmbQuarantineOps.isDirClean(it) }
+                        entry.use { !it.isDirectory || !isSmbDirClean(it) }
                     }
                 ) {
                     return@withContext RemotePresence.Unknown(SyncErrorCode.SCAN_QUARANTINE_BLOCKED)
@@ -826,7 +766,7 @@ private object SmbQuarantineOps {
     suspend fun verifyClean(smb: SmbQuarantineContext) {
         requireEmptyDeleteQuarantine {
             smb.factory.create("${smb.root}$QUARANTINE_DIRECTORY/", smb.ctx).use { dir ->
-                if (dir.exists()) return@use dir.isDirectory && isDirClean(dir)
+                if (dir.exists()) return@use dir.isDirectory && isSmbDirClean(dir)
                 // `exists()` swallows UnknownHostException and reports false on transport failures,
                 // so a false result is not proof of absence. Confirm via the share root listing:
                 // jcifs returns an empty array for zero matches (never null), throws on a failed
@@ -881,28 +821,6 @@ private object SmbQuarantineOps {
         }
     }
 
-    suspend fun isDirClean(dir: SmbFile, depth: Int = 0): Boolean {
-        currentCoroutineContext().ensureActive()
-        val entries = if (depth > MAX_QUARANTINE_SCAN_DEPTH) null else completeEntries(dir)
-        return entries != null && entries.all { child ->
-            currentCoroutineContext().ensureActive()
-            child.use { entry -> entry.isDirectory && isDirClean(entry, depth + 1) }
-        }
-    }
-
-    /**
-     * jcifs swallows mid-pagination `CIFSException`s and silently ends the enumeration
-     * (`DirFileEntryEnumIteratorBase.next()`), so a single listing cannot prove completeness.
-     * Enumerate twice through two independent queries and require the same name set;
-     * any mismatch or failure fails closed.
-     */
-    private suspend fun completeEntries(dir: SmbFile): List<SmbFile>? {
-        val entries = dir.listFiles() ?: return null
-        currentCoroutineContext().ensureActive()
-        val names = dir.list() ?: return null
-        return entries.takeIf { listed -> listed.map { it.name }.toSet() == names.toSet() }?.toList()
-    }
-
     private fun ensureDirExists(smb: SmbQuarantineContext, dirUrl: String) {
         smb.factory.create(dirUrl, smb.ctx).use { dir ->
             if (!dir.exists()) dir.mkdir()
@@ -922,7 +840,7 @@ private object SmbQuarantineOps {
     private suspend fun isStandaloneEmpty(smb: SmbQuarantineContext, dirUrl: String): Boolean =
         smb.factory.create(dirUrl, smb.ctx).use { dir ->
             if (!dir.exists()) dir.mkdir()
-            dir.isDirectory && isDirClean(dir)
+            dir.isDirectory && isSmbDirClean(dir)
         }
 
     private suspend fun renameOriginalToQuarantine(

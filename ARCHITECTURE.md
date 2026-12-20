@@ -225,7 +225,7 @@ PlayerScreen 组合根（Stage 9，ADR-019）
 
 ### 不变量（改代码前对照；违反任一条即拒绝合并）
 
-1. **E8 扫描失败保护。** 部分远端快照绝不用于推导 `DELETE_LOCAL`。见[扫描器接线](docs/specs/sync.md#扫描器接线)。
+1. **E8 扫描失败保护。** 部分远端快照绝不用于推导 `DELETE_LOCAL`。镜像删除只信同一次扫描的完整根索引：空列表、别名 / 阻断子树 / 非规范路径都不是缺席证明（[ADR-052](DECISIONS.md#adr-052-镜像删除的缺席证明改用完整远端根索引空列表与不完整枚举不作为删除依据)）。见[扫描器接线](docs/specs/sync.md#扫描器接线)。
 2. **取消传播。** 业务取消须与普通失败分开处理。下载 lane 负责将工作取消传给 worker scope。判活、出口合流与入口分派见[下载 lane 与入口终态](docs/specs/sync.md#下载-lane-与入口终态)。
 3. **下载两阶段提交**：`.tmp` → close 校验长度 → 原子 rename → 探针 → Room CAS → READY；`probePendingTmp` 为 `UNKNOWN` 时不盲目删 final（内卷 `existing == null || probe != PRESENT` 时删 DB 行，覆写覆盖下 `probe == PRESENT` 且 `existing != null` 时保留旧 READY 行；外卷因按 generation 隔离 final 路径，始终保留既有 `READY` 行，仅对本次新建的 PENDING 占位行执行 `deletePendingSyncPlaceholder` 条件清理）。（`storage/MediaFileStore.kt`、`sync/SyncStoragePort.kt` 与实现 `sync/DualVolumeSyncStoragePort.kt`、`sync/SyncDownloadPipeline.kt`）
 4. **删除 fail-closed。** 存在性探测失败保留 DB 行。双端删除须在远端确认删除后才删本地；授权消费与复核分支见[收尾断开规则](docs/specs/sync.md#收尾断开规则)的删除执行器段。（`sync/SyncEngine.kt`、`storage/MediaFileStore.kt`）
@@ -294,3 +294,4 @@ PlayerScreen 组合根（Stage 9，ADR-019）
 | [ADR-049](DECISIONS.md#adr-049-同步预览合并为单一计划下载移除副本与永久删除一次确认) | 同步预览合并为单一计划：下载、移除副本与永久删除一次确认、一个 RunKey；移除 `SyncMode` 与路由参数 `initialTab`（完成 ADR-044 / ADR-045 的阶段 4） | sync / navigation |
 | [ADR-050](DECISIONS.md#adr-050-删除阶段进度按已完成路径计数并在进度卡展示) | 仅路径发布的进度把 `completedFiles` 抬到已完成路径数；删除阶段也渲染进度卡（只有文件计数） | sync |
 | [ADR-051](DECISIONS.md#adr-051-图片提取-exif-先于缩略图并按方向转正失败延后收敛) | 图片提取顺序 bounds → EXIF → 缩略图：缩略图按 EXIF 方向转正、提交显示宽高；EXIF 读取失败不早退，缩略图之后才收敛为提取失败 | sync / storage |
+| [ADR-052](DECISIONS.md#adr-052-镜像删除的缺席证明改用完整远端根索引空列表与不完整枚举不作为删除依据) | 镜像删除的缺席证明只信完整远端根索引：`presence == ProvenAbsent` 才删，空列表 / 不完整枚举 fail-closed；每个目录枚举两遍，符号链接与媒体同名目录记为阻断路径（取代逐个 `probePresence`） | sync |

@@ -61,6 +61,7 @@ class SyncRemoteScannerQuarantineGuardTest {
         coEvery { syncSourceRepository.getById(10L) } returns source
         every { clientFactory.create(SyncProtocol.SFTP) } returns client
         every { storagePaths.toLocalRelativePath("videos", any()) } answers { secondArg() }
+        every { storagePaths.toPathUnderBase(any(), any()) } answers { secondArg() }
     }
 
     /** 带真实主键的本地行（A7 probe 以 local.id 定位 final）。 */
@@ -112,6 +113,8 @@ class SyncRemoteScannerQuarantineGuardTest {
     ) {
         stubBasics()
         val sftp = mockk<SFTPClient>(relaxed = true) {
+            // ADR-052: the scan first re-checks that the scan root is a directory.
+            every { stat(any()) } returns FileAttributes.Builder().withType(FileMode.Type.DIRECTORY).build()
             every { ls(any()) } answers {
                 val dir = firstArg<String>().trimEnd('/')
                 entriesByDir[dir].orEmpty()

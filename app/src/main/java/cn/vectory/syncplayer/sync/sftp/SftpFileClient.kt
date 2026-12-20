@@ -11,6 +11,7 @@ import cn.vectory.syncplayer.sync.MAX_QUARANTINE_SCAN_DEPTH
 import cn.vectory.syncplayer.sync.QUARANTINE_DIRECTORY
 import cn.vectory.syncplayer.sync.QuarantinedRemoteDelete
 import cn.vectory.syncplayer.sync.RemoteDeleteAttempt
+import cn.vectory.syncplayer.sync.RemoteScanIncompleteException
 import cn.vectory.syncplayer.sync.quarantineLaneRelativeDir
 import cn.vectory.syncplayer.sync.quarantineRunRelativeDir
 import cn.vectory.syncplayer.sync.requireEmptyDeleteQuarantine
@@ -42,6 +43,7 @@ import kotlinx.coroutines.job
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.sftp.FileAttributes
 import net.schmizz.sshj.sftp.FileMode
+import net.schmizz.sshj.sftp.RemoteResourceInfo
 import net.schmizz.sshj.sftp.Response
 import net.schmizz.sshj.sftp.SFTPClient
 import net.schmizz.sshj.sftp.SFTPException
@@ -344,6 +346,12 @@ class SftpFileClient internal constructor(
     override suspend fun scanFiles(path: String, onBatch: suspend (List<RemoteFile>) -> Unit) =
         withContext(ioDispatcher) {
             val sftp = sftpClient ?: throw SyncException(SyncErrorCode.NOT_CONNECTED, SyncOperation.BROWSE)
+            // ADR-052：先复核扫描根确实是目录——根退化成普通文件时 ls 的结果会被误读成「远端已空」，
+            // 进而把全部本地镜像推导成删除。stat 失败（路径不存在等）原样上抛，走既有失败路径。
+            // 空根（用户主目录）按 "." 复核，与 probePresence 一致。
+            if (sftp.stat(path.ifEmpty { "." }).type != FileMode.Type.DIRECTORY) {
+                throw SyncException(SyncErrorCode.PATH_NOT_FOUND, SyncOperation.BROWSE, path = path)
+            }
             val batch = ArrayList<RemoteFile>(BatchedRemoteScan.BATCH_SIZE)
             val emit: suspend (RemoteFile) -> Unit = { file ->
                 batch.add(file)
@@ -399,8 +407,9 @@ class SftpFileClient internal constructor(
         // CQ-001: 递归扫描是长阻塞循环，每个目录级入口先检查取消 ——
         // 取消后不得再访问后续目录（否则取消被推迟到整棵树扫完）。
         currentCoroutineContext().ensureActive()
-        // E8 (a): 列目录异常直接上抛，不得 catch 后 return（原子树静默丢失会触发误删）。
-        val entries = sftp.ls(currentPath)
+        // E8 (a) + ADR-052：列目录异常直接上抛（原子树静默丢失会触发误删）；同一目录两次独立
+        // 枚举的名字集合必须一致，任何缺失都按未完成处理。
+        val entries = completeListing(sftp, currentPath)
         for (entry in entries) {
             currentCoroutineContext().ensureActive()
             if (entry.name == "." || entry.name == "..") continue
@@ -423,21 +432,52 @@ class SftpFileClient internal constructor(
                 }
                 continue
             }
-            if (entry.isDirectory) {
-                listFilesRecursive(sftp, fullPath, rootPath, emit)
-            } else if (entry.isRegularFile && syncMediaKind(entry.name) != MediaKind.OTHER) {
-                val relPath = fullPath.removePrefix(rootPath).removePrefix("/")
-                emit(
+            val mediaNamed = syncMediaKind(entry.name) != MediaKind.OTHER
+            when {
+                // ADR-052：与媒体文件同名的目录——本地同一个相对路径既可能是它、也可能是它下面的
+                // 文件，无法从远端证明「这个路径下没有媒体」。记为阻断路径：不递归，也不当作文件。
+                entry.isDirectory -> if (mediaNamed) {
+                    emit(blockedSubtreeEntry(entry, fullPath, rootPath))
+                } else {
+                    listFilesRecursive(sftp, fullPath, rootPath, emit)
+                }
+                entry.isRegularFile && mediaNamed -> emit(
                     RemoteFile(
-                        path = relPath,
+                        path = fullPath.removePrefix(rootPath).removePrefix("/"),
                         name = entry.name,
                         isDirectory = false,
                         size = entry.attributes.size,
                         lastModified = entry.attributes.mtime * 1000L
                     )
                 )
+                // ADR-052：不跟随的符号链接同样记为阻断路径（此前被静默跳过——链接指向的目录从未被枚举）。
+                entry.attributes.type == FileMode.Type.SYMLINK -> emit(
+                    blockedSubtreeEntry(entry, fullPath, rootPath)
+                )
+                // 既非目录 / 普通文件 / 链接的类型：条目形态不可判定，整次扫描按未完成处理。
+                !entry.isRegularFile -> throw RemoteScanIncompleteException(remotePath = fullPath)
             }
         }
+    }
+
+    /** 未被枚举的子树（符号链接、媒体同名目录）：只登记路径，不登记属性。 */
+    private fun blockedSubtreeEntry(entry: RemoteResourceInfo, fullPath: String, rootPath: String) = RemoteFile(
+        path = fullPath.removePrefix(rootPath).removePrefix("/"),
+        name = entry.name,
+        isDirectory = true,
+        lastModified = 0L,
+        blockedSubtree = true,
+    )
+
+    /** 两次独立 `ls` 的名字集合必须一致；任何一次抛错原样上抛。 */
+    private fun completeListing(sftp: SFTPClient, path: String): List<RemoteResourceInfo> {
+        val first = sftp.ls(path)
+        val second = sftp.ls(path)
+        val names = first.asSequence().map { it.name }.toSet()
+        if (first.size != second.size || names != second.asSequence().map { it.name }.toSet()) {
+            throw RemoteScanIncompleteException(remotePath = path)
+        }
+        return first
     }
 
     override suspend fun downloadTo(

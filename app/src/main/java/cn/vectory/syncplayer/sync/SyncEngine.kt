@@ -666,6 +666,13 @@ class SyncEngine @Inject constructor(
                     result.code = SyncErrorCode.SCAN_INCOMPLETE
                     return@withCompleteRoot
                 }
+                // ADR-052 空列表保护：尾扫没有看到任何远端媒体文件（含「计划覆盖该关系全部 READY 行」
+                // 的整库移除形态）时不提交任何镜像删除——空列表不是缺席证明。
+                if (root.isEmpty) {
+                    result.held = snapshots.size
+                    result.code = SyncErrorCode.SCAN_INCOMPLETE
+                    return@withCompleteRoot
+                }
                 for ((path, expected) in snapshots) {
                     currentCoroutineContext().ensureActive()
                     val remotePath = storagePaths.toPathUnderBase(scope.endpoint.localRoot, path)

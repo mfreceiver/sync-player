@@ -115,6 +115,12 @@ class SyncEngineDryRunTest {
             val rel = secondArg<String>()
             if (base.isNotEmpty()) "$base/$rel" else rel
         }
+        // ADR-052: local rows are mapped back into the remote-relative space by the inverse rule.
+        every { storagePaths.toPathUnderBase(any(), any()) } answers {
+            val base = firstArg<String>()
+            val rel = secondArg<String>()
+            if (base.isNotEmpty() && rel.startsWith("$base/")) rel.removePrefix("$base/") else rel
+        }
     }
 
     @After
@@ -248,11 +254,11 @@ class SyncEngineDryRunTest {
     }
 
     // ===========================================================================
-    // LEGITIMATE EMPTY REMOTE — assert actual coded behavior
+    // EMPTY REMOTE — ADR-052 空列表保护
     // ===========================================================================
 
     @Test
-    fun `legit empty remote with empty local yields no actions`() = runTest {
+    fun `empty remote with empty local yields no actions`() = runTest {
         stubClient(emptyList())
         coEvery { videoRepository.getBySyncRelationId(relationId) } returns emptyList()
 
@@ -264,13 +270,10 @@ class SyncEngineDryRunTest {
     }
 
     @Test
-    fun `legit empty remote with three local videos produces three DELETE_LOCAL`() = runTest {
-        // When the remote is genuinely empty (scan succeeded, no exception) but local
-        // has indexed videos, the engine DOES generate DELETE_LOCAL for each local file.
-        // This is correct mirror-sync semantics: the files were removed on the remote.
-        // (The double-empty guard in the task spec refers to the E8 guard above —
-        //  a scan *failure* suppresses deletes. A scan *success* with an empty remote
-        //  is legitimate and produces deletes as coded.)
+    fun `empty remote with three local videos produces zero DELETE_LOCAL and reports SCAN_INCOMPLETE`() = runTest {
+        // ADR-052 空列表保护：扫描成功但远端一个媒体都没有时，「空列表」证明不了任何本地行缺席
+        // （远端可能被挂成了空目录、共享根填错、或枚举只看到一部分）。此时不推导任何删除，
+        // 整次扫描按未完成处理并走 E8 清空计划——绝不把「全没了」当成删除指令。
         stubClient(emptyList())
         coEvery { videoRepository.getBySyncRelationId(relationId) } returns listOf(
             localVideo(1, "videos/a.mp4", "a.mp4", 100),
@@ -281,9 +284,9 @@ class SyncEngineDryRunTest {
         val result = syncEngine.dryRun(relationId)
 
         assertEquals(0, result.toDownload.size)
-        assertEquals(3, result.toDelete.size)
-        assertTrue("all deletes must be DELETE_LOCAL", result.toDelete.all { it.type == SyncActionType.DELETE_LOCAL })
-        assertEquals(SyncPhase.CONFIRMING, syncEngine.progress.value.phase)
+        assertEquals("an empty remote must never plan a delete", 0, result.toDelete.size)
+        assertEquals(SyncErrorCode.SCAN_INCOMPLETE, result.error?.code)
+        assertEquals(SyncPhase.FAILED, syncEngine.progress.value.phase)
     }
 
     // ===========================================================================

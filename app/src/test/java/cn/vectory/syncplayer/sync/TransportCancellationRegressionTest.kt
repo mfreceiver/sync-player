@@ -78,7 +78,11 @@ class TransportCancellationRegressionTest {
     private val mediaFileStore = mockk<MediaFileStore>()
 
     private val sshClient = mockk<net.schmizz.sshj.SSHClient>(relaxed = true)
-    private val sftpClient = mockk<net.schmizz.sshj.sftp.SFTPClient>(relaxed = true)
+    private val sftpClient = mockk<net.schmizz.sshj.sftp.SFTPClient>(relaxed = true) {
+        // ADR-052: the scan first re-checks that the scan root is a directory.
+        every { stat(any()) } returns net.schmizz.sshj.sftp.FileAttributes.Builder()
+            .withType(net.schmizz.sshj.sftp.FileMode.Type.DIRECTORY).build()
+    }
     private val sftpFileClient = SftpFileClient(context, sshClientFactory = { sshClient })
 
     private lateinit var syncEngine: SyncEngine

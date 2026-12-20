@@ -274,14 +274,15 @@ class SyncEngineFailureBookkeepingTest {
 
     /** Queues a confirmed plan holding exactly one mirror removal that succeeds end to end. */
     private suspend fun queueMirrorRemoval(): RunKey {
-        coEvery { repository.getBySyncRelationId(1) } returns listOf(mirrorRow)
+        coEvery { repository.getBySyncRelationId(1) } returns listOf(mirrorRow, keptLocal)
         coEvery { port.probeFinalized(mirrorRow.id, mirrorRow.fileSize) } returns MediaProbeState.VALID
+        coEvery { port.probeFinalized(keptLocal.id, keptLocal.fileSize) } returns MediaProbeState.VALID
         coEvery { port.resolveRemovalRef(mirrorRow.id) } returns
             RefResolution.Ready((classifyRemovalRef(mirrorRow, null) as RefResolution.Ready).snapshot)
         every { port.isVolumeAvailable(mirrorRow.volumeId) } returns true
         coEvery { port.snapshotDefaultVolume() } returns SyncVolumeTarget.INTERNAL
-        coEvery { client.listFiles("/") } returns emptyList()
-        coEvery { client.probePresence(mirrorRow.relativePath) } returns RemotePresence.ProvenAbsent
+        // ADR-052：远端仍有一个已同步的媒体（根索引非空），镜像行才可被证明缺席。
+        coEvery { client.listFiles("/") } returns listOf(keptRemote)
         coEvery { port.removeConfirmedFiles(any()) } returns DeleteOutcome.Removed
         coEvery { repository.deleteMediaRecord(mirrorRow.id) } returns Unit
         return queue(engine.dryRunReview(1))

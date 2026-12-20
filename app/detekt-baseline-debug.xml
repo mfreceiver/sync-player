@@ -126,7 +126,6 @@
     <ID>ImplicitDefaultLocale:SyncSpaceChecker.kt:"%.1f KB".format(bytes / 1024.0)</ID>
     <ID>InstanceOfCheckForException:SftpFileClient.kt:SftpFileClient$e !is SFTPException</ID>
     <ID>InstanceOfCheckForException:SftpFileClient.kt:SftpFileClient$e is RemoteScanQuarantineBlockedException</ID>
-    <ID>InstanceOfCheckForException:SmbFileClient.kt:SmbFileClient$e is RemoteScanQuarantineBlockedException</ID>
     <ID>LargeClass:SeekPreviewEngine.kt:SeekPreviewEngine&lt;F&gt;</ID>
     <ID>LargeClass:SyncPreviewViewModel.kt:SyncPreviewViewModel : ViewModel</ID>
     <ID>LongMethod:AboutScreen.kt:@Composable fun AboutScreen</ID>
@@ -464,7 +463,6 @@
     <ID>ThrowsCount:SftpFileClient.kt:SftpFileClient$override suspend fun connect</ID>
     <ID>ThrowsCount:SftpFileClient.kt:SftpFileClient$private suspend fun listFilesRecursive</ID>
     <ID>ThrowsCount:SmbFileClient.kt:SmbFileClient$override suspend fun connect</ID>
-    <ID>ThrowsCount:SmbFileClient.kt:SmbFileClient$private suspend fun listFilesRecursive</ID>
     <ID>ThrowsCount:StorageManagementViewModel.kt:StorageManagementViewModel$fun resetStorage</ID>
     <ID>ThrowsCount:StorageManagementViewModel.kt:StorageManagementViewModel$private suspend fun refreshNow</ID>
     <ID>ThrowsCount:SyncDeleteExecutor.kt:SyncDeleteExecutor$suspend fun executeDeleteRunLocked: BothEndsDeleteResult</ID>
@@ -472,7 +470,6 @@
     <ID>ThrowsCount:SyncPlayerHostKeyVerifier.kt:SyncPlayerHostKeyVerifier$private fun loadLocked: Properties</ID>
     <ID>ThrowsCount:SyncPlayerHostKeyVerifier.kt:SyncPlayerHostKeyVerifier$private fun saveLocked</ID>
     <ID>ThrowsCount:SyncPreviewViewModel.kt:SyncPreviewViewModel$private fun submitDownloadPlan</ID>
-    <ID>ThrowsCount:SyncRemoteScanner.kt:SyncRemoteScanner$private suspend fun readCompleteScan: List&lt;ScanEntry&gt;</ID>
     <ID>ThrowsCount:SyncRemoteScanner.kt:SyncRemoteScanner$suspend fun &lt;T&gt; withCompleteRoot: T</ID>
     <ID>ThrowsCount:SyncRemoteScanner.kt:SyncRemoteScanner$suspend fun dryRunDeleteReviewLocked: DryRunResult</ID>
     <ID>ThrowsCount:SyncRemoteScanner.kt:SyncRemoteScanner$suspend fun dryRunLocked: DryRunResult</ID>

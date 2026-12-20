@@ -91,9 +91,21 @@ SyncException(code, operation, path?, host?, expectedBytes?/actualBytes?/availab
 ### E8 扫描失败保护
 部分远端快照绝不用于推导 `DELETE_LOCAL`。扫描阶段未带 `SyncException` 的普通异常统一归一化为 `SCAN_INCOMPLETE`（已结构化的建连/认证/路径等 `SyncException` 保留原码），不进下载重试白名单；普通干跑的 E8 处理与失败计划交付见[扫描器接线](#扫描器接线)，回归见 `SyncEngineDryRunTest`、`SyncRemoteScannerScanIncompleteTest`。
 
+**完整列表才是缺席证明（ADR-052）**。镜像删除（`DELETE_LOCAL` 与下载阶段的镜像清理尾扫）只信同一次扫描建出的完整根索引（`SyncRemoteScanner.CompleteRemoteRoot`），不再逐个 `probePresence`：
+
+- 干跑：本地行仅当 `CompleteRemoteRoot.presence(远端相对路径) == ProvenAbsent` 才计划 `DELETE_LOCAL`；其余结果一律不计划。回收站行远端缺失时仍由此完成清理与自愈。
+- 空列表保护：远端**一个媒体文件都没有**时却推导出本地删除 ⇒ 抛 `RemoteScanIncompleteException`，整次扫描按 `SCAN_INCOMPLETE` 走 E8（三组计划清空、FAILED）。尾扫（`SyncEngine.removeMirrorCopies`）遇到空根索引同样把全部镜像删除记为 `held`、`code = SCAN_INCOMPLETE`，不提交任何删除。「空」不是「都没了」的证据——远端可能被挂成空目录、共享根填错，或枚举只看到一部分。远端与本地都为空是正常的无动作。
+- `presence` 判定：精确命中远端媒体 ⇒ `Present`；忽略大小写后命中远端文件或阻断路径（端点路径别名）⇒ `Unknown(SCAN_INCOMPLETE)`；候选路径本身或其任一后代是被阻断的子树 ⇒ `Unknown`；候选路径非规范形态（空段、`.`、`..`、首尾斜杠、隔离区目录名），或 SMB 下候选路径 / 扫描根含 URL 元字符（`% ? #`）⇒ `Unknown`；其余 ⇒ `ProvenAbsent`。
+- 尾扫时计划里的 `DOWNLOAD` 版本与根索引不符（大小或 mtime 已变）同样整批 `held`。
+- 被阻断的子树：符号链接、与媒体文件同名的目录——本地同一个相对路径既可能是它、也可能是它下面的文件，无法从远端证明其下没有媒体，故不递归、不当作文件，只登记为阻断路径（`RemoteFile.blockedSubtree`）；它们及其后代之下的本地行永远不会被判为缺席。`probePresence` 的实现与直测保留，但它不再是删除依据。
+- 枚举完整性（传输层，SMB / SFTP 一致）：扫描前复核扫描根确为目录（否则 `PATH_NOT_FOUND / BROWSE`）；每个目录枚举两遍，两遍条目名集合不一致即抛 `RemoteScanIncompleteException`；SFTP 遇到既非目录、普通文件、符号链接的条目同样按扫描未完成处理。回归见 `CompleteRemoteRootPresenceTest`、`SyncEngineDryRunTest`（空远端）、`SyncRemovalIntentTest`、`SyncEngineFailureBookkeepingTest`、`SyncRemoteScannerScanIncompleteTest`。
+
+测试接线：注入 `ScanStagingStore` 时引擎走批量端口 `BatchedRemoteScan.scanFiles` 流式入暂存，未注入时直接 `listFiles` 一次取回（引擎单测即此路径）；「待删行不在远端」的用例让远端仍带着 `keptRemote`（与本地 `keptLocal` 元数据一致——根索引非空，又不添任何计划），见 `CompleteScanTestSupport.kt`。
+
 ### 扫描暂存
 
 - SMB 和 SFTP 遍历目录，每满 200 条将媒体条目交给扫描器。字幕、校验清单等非媒体条目在传输层过滤。扫描沿用播放器支持的图片和视频扩展名。
+- 枚举完整性（ADR-052）：`scanFiles` 入口先复核扫描根确为目录（SFTP 空根按 `.` 复核），否则 `SyncException(PATH_NOT_FOUND, BROWSE)`；每个目录枚举两遍，两遍的条目名集合不一致即 `RemoteScanIncompleteException`；符号链接与「和媒体文件同名的目录」登记为阻断路径（`blockedSubtree`，不递归、不算文件），既非目录 / 普通文件 / 符号链接的条目按扫描未完成处理。暂存里只存媒体条目（读回条目数与本次追加数不一致同样按未完成），阻断路径在同一次扫描中留在内存，完整根索引由二者重建。
 - `ScanStagingStore` 的扫描阶段包括 `openScan`、分批写入、`markComplete` 和 `loadCompleteEntries`。暂存失败处理见[扫描器接线](#扫描器接线)。
 - DB 只允许读取 COMPLETE 快照；完整空扫描允许发布空快照。扫描暂存按代次保留近期终态并清理上个进程遗留的 OPEN 快照。重复路径的处理见[扫描器接线](#扫描器接线)。协议库仍可能在内存构建单个目录的条目，计划也会在完整枚举后载入内存。
 
@@ -172,11 +184,12 @@ ADR-024、025、027、028、029 记录这些调用点的取舍。现行分支由
 - **一次远端枚举、三类互斥产出**（`dryRunLocked(relationId, reviewPort)`，删除复核与镜像干跑共用）。对每个远端非目录条目按 `storagePaths.toLocalRelativePath(localBasePath, remoteRelativePath)` 找到本地行后依序判定：
   1. **DELETE_BOTH 候选**（优先于镜像对比，避免同一行同时产出 DOWNLOAD）：本地行 `id ∈ getTrashed()` 且 `storageState == READY` 且 `remoteFile.sizeBytes == local.fileSize` 且 `remoteFile.mtimeMillis/1000 == local.remoteModifiedTime/1000`。候选**先过本地 final 探针**（`IO_ERROR` → `SyncException(STORAGE_ERROR, SCAN)` 触发 E8；`MISSING` 仍是 DELETE_BOTH——回收站里的副本缺失不改变"远端同版本"这一事实，也不触发补下载）；通过后登记 `DeleteAuthorization(endpoint, local, remoteRelPath, scanId)` 与带授权的 `PlanRowEvidence`，产出 `DELETE_BOTH`。
   2. 其余（含远端仍在但版本不符的回收站行）按镜像对比：`storageState != VALID`（A8 探针）或 size / mtime(秒) 任一不同 → `DOWNLOAD`；相同则跳过。本地无行 → `DOWNLOAD`。
-  3. 本地有行（含回收站行）、远端无同路径且 `mediaKind != OTHER` → `DELETE_LOCAL`（回收站行远端缺失时由此完成清理、自愈）。
+  3. 本地有行（含回收站行）、`mediaKind != OTHER` 且远端相对路径在同一次扫描的完整根索引里**可证明缺席**（`CompleteRemoteRoot.presence == ProvenAbsent`）→ `DELETE_LOCAL`（回收站行远端缺失时由此完成清理、自愈）。在场、说不清（别名 / 阻断子树 / 非规范路径 / SMB URL 元字符）都不计划；推导出删除而远端没有任何媒体文件时抛 `RemoteScanIncompleteException`（见上文 E8 的空列表保护）。
   同一 relativePath 只会落入一类。`DryRunResult` 形状为 `(toDownload, toDelete, error, toDeleteBoth)`；SCAN 审计日志先缓冲，进入 `CONFIRMING` 发布之前统一 flush。
 - 在扫描主体的 try 内，CE 直接重抛（先清授权），Error 越过两个 catch。普通异常进入 E8 的 `handling`，**依次清空 `toDownload`、`toDelete`、`toDeleteBoth`、`deleteAuthorizations`**，发布 FAILED，先归一化扫描根因，再以归一化结果尝试写 SCAN / FAILED 汇总行、写安全 ERROR 诊断并构造失败结果（使日志汇总行与返回给预览页的 `DryRunResult.error` 保持同一错误分类）。部分远端快照绝不推导 DELETE_LOCAL。每次只在两个对象不同时追加 suppressed。处理块构造出三空失败计划且外圈收尾允许交付时，调用方才收到它。
 - **授权生命周期**：扫描入口先 `deleteAuthorizations.clear()` 撤销上一轮残留；`planReturned` 守卫——计划经过收尾边界且确认当前协程仍活跃（`ensureActive()`）并实际交回调用方才保留本轮登记的授权，未交回（取消、断开抛出、`Error`）则在 `finally` 清授权。引擎 `dryRun(relationId)` 与 `dryRunReview(relationId)`（单参）入口均先清该关系的 `latestPreviews[relationId]`，后者以实际交回的结果更新 `latestPreviews[relationId]`；`abandonPendingRun` 在清理待执行任务时按预览实例撤销该关系对应的 `latestPreviews` 项，保留其他关系与更新后的预览；镜像与双端删除共用同一份 `PreviewPlanEvidence`，`consumeAndExecute(key)` 在核验 `latestPreviews[relationId]` 与已消费的 `ConfirmedMirrorPlan` 后，经 `plan.deleteAuthorizationsMap()` 装载一次性授权，证据已移除或身份不符时拒绝执行并要求复核。
 - `withCompleteRoot` 将连接、完整性扫描与重复路径校验和调用方 `block` 放进同一个收尾边界；其中连接与完整性扫描阶段在 `block` 之前按同一规则归一化普通异常（CE 直接重抛，Error 越过 catch），调用方 `block` 自身的异常不经扫描归一化。镜像移除尾扫描的普通 I/O 失败因此向 `removeMirrorCopies` 与 RunKey 回执传播 `SCAN_INCOMPLETE`（而非退回 `UNKNOWN`）。两个入口的断开分别使用 SCAN disconnect、MIRROR_REMOVAL disconnect 标签，主体交回的值和逃出的异常均按[收尾断开规则](#收尾断开规则)处理。
+- **镜像移除尾扫只看完整根索引（ADR-052）**：`removeMirrorCopies` 在 `withCompleteRoot` 的 `block` 里对每个本地快照算 `root.presence(远端相对路径)`，仅 `ProvenAbsent` 才进入 `commitMirrorRemoval`；`Present` / `Unknown` 记 `held`（`Unknown` 时回执 `code` 取其错误码）。根索引为空（远端没有任何媒体）或计划里的 `DOWNLOAD` 版本与索引不符时，整批镜像删除记 `held`、`code = SCAN_INCOMPLETE`。取消点因此落在扫描与每项提交前的本地快照复核上，不再有逐项远端探测。
 
 #### 下载 lane 与入口终态
 

@@ -170,7 +170,7 @@ class SyncEngineUnifiedOrchestrationTest {
         }
         coEvery { playback.getByVideoId(mirrorLocalRow.id) } returns null
         coEvery { client.listFiles("/") } returns remoteFiles
-        coEvery { client.probePresence(mirrorLocalRow.relativePath) } returns RemotePresence.ProvenAbsent
+        // ADR-052：镜像删除的缺席证明只看这次完整扫描的根索引，不再逐个探测远端。
 
         val review = engine.dryRunReview(1L)
         val allActions = review.toDownload + review.toDelete + review.toDeleteBoth

@@ -260,7 +260,6 @@ open class SyncEngineRunKeyExitFixture {
             (classifyRemovalRef(mirrorRow, null) as RefResolution.Ready).snapshot
         )
         every { port.isVolumeAvailable(mirrorRow.volumeId) } returns true
-        coEvery { client.probePresence(mirrorRow.relativePath) } returns RemotePresence.ProvenAbsent
         val (review, task) = mirrorPlan(remote, deletes = 1)
         return queue(review, task)
     }
