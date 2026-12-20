@@ -43,8 +43,8 @@ object BrowseItemBuilder {
         /** Direct-level child stats under [folder], used for per-subfolder video/played/trashed counts. */
         val childVideoStats: List<ChildVideoStat>,
         /**
-         * Typed descendant candidates for the folder mosaic. The builder takes video-extension
-         * rows from this input, including candidates in deeper subfolders.
+         * Typed descendant candidates for the folder mosaic. The builder takes video- and
+         * image-extension rows from this input, including candidates in deeper subfolders.
          */
         val descendantVideoStats: List<ChildVideoStat>,
         /**
@@ -244,9 +244,11 @@ object BrowseItemBuilder {
             .filter { isVideoFile(it.fileName) }
             .groupBy { directChildName(folder, it.relativePath) }
 
-        // Select up to nine video-extension IDs per folder from the ordered descendant candidates.
+        // Select up to nine video- or image-extension IDs per folder from the ordered
+        // descendant candidates. Images carry thumbnails on the same thumb path videos use
+        // (ImageMetadataExtractor), so they join the mosaic; non-media rows stay excluded.
         val folderVideoIdsMap = input.descendantVideoStats
-            .filter { isVideoFile(it.fileName) }
+            .filter { isMediaByName(it.fileName) }
             .groupBy { directChildName(folder, it.relativePath) }
             .mapValues { (_, rows) -> rows.map { it.id }.take(9) }
 

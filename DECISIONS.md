@@ -1148,3 +1148,18 @@
     只能用平文件 fallback。
   - 需要守住的不变量：`PASS_PREFIX` 与家族约定一致；只有旧条目时必须失败而不是回退。
 - **影响文件**：`scripts/setup-signing.sh`、`scripts/setup_signing_test.sh`、`docs/release.md`
+
+## ADR-048 图片缩略图纳入文件夹缩略图马赛克
+
+- **状态**：已采纳（取代 U2-4b 的「图片没有缩略图，必须排除」前提）
+- **日期**：2026-12-20
+- **背景**：文件夹网格项的缩略图是至多 9 格的马赛克：`BrowseItemBuilder` 从全深度后代候选 `descendantVideoStats` 里按名称序过滤出 id 写入 `BrowseItem.videoItemIds`，`FolderGridItem` 再经 `MediaUris.thumbUri` 逐格加载。U2-4b 当初只取视频扩展名（`isVideoFile`），理由是 DAO 行里混有 `mediaType = IMAGE` 的行，而图片没有缩略图文件，进了马赛克只会渲染成灰格。这个前提已不成立：图片入库后由 `ImageMetadataExtractor` 走与视频相同的缩略图链路（`storagePort.writeThumb`）写入缩略图文件。结果只剩图片的文件夹一直是占位文件夹图标。
+- **决策**：马赛克候选 = 视频扩展名 ∪ 图片扩展名（`isMediaByName`），其余不变——仍从按名称序排列的全深度后代里取前 9 个 id；`isVideoFile` 的语义不动，子文件夹的视频 / 已播放计数、筛选与排序仍只认视频；非媒体行继续排除。
+- **放弃的方案**：
+  - 为图片单开一组 `imageItemIds`、在 UI 层与 `videoItemIds` 合并：加载路径完全相同，多一个字段只多一处合并逻辑。
+  - 先铺满视频、不足再补图片：会打破「按名称序」的确定性，同一文件夹新增一个视频就整格重排。
+- **后果**：
+  - 正面：纯图片文件夹有了缩略图，图文混排目录的马赛克更贴近内容；改动只在候选过滤一处。
+  - 代价：`descendantVideoStats` / `videoItemIds` 名字里的 video 已不准确（实际承载视频 + 图片），本次不改名以控制变更面；图片很多的文件夹可能整格都是图片。
+  - 需要守住的不变量：`videoItemIds` 只服务缩略图马赛克，任何「视频计数 / 已播放」判断不得改读它；马赛克 id 的数量上限仍是 9 且顺序确定。
+- **影响文件**：`browser/BrowseItemBuilder.kt`、`data/model/BrowseItem.kt`、`browser/BrowseItemBuilderTest.kt`

@@ -626,16 +626,17 @@ class BrowseSortTwoModeConsistencyTest {
      * played. Retyping fresh.mp4 (4) from OTHER to VIDEO changes the direct-child counts, adds
      * ID 4 to the mosaic and makes the leaf visible. The count N does not depend on the
      * persisted type: with star OFF it is 5 under ALL before and after, and 3 under UNWATCHED
-     * once the leaf is visible. Mosaic candidates come from a separate descendant query. Both
-     * eligible videos are directly in the leaf, so this fixture covers the overlap between the
-     * two query scopes.
+     * once the leaf is visible. Mosaic candidates come from a separate descendant query that
+     * admits video- and image-extension rows: good.HEIF (5) is in the mosaic from the start
+     * while the video and played counts stay video-only. All eligible rows are directly in the
+     * leaf, so this fixture covers the overlap between the two query scopes.
      */
     @Test
     fun unwatchedLeafVisibilityUsesTypedChildVideosIndependentlyOfDescendantCount() = runBlocking {
         insertExperimentA(freshType = MediaKind.OTHER)
         val all = leafRows(BrowseFilter.ALL).single()
         assertEquals(listOf(1, 1), listOf(all.videoCount, all.playedCount))
-        assertEquals(setOf(3L), all.videoItemIds.toSet())
+        assertEquals(setOf(3L, 5L), all.videoItemIds.toSet())
         assertEquals(5, all.descendantCount)
         assertEquals(experimentAIds, descendantCandidates())
         assertLeafFiles()
@@ -646,7 +647,7 @@ class BrowseSortTwoModeConsistencyTest {
         dao.upsert(deeperRow)
         val control = leafRows(BrowseFilter.UNWATCHED).single()
         assertEquals(listOf(1, 1), listOf(control.videoCount, control.playedCount))
-        assertEquals(setOf(3L), control.videoItemIds.toSet())
+        assertEquals(setOf(3L, 5L), control.videoItemIds.toSet())
         assertEquals(3, control.descendantCount)
         dao.deleteById(6L)
         assertTrue(leafRows(BrowseFilter.UNWATCHED).isEmpty())
@@ -656,7 +657,7 @@ class BrowseSortTwoModeConsistencyTest {
         assertLeafFiles()
         val retyped = leafRows(BrowseFilter.ALL).single()
         assertEquals(listOf(2, 1), listOf(retyped.videoCount, retyped.playedCount))
-        assertEquals(setOf(3L, 4L), retyped.videoItemIds.toSet())
+        assertEquals(setOf(3L, 4L, 5L), retyped.videoItemIds.toSet())
         assertEquals(5, retyped.descendantCount)
         assertEquals(experimentAIds, descendantCandidates())
         assertEquals(3, leafRows(BrowseFilter.UNWATCHED).single().descendantCount)

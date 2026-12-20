@@ -290,3 +290,4 @@ PlayerScreen 组合根（Stage 9，ADR-019）
 | [ADR-043](DECISIONS.md#adr-043-方案-b每-lane-独立隔离子目录阶段-a-只读与删除运行-id-回执绑定) | 方案 B：每 lane 独立隔离子目录、阶段 A 只读与删除运行 ID 回执绑定 | sync |
 | [ADR-044](DECISIONS.md#adr-044-合并扫描与计划模型统一一次远端枚举互斥产出三类计划) | 合并扫描与计划模型统一：一次远端枚举互斥产出三类计划 | sync |
 | [ADR-045](DECISIONS.md#adr-045-阶段-3同步与双端删除统一执行编排) | 同步与双端删除统一经 RunKey + SyncService 编排，移除进程内删除任务入口（取代 ADR-004 双队列） | sync / di |
+| [ADR-048](DECISIONS.md#adr-048-图片缩略图纳入文件夹缩略图马赛克) | 文件夹缩略图马赛克的候选 = 全深度后代的视频 ∪ 图片（按名称序取前 9 个 id） | browser |

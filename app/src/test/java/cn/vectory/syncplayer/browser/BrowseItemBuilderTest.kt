@@ -358,12 +358,14 @@ class BrowseItemBuilderTest {
     }
 
     // ===================================================================================
-    // U2-4b (root cause 1): mosaic ids must be pure video files — DAO rows include IMAGE
-    // mediaType rows, which rendered as gray cells (no video thumbnail exists for them).
+    // Folder mosaic media set: images carry thumbnails too (ImageMetadataExtractor writes
+    // them on the same thumb path videos use), so image descendants join the mosaic
+    // alongside videos. Supersedes U2-4b, whose "images have no thumbnail" premise no
+    // longer holds. Non-media rows stay excluded.
     // ===================================================================================
 
     @Test
-    fun `directory mosaic excludes image descendants`() {
+    fun `directory mosaic includes image descendants alongside videos`() {
         val out = BrowseItemBuilder.build(
             dirInput(
                 folder = "",
@@ -375,11 +377,12 @@ class BrowseItemBuilderTest {
                 )
             )
         )
-        assertEquals(listOf(1L), out.items[0].videoItemIds)
+        // Input order is preserved: video first, then the image rows by name.
+        assertEquals(listOf(1L, 2L, 3L), out.items[0].videoItemIds)
     }
 
     @Test
-    fun `directory mosaic for image-only folder yields no ids`() {
+    fun `directory mosaic for image-only folder yields image ids`() {
         val out = BrowseItemBuilder.build(
             dirInput(
                 folder = "",
@@ -390,8 +393,33 @@ class BrowseItemBuilderTest {
                 )
             )
         )
-        // Empty ids → FolderGridItem falls back to the folder icon (no gray mosaic cells).
-        assertTrue(out.items[0].videoItemIds.isEmpty())
+        assertEquals(listOf(1L, 2L), out.items[0].videoItemIds)
+    }
+
+    @Test
+    fun `directory mosaic mixed video and image ids still cap at nine`() {
+        val rows = (1..6).map { childStat(it.toLong(), "F/v$it.mp4", "v$it.mp4") } +
+            (7..12).map { childStat(it.toLong(), "F/p$it.jpg", "p$it.jpg") }
+        val out = BrowseItemBuilder.build(
+            dirInput(folder = "", subFolders = listOf("F"), descendantVideoStats = rows)
+        )
+        assertEquals((1L..9L).toList(), out.items[0].videoItemIds)
+    }
+
+    @Test
+    fun `directory mosaic excludes non-media descendants`() {
+        val out = BrowseItemBuilder.build(
+            dirInput(
+                folder = "",
+                subFolders = listOf("F"),
+                descendantVideoStats = listOf(
+                    childStat(1L, "F/v.mp4", "v.mp4"),
+                    childStat(2L, "F/notes.txt", "notes.txt"),
+                    childStat(3L, "F/cover.jpg", "cover.jpg")
+                )
+            )
+        )
+        assertEquals(listOf(1L, 3L), out.items[0].videoItemIds)
     }
 
     // ===================================================================================

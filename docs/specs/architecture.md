@@ -94,7 +94,7 @@ app/src/main/java/cn/vectory/syncplayer/
 │   ├── BrowserContentCoordinator.kt  # 内容管道（自 BrowserViewModel 等价抽出）：folder/filter/sort/star/view
 │   │                                   #   状态的 Flow 链 + 5 项浏览偏好的加载与持久化
 │   ├── BrowserSortFilter.kt        # Sort/filter dropdown sections
-│   ├── BrowseItemBuilder.kt        # Pure data builder: filter/sort/star/folder → List<BrowseItem>
+│   ├── BrowseItemBuilder.kt        # Pure data builder: filter/sort/star/folder → List<BrowseItem>；文件夹缩略图马赛克取全深度后代的视频 / 图片按名称序前 9 个 id（ADR-048）
 │   ├── BrowseReturnFocus.kt        # 返回居中定位契约（ReturnFocusTarget + Bundle/SavedStateHandle 读写消费、邻近窗口、四级回退与居中位移计算）
 │   ├── BrowserViewModel.kt         # Folder nav, sort/filter, view modes, firstRunState, undo
 │   ├── FirstRunState.kt            # Onboarding state enum + pure deriveFirstRunState()

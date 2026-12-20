@@ -36,7 +36,7 @@ data class BrowseItem(
     // Video metadata
     val hasGainAdjusted: Boolean = false,
     val star: Int = 0,
-    /** Up to 9 all-depth descendant video ids for the folder thumbnail mosaic (MediaUris.thumbUri). */
+    /** Up to 9 all-depth descendant video/image ids for the folder thumbnail mosaic (MediaUris.thumbUri). */
     val videoItemIds: List<Long> = emptyList(),
     // Image metadata
     val mediaType: String = "VIDEO",
