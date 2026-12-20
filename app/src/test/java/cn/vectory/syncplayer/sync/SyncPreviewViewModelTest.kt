@@ -59,7 +59,7 @@ import java.io.IOException
  *
  * D3 修复记录：
  *  - SyncService companion 无 @JvmStatic，须 mock [SyncService.Companion] 并对称 unmock；
- *  - createVm 的 initialTab 按用例显式设定（下载用例 dryRun / 删除用例 dryRunDelete）；
+ *  - 合并计划（ADR-049）：下载 / 移除本机副本 / 两端永久删除同列同提交，createVm 不再区分入口 Tab；
  *  - F02 withArg 内断言（原实现只计算丢弃 Boolean）；
  *  - 重复 cancel 真调两次断言 stop 恰一次；
  *  - CompletableDeferred + StandardTestDispatcher 覆盖真实交错（晚回扫描/挂起提交）。
@@ -105,7 +105,6 @@ class SyncPreviewViewModelTest {
         every { SyncService.start(any(), any()) } answers { startedKey = secondArg<RunKey>() }
         every { syncEngine.runReceipts } returns receipts
         every { syncEngine.activeRunKey(any()) } returns null
-        every { syncEngine.activeRunIsDeleteOnly(any()) } returns false
         every { SyncService.stop(any(), any()) } returns Unit
         coEvery { syncRelationRepository.getById(1L) } returns cn.vectory.syncplayer.data.model.SyncRelation(
             id = 1L, name = "r", syncSourceId = 10L, remotePath = "/remote", localBasePath = "videos"
@@ -120,9 +119,8 @@ class SyncPreviewViewModelTest {
     }
 
     private fun createVm(
-        initialTab: String = "download",
         initial: SyncProgress = SyncProgress(isRunning = false),
-        savedState: SavedStateHandle = SavedStateHandle(mapOf("relationId" to 1L, "initialTab" to initialTab)),
+        savedState: SavedStateHandle = SavedStateHandle(mapOf("relationId" to 1L)),
     ): SyncPreviewViewModel {
         progress = MutableStateFlow(initial)
         every { syncEngine.progress } returns progress
@@ -144,19 +142,33 @@ class SyncPreviewViewModelTest {
         val vm = createVm()
 
         vm.loadPreview()
-        val download = vm.state.value as SyncPreviewState.Ready
-        assertEquals(PlanSummary(SyncMode.DOWNLOAD, 2, 200L, 1, 10L), download.summary)
-        assertNull(vm.requestExecute())
-        assertTrue(download.planId != vm.pendingExecuteConfirm.value)
-        assertEquals((vm.state.value as SyncPreviewState.Ready).planId, vm.pendingExecuteConfirm.value)
-
-        vm.setSyncMode(SyncMode.DELETE)
-        vm.loadPreview()
-        val delete = vm.state.value as SyncPreviewState.Ready
-        assertEquals(PlanSummary(SyncMode.DELETE, 0, 0L, 1, 10L), delete.summary)
+        val ready = vm.state.value as SyncPreviewState.Ready
+        // 合并计划：删除类是合计（本机副本 + 两端永久），永久删除是其中的子集。
+        assertEquals(PlanSummary(2, 200L, 2, 20L, permanentCount = 1, permanentSize = 10L), ready.summary)
+        assertEquals(listOf(downloadAction(), downloadAction("second")), vm.toDownload.value)
+        assertEquals(
+            listOf(deleteAction(), deleteAction().copy(type = SyncActionType.DELETE_LOCAL)),
+            vm.toDelete.value,
+        )
         assertNull(vm.pendingExecuteConfirm.value)
-        assertNull(vm.requestExecute())
-        assertEquals(SyncMode.DELETE, vm.confirmExecute())
+
+        assertFalse("含删除项：先重扫，不直接提交", vm.requestExecute())
+        val gated = vm.state.value as SyncPreviewState.Ready
+        assertTrue(ready.planId != gated.planId)
+        // 重校验完成即进确认门，无需再点一次执行。
+        assertEquals(gated.planId, vm.pendingExecuteConfirm.value)
+        assertEquals(2, gated.summary.downloadCount)
+        assertEquals(2, gated.summary.deleteCount)
+        assertEquals(1, gated.summary.permanentCount)
+        assertEquals(PlanDiff(added = 0, changed = 0, gone = 0, carried = 4), gated.summary.diff)
+        assertTrue(vm.confirmExecute())
+        coVerify(exactly = 2) { syncEngine.dryRunReview(1L) }
+        coVerify(exactly = 1) {
+            syncEngine.setPendingTask(match {
+                it.toDownload.size == 2 && it.toDelete.size == 1 && it.toDeleteBoth.size == 1
+            })
+        }
+        io.mockk.verify(exactly = 1) { SyncService.start(any(), any()) }
     }
 
     @Test
@@ -170,22 +182,22 @@ class SyncPreviewViewModelTest {
 
         vm.setActionSelected(original.planId, downloads.last().selectionKey, false)
         vm.setActionSelected(original.planId, localCopy.selectionKey, false)
-        assertEquals(PlanSummary(SyncMode.DOWNLOAD, 1, 100L, 0, 0L, retainedCount = 2), (vm.state.value as SyncPreviewState.Ready).summary)
+        assertEquals(PlanSummary(1, 100L, 0, 0L, retainedCount = 2), (vm.state.value as SyncPreviewState.Ready).summary)
         assertEquals(setOf(downloads.last().selectionKey, localCopy.selectionKey), vm.excludedActions.value)
         assertEquals(downloads, vm.toDownload.value)
         assertEquals(listOf(localCopy), vm.toDelete.value)
 
         vm.setAllActionsSelected(original.planId, false)
         assertTrue((vm.state.value as SyncPreviewState.Ready).summary.isEmpty)
-        assertNull(vm.requestExecute())
+        assertFalse(vm.requestExecute())
         coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
 
         vm.setAllActionsSelected(original.planId, true)
         assertEquals(original, vm.state.value)
-        assertEquals(PlanSummary(SyncMode.DOWNLOAD, 2, 400L, 1, 10L), original.summary)
+        assertEquals(PlanSummary(2, 400L, 1, 10L), original.summary)
         vm.requestExecute()
         assertTrue(original.planId != vm.pendingExecuteConfirm.value)
-        assertEquals(SyncMode.DOWNLOAD, vm.confirmExecute())
+        assertTrue(vm.confirmExecute())
         coVerify(exactly = 2) { syncEngine.dryRunReview(1L) }
         coVerify(exactly = 1) {
             syncEngine.setPendingTask(match { it.toDownload == downloads && it.toDelete == listOf(localCopy) })
@@ -211,7 +223,7 @@ class SyncPreviewViewModelTest {
         vm.setActionSelected(oldId, excluded.selectionKey, false)
         vm.setActionSelected(oldId, localCopy.selectionKey, false)
 
-        assertNull(vm.requestExecute())
+        assertFalse(vm.requestExecute())
         val ready = vm.state.value as SyncPreviewState.Ready
         assertTrue(ready.planId != oldId)
         assertEquals(ready.planId, vm.pendingExecuteConfirm.value)
@@ -219,10 +231,10 @@ class SyncPreviewViewModelTest {
         assertEquals(4, ready.summary.retainedCount)
         assertEquals(PlanDiff(1, 1, 1, 1), ready.summary.diff)
         assertEquals(setOf(changed.selectionKey), vm.changedActions.value)
-        assertNull(vm.confirmExecute(oldId))
+        assertFalse(vm.confirmExecute(oldId))
         coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
 
-        assertEquals(SyncMode.DOWNLOAD, vm.confirmExecute(ready.planId))
+        assertTrue(vm.confirmExecute(ready.planId))
         coVerify(exactly = 2) { syncEngine.dryRunReview(1L) }
         coVerify(exactly = 1) {
             syncEngine.setPendingTask(match { it.toDownload == listOf(fresh) && it.toDelete.isEmpty() })
@@ -238,7 +250,7 @@ class SyncPreviewViewModelTest {
             DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(checked, unchecked)),
             DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(fresh, unchecked, deleteAction("new"))),
         )
-        val vm = createVm(initialTab = "delete")
+        val vm = createVm()
         vm.loadPreview()
         val old = vm.state.value as SyncPreviewState.Ready
         vm.setActionSelected(old.planId, unchecked.selectionKey, false)
@@ -252,7 +264,7 @@ class SyncPreviewViewModelTest {
         assertEquals(ready.planId, vm.pendingExecuteConfirm.value)
         coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
 
-        assertEquals(SyncMode.DELETE, vm.confirmExecute(ready.planId))
+        assertTrue(vm.confirmExecute(ready.planId))
         coVerify(exactly = 2) { syncEngine.dryRunReview(1L) }
         coVerify(exactly = 1) {
             syncEngine.setPendingTask(match {
@@ -276,7 +288,7 @@ class SyncPreviewViewModelTest {
 
         assertEquals(SyncPreviewState.NoExecutableActions, vm.state.value)
         assertNull(vm.pendingExecuteConfirm.value)
-        assertNull(vm.confirmExecute())
+        assertFalse(vm.confirmExecute())
         coVerify(exactly = 2) { syncEngine.dryRunReview(1L) }
         coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
         coVerify(exactly = 0) { syncRelationRepository.updateLastSync(any(), any()) }
@@ -302,7 +314,7 @@ class SyncPreviewViewModelTest {
         )
         assertTrue(vm.excludedActions.value.isEmpty())
         assertNull(vm.pendingExecuteConfirm.value)
-        assertNull(vm.confirmExecute())
+        assertFalse(vm.confirmExecute())
         coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
 
         vm.loadPreview()
@@ -321,14 +333,15 @@ class SyncPreviewViewModelTest {
             DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(checked, unchecked, added)),
         )
         val vm = createVm(savedState = saved)
-        vm.setSyncMode(SyncMode.DELETE)
         vm.loadPreview()
         vm.setActionSelected((vm.state.value as SyncPreviewState.Ready).planId, unchecked.selectionKey, false)
 
         val restored = createVm(savedState = SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
         val ready = restored.state.value as SyncPreviewState.Ready
-        assertEquals(SyncMode.DELETE, restored.syncMode.value)
-        assertEquals(PlanSummary(SyncMode.DELETE, 0, 0L, 1, 10L, retainedCount = 2), ready.summary)
+        assertEquals(
+            PlanSummary(0, 0L, 1, 10L, retainedCount = 2, permanentCount = 1, permanentSize = 10L),
+            ready.summary
+        )
         assertEquals(setOf(unchecked.selectionKey, added.selectionKey), restored.excludedActions.value)
         assertNull(restored.pendingExecuteConfirm.value)
 
@@ -354,7 +367,7 @@ class SyncPreviewViewModelTest {
                 DryRunResult(listOf(checked, unchecked), emptyList())
             }
         }
-        val saved = SavedStateHandle(mapOf("relationId" to 1L, "initialTab" to "download"))
+        val saved = SavedStateHandle(mapOf("relationId" to 1L))
         val vm = createVm(savedState = saved)
         vm.loadPreview()
         advanceUntilIdle()
@@ -391,7 +404,7 @@ class SyncPreviewViewModelTest {
         val firstId = (vm.state.value as SyncPreviewState.Ready).planId
         vm.setActionSelected(firstId, two.selectionKey, false)
 
-        assertNull(vm.requestExecute())
+        assertFalse(vm.requestExecute())
         val ready = vm.state.value as SyncPreviewState.Ready
         assertEquals(ready.planId, vm.pendingExecuteConfirm.value)
 
@@ -399,13 +412,13 @@ class SyncPreviewViewModelTest {
         assertTrue(vm.excludedActions.value.isEmpty())
         assertNull(vm.pendingExecuteConfirm.value)
 
-        assertNull(vm.requestExecute())
+        assertFalse(vm.requestExecute())
         assertTrue(ready.planId != vm.pendingExecuteConfirm.value)
-        assertNull(vm.confirmExecute(ready.planId))
+        assertFalse(vm.confirmExecute(ready.planId))
         coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
 
-        assertEquals(SyncMode.DOWNLOAD, vm.confirmExecute())
-        assertNull(vm.confirmExecute())
+        assertTrue(vm.confirmExecute())
+        assertFalse(vm.confirmExecute())
         coVerify(exactly = 1) { syncEngine.setPendingTask(any()) }
     }
 
@@ -414,7 +427,7 @@ class SyncPreviewViewModelTest {
         val prefix = "d".repeat(200)
         val actions = (1..201).map { i -> downloadAction("$prefix/$i.enc") }
         coEvery { syncEngine.dryRunReview(1L) } returns DryRunResult(actions, emptyList())
-        val saved = SavedStateHandle(mapOf("relationId" to 1L, "initialTab" to "download"))
+        val saved = SavedStateHandle(mapOf("relationId" to 1L))
         val vm = createVm(savedState = saved)
 
         vm.loadPreview()
@@ -438,7 +451,7 @@ class SyncPreviewViewModelTest {
         )
         val vm = createVm()
         vm.loadPreview()
-        assertEquals(SyncMode.DOWNLOAD, vm.requestExecute())
+        assertTrue(vm.requestExecute())
         val relation = cn.vectory.syncplayer.data.model.SyncRelation(
             id = 1L, name = "r", syncSourceId = 10L, remotePath = "/remote", localBasePath = "videos",
             lastSyncTime = System.currentTimeMillis(),
@@ -461,11 +474,11 @@ class SyncPreviewViewModelTest {
     private fun downloadAction(path: String = "a/new.enc") =
         SyncAction(type = SyncActionType.DOWNLOAD, relativePath = path, fileSize = 100L)
 
-    /** 删除模式（initialTab="delete"）下加载一个含删除项的预览（Ready）。 */
+    /** 加载一个只含两端永久删除项的预览（Ready）；合并计划下所有含删除项计划都走确认门。 */
     private fun loadedDeleteVm(): SyncPreviewViewModel {
         coEvery { syncEngine.dryRunReview(1L) } returns
             DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(deleteAction()))
-        val vm = createVm(initialTab = "delete")
+        val vm = createVm()
         vm.loadPreview()
         return vm
     }
@@ -489,14 +502,14 @@ class SyncPreviewViewModelTest {
         coEvery { syncEngine.dryRunReview(1L) } returns
             DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(deleteAction()))
 
-        val vm = createVm(initialTab = "delete")
+        val vm = createVm()
         vm.loadPreview()
         assertTrue("preview should hold one delete action", vm.toDelete.value.isNotEmpty())
 
         vm.requestExecute() // 含删除项：先设确认门
         vm.confirmExecute()
         val key = checkNotNull(startedKey)
-        assertTrue("isDeleting should be true while running", vm.isDeleting.value)
+        assertTrue("isSyncing should be true while running", vm.isSyncing.value)
         vm.cancelSync()
         assertTrue("cancel enters Cancelling", vm.state.value is SyncPreviewState.Cancelling)
         io.mockk.verify(exactly = 1) { SyncService.stop(any(), key) }
@@ -504,7 +517,7 @@ class SyncPreviewViewModelTest {
         finishRun(SyncRunOutcome.CANCELLED, key = key)
         advanceUntilIdle()
 
-        assertFalse("isDeleting should be reset", vm.isDeleting.value)
+        assertFalse("isSyncing should be reset", vm.isSyncing.value)
         assertNull("cancellation must not surface as error state", vm.error.value)
         assertTrue(
             "cancelled delete run ends in CANCELLED outcome, not success",
@@ -520,7 +533,7 @@ class SyncPreviewViewModelTest {
     @Test
     fun `preview scan with no actions records SUCCESS outcome`() = runTest {
         coEvery { syncEngine.dryRunReview(1L) } returns DryRunResult(emptyList(), emptyList())
-        val vm = createVm(initialTab = "delete")
+        val vm = createVm()
 
         vm.loadPreview()
         advanceUntilIdle()
@@ -537,7 +550,7 @@ class SyncPreviewViewModelTest {
     fun `preview with pending delete actions does not overwrite last outcome`() = runTest {
         coEvery { syncEngine.dryRunReview(1L) } returns
             DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(deleteAction()))
-        val vm = createVm(initialTab = "delete")
+        val vm = createVm()
 
         vm.loadPreview()
         advanceUntilIdle()
@@ -547,36 +560,50 @@ class SyncPreviewViewModelTest {
     }
 
     @Test
-    fun `download mode empty projection with pending DELETE_BOTH does not write SUCCESS`() = runTest {
-        coEvery { syncEngine.dryRunReview(1L) } returns
-            DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(deleteAction()))
-        val vm = createVm(initialTab = "download")
+    fun `merged plan lists all three groups and submits them under one run key`() = runTest {
+        val download = downloadAction()
+        val localCopy = deleteAction("a/gone-remote.enc").copy(type = SyncActionType.DELETE_LOCAL)
+        val permanent = deleteAction("a/obsolete.enc")
+        coEvery { syncEngine.dryRunReview(1L) } returns DryRunResult(
+            toDownload = listOf(download), toDelete = listOf(localCopy), toDeleteBoth = listOf(permanent),
+        )
+        val vm = createVm()
 
         vm.loadPreview()
-        advanceUntilIdle()
-
-        assertTrue(vm.state.value is SyncPreviewState.NoChanges)
+        val ready = vm.state.value as SyncPreviewState.Ready
+        assertEquals(PlanSummary(1, 100L, 2, 20L, permanentCount = 1, permanentSize = 10L), ready.summary)
+        assertEquals(listOf(download), vm.toDownload.value)
+        // 删除类按引擎执行顺序排列：先两端永久删除、后移除本机副本。
+        assertEquals(listOf(permanent, localCopy), vm.toDelete.value)
         coVerify(exactly = 0) { syncRelationRepository.updateLastSync(any(), any()) }
+
+        assertFalse("含删除项：先进重扫", vm.requestExecute())
+        coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
+        val gated = vm.state.value as SyncPreviewState.Ready
+        assertEquals(gated.planId, vm.pendingExecuteConfirm.value)
+        assertEquals(
+            PlanSummary(1, 100L, 2, 20L, permanentCount = 1, permanentSize = 10L, diff = PlanDiff(0, 0, 0, 3)),
+            gated.summary,
+        )
+
+        assertTrue(vm.confirmExecute())
+        coVerify(exactly = 2) { syncEngine.dryRunReview(1L) }
+        coVerify(exactly = 1) {
+            syncEngine.setPendingTask(match {
+                it.toDownload == listOf(download) && it.toDelete == listOf(localCopy) &&
+                    it.toDeleteBoth == listOf(permanent)
+            })
+        }
+        io.mockk.verify(exactly = 1) { SyncService.start(any(), checkNotNull(startedKey)) }
+        assertTrue(vm.state.value is SyncPreviewState.Running)
+        assertNull(vm.pendingExecuteConfirm.value)
     }
 
     @Test
-    fun `delete mode empty projection with pending mirror actions does not write SUCCESS`() = runTest {
-        coEvery { syncEngine.dryRunReview(1L) } returns
-            DryRunResult(listOf(downloadAction()), emptyList(), toDeleteBoth = emptyList())
-        val vm = createVm(initialTab = "delete")
-
-        vm.loadPreview()
-        advanceUntilIdle()
-
-        assertTrue(vm.state.value is SyncPreviewState.NoChanges)
-        coVerify(exactly = 0) { syncRelationRepository.updateLastSync(any(), any()) }
-    }
-
-    @Test
-    fun `download mode preview with all three groups empty records SUCCESS outcome`() = runTest {
+    fun `preview with all three groups empty records SUCCESS outcome`() = runTest {
         coEvery { syncEngine.dryRunReview(1L) } returns
             DryRunResult(emptyList(), emptyList(), toDeleteBoth = emptyList())
-        val vm = createVm(initialTab = "download")
+        val vm = createVm()
 
         vm.loadPreview()
         advanceUntilIdle()
@@ -593,7 +620,7 @@ class SyncPreviewViewModelTest {
     fun `preview scan failure never records success outcome`() = runTest {
         coEvery { syncEngine.dryRunReview(1L) } returns
             DryRunResult(emptyList(), emptyList(), SyncException(SyncErrorCode.UNKNOWN, SyncOperation.SCAN))
-        val vm = createVm(initialTab = "delete")
+        val vm = createVm()
 
         vm.loadPreview()
         advanceUntilIdle()
@@ -613,7 +640,7 @@ class SyncPreviewViewModelTest {
         coEvery { syncEngine.dryRunReview(1L) } returns DryRunResult(emptyList(), emptyList())
         coEvery { syncRelationRepository.updateLastSync(any(), any()) } throws IOException("db write rejected")
 
-        val vm = createVm(initialTab = "delete")
+        val vm = createVm()
         vm.loadPreview()
         advanceUntilIdle()
 
@@ -641,7 +668,7 @@ class SyncPreviewViewModelTest {
         coEvery { syncEngine.dryRunReview(1L) } returns DryRunResult(emptyList(), emptyList())
         coEvery { syncRelationRepository.updateLastSync(any(), any()) } throws CancellationException("snapshot-ce")
 
-        val vm = createVm(initialTab = "delete")
+        val vm = createVm()
         vm.loadPreview()
         advanceUntilIdle()
 
@@ -869,11 +896,11 @@ class SyncPreviewViewModelTest {
     }
 
     // =====================================================================
-    // D1-6 删除确认门控：两模式均适用；无删除项直接执行。D3：门值为 planId。
+    // D1-6 删除确认门控：含删除项（本机副本或两端永久）即适用；无删除项直接执行。D3：门值为 planId。
     // =====================================================================
 
     @Test
-    fun `delete plan execution is gated behind confirmation in delete mode`() = runTest {
+    fun `delete plan execution is gated behind confirmation`() = runTest {
         val vm = loadedDeleteVm()
         vm.requestExecute()
         coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
@@ -992,10 +1019,10 @@ class SyncPreviewViewModelTest {
     }
 
     @Test
-    fun `delete mode scan failure maps to ScanFailed as well`() = runTest {
+    fun `plan with only permanent deletions scan failure maps to ScanFailed as well`() = runTest {
         coEvery { syncEngine.dryRunReview(1L) } returns
             DryRunResult(emptyList(), emptyList(), SyncException(SyncErrorCode.UNKNOWN, SyncOperation.SCAN))
-        val vm = createVm(initialTab = "delete")
+        val vm = createVm()
         vm.loadPreview()
 
         assertTrue(vm.state.value is SyncPreviewState.ScanFailed)
@@ -1055,29 +1082,14 @@ class SyncPreviewViewModelTest {
     }
 
     // =====================================================================
-    // D3-2 模式与扫描统一失效：点当前 Tab no-op；忙态禁切换/重预览（VM 层）；
-    // 晚回扫描按 generation+requestId+模式快照丢弃。
+    // D3-2 扫描统一失效：忙态禁重预览（VM 层）；晚回扫描按 generation+requestId
+    // 丢弃。合并计划后不再有模式切换，作废在途扫描的入口只剩取消与新扫描。
     // =====================================================================
 
     @Test
-    fun `tapping the current tab is a no-op`() = runTest {
-        val vm = loadedDeleteVm()
-        val planId = (vm.state.value as SyncPreviewState.Ready).planId
-
-        vm.setSyncMode(SyncMode.DELETE) // 点当前 Tab
-        assertTrue("state must stay Ready", vm.state.value is SyncPreviewState.Ready)
-        assertEquals("plan must stay untouched", planId, (vm.state.value as SyncPreviewState.Ready).planId)
-        assertTrue(vm.toDelete.value.isNotEmpty())
-    }
-
-    @Test
-    fun `mode switch and re-preview are rejected while running`() = runTest {
+    fun `re-preview is rejected while running`() = runTest {
         val vm = loadedDownloadVm()
         vm.requestExecute()
-        assertTrue(vm.state.value is SyncPreviewState.Running)
-
-        vm.setSyncMode(SyncMode.DELETE)
-        assertEquals("mode switch is rejected while running", SyncMode.DOWNLOAD, vm.syncMode.value)
         assertTrue(vm.state.value is SyncPreviewState.Running)
 
         vm.loadPreview()
@@ -1085,8 +1097,8 @@ class SyncPreviewViewModelTest {
     }
 
     @Test
-    fun `late scan return after cooperative cancellation does not pollute the new mode`() = runTest {
-        // 协作取消语义：setSyncMode 先递增 generation 再 cancel 扫描 job，
+    fun `late scan return after cooperative cancellation does not pollute the next scan`() = runTest {
+        // 协作取消语义：cancelSync 先递增 generation 再 cancel 扫描 job，
         // dryRun 挂起点抛 CancellationException 走取消收尾（非合作晚回见后续用例）。
         // 真实交错：StandardTestDispatcher 让扫描真正挂起在引擎调用里。
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
@@ -1100,18 +1112,17 @@ class SyncPreviewViewModelTest {
         runCurrent() // 扫描进入 dryRun，挂起在 gate
         assertTrue(vm.state.value is SyncPreviewState.Scanning)
 
-        vm.setSyncMode(SyncMode.DELETE) // generation 先于 cancel 递增，作废在途扫描
-        assertEquals(SyncMode.DELETE, vm.syncMode.value)
+        vm.cancelSync() // generation 先于 cancel 递增，作废在途扫描
 
         gate.complete(Unit) // 旧扫描此刻才"返回"
         advanceUntilIdle() // 取消收尾：晚回结果必须被丢弃
         assertTrue(
-            "invalidated late scan must not write state in the new mode",
+            "invalidated late scan must not write state",
             vm.state.value is SyncPreviewState.Idle
         )
         coVerify(exactly = 0) { syncRelationRepository.updateLastSync(any(), any()) }
 
-        // 新模式下重新扫描产生全新计划
+        // 重新扫描产生全新计划
         coEvery { syncEngine.dryRunReview(1L) } returns
             DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(deleteAction()))
         vm.loadPreview()
@@ -1122,8 +1133,8 @@ class SyncPreviewViewModelTest {
 
     // ---------------------------------------------------------------------
     // D4 非合作晚回：扫描空结果分支的 updateLastSync 是第二挂起点，返回后
-    // 必须重校验代次/模式 —— 旧写入/旧异常以 NonCancellable 非合作方式晚回，
-    // 不得覆盖新模式下已就绪的新计划。
+    // 必须重校验代次 —— 旧写入/旧异常以 NonCancellable 非合作方式晚回，
+    // 不得覆盖取消后重新扫描出的新计划。
     // ---------------------------------------------------------------------
 
     @Test
@@ -1148,10 +1159,10 @@ class SyncPreviewViewModelTest {
         runCurrent()
         assertTrue(vm.state.value is SyncPreviewState.Scanning)
 
-        vm.setSyncMode(SyncMode.DELETE) // generation 先于 cancel 递增，作废在途扫描
+        vm.cancelSync() // generation 先于 cancel 递增，作废在途扫描
         coEvery { syncEngine.dryRunReview(1L) } returns
             DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(deleteAction("a/del.enc")))
-        vm.loadPreview() // 新模式新扫描
+        vm.loadPreview() // 重新扫描
         advanceUntilIdle()
         val newPlan = (vm.state.value as SyncPreviewState.Ready).planId
 
@@ -1190,7 +1201,7 @@ class SyncPreviewViewModelTest {
         runCurrent()
         assertTrue(vm.state.value is SyncPreviewState.Scanning)
 
-        vm.setSyncMode(SyncMode.DELETE)
+        vm.cancelSync() // 作废在途扫描
         coEvery { syncEngine.dryRunReview(1L) } returns
             DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(deleteAction("a/del.enc")))
         vm.loadPreview()
@@ -1210,7 +1221,7 @@ class SyncPreviewViewModelTest {
     }
 
     @Test
-    fun `submit suspension rejects mode switch and recovery never revives the old plan`() = runTest {
+    fun `submit suspension rejects re-preview and recovery never revives the old plan`() = runTest {
         // 真实交错：提交挂起在 relation 查询上，处于 Submitting 中段。
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val gate = CompletableDeferred<Unit>()
@@ -1224,10 +1235,8 @@ class SyncPreviewViewModelTest {
         advanceUntilIdle()
         assertTrue(vm.state.value is SyncPreviewState.Ready)
 
-        vm.requestExecute() // 同步段消费：launch 前状态已迁 Submitting
+        assertTrue(vm.requestExecute()) // 同步段消费：launch 前状态已迁 Submitting
         assertTrue(vm.state.value is SyncPreviewState.Submitting)
-        vm.setSyncMode(SyncMode.DELETE) // Submitting 期间禁切模式（VM 层拒绝）
-        assertEquals(SyncMode.DOWNLOAD, vm.syncMode.value)
         vm.loadPreview() // Submitting 期间禁重新预览
         assertTrue(vm.state.value is SyncPreviewState.Submitting)
 
@@ -1314,43 +1323,40 @@ class SyncPreviewViewModelTest {
         assertEquals(SyncRunOutcome.FAILED, (state as SyncPreviewState.Finished).result.outcome)
         assertEquals(SyncErrorCode.UNKNOWN, state.result.errorCode)
         assertEquals(SyncPreviewError.Failure(SyncErrorCode.UNKNOWN), vm.error.value)
-        assertFalse("isDeleting must be reset after Error", vm.isDeleting.value)
+        assertFalse("isSyncing must be reset after Error", vm.isSyncing.value)
     }
 
     @Test
     fun `confirmed delete survives leaving and a new preview observes its result`() = runTest {
         coEvery { syncEngine.dryRunReview(1L) } returns
             DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(deleteAction()))
-        val original = createVm(initialTab = "delete")
+        val original = createVm()
         original.loadPreview()
         original.requestExecute()
         original.confirmExecute()
         val key = checkNotNull(startedKey)
         every { syncEngine.activeRunKey(1L) } returns key
-        every { syncEngine.activeRunIsDeleteOnly(1L) } returns true
         original.viewModelScope.cancel()
 
         val reopened = createVm()
-        assertEquals(SyncMode.DELETE, reopened.syncMode.value)
-        assertTrue(reopened.state.value is SyncPreviewState.Running)
+        assertTrue("a reopened page reconnects to the running delete", reopened.state.value is SyncPreviewState.Running)
         finishRun(SyncRunOutcome.SUCCESS, RunCounts(done = 1), key = key)
         assertEquals(SyncRunOutcome.SUCCESS, (reopened.state.value as SyncPreviewState.Finished).result.outcome)
         coVerify(exactly = 1) { syncEngine.setPendingTask(match { it.toDeleteBoth.size == 1 }) }
     }
 
     @Test
-    fun `finished delete does not hijack a later download entry`() = runTest {
+    fun `finished delete does not hijack a later preview entry`() = runTest {
         coEvery { syncEngine.dryRunReview(1L) } returns
             DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(deleteAction()))
-        val original = createVm(initialTab = "delete")
+        val original = createVm()
         original.loadPreview()
         original.requestExecute()
         original.confirmExecute()
         finishRun(SyncRunOutcome.SUCCESS, RunCounts(done = 1))
         original.viewModelScope.cancel()
 
-        val reopened = createVm(initialTab = "download")
-        assertEquals(SyncMode.DOWNLOAD, reopened.syncMode.value)
+        val reopened = createVm()
         assertEquals(SyncPreviewState.Idle, reopened.state.value)
     }
 
@@ -1358,7 +1364,7 @@ class SyncPreviewViewModelTest {
     fun `finished delete yields to a running download on reentry`() = runTest {
         coEvery { syncEngine.dryRunReview(1L) } returns
             DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(deleteAction()))
-        val original = createVm(initialTab = "delete")
+        val original = createVm()
         original.loadPreview()
         original.requestExecute()
         original.confirmExecute()
@@ -1367,13 +1373,10 @@ class SyncPreviewViewModelTest {
 
         val downloadKey = RunKey(1L)
         every { syncEngine.activeRunKey(1L) } returns downloadKey
-        every { syncEngine.activeRunIsDeleteOnly(1L) } returns false
         val reopened = createVm(
             initial = SyncProgress(isRunning = true, relationId = 1L, phase = SyncPhase.DOWNLOADING),
         )
-        assertEquals(SyncMode.DOWNLOAD, reopened.syncMode.value)
-        val running = reopened.state.value as SyncPreviewState.Running
-        assertEquals(SyncMode.DOWNLOAD, running.mode)
+        assertTrue(reopened.state.value is SyncPreviewState.Running)
     }
 
     @Test
@@ -1381,7 +1384,7 @@ class SyncPreviewViewModelTest {
         coEvery { syncEngine.dryRunReview(1L) } returns
             DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(deleteAction()))
         val receipt = RunCounts(done = 3, failed = 2)
-        val vm = createVm(initialTab = "delete")
+        val vm = createVm()
         vm.loadPreview()
         vm.requestExecute()
         vm.confirmExecute()
@@ -1399,7 +1402,7 @@ class SyncPreviewViewModelTest {
         coEvery { syncEngine.dryRunReview(1L) } returns
             DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(deleteAction()))
         val receipt = RunCounts(uncertain = 1, notStarted = 1, code = SyncErrorCode.REMOTE_DELETE_FAILED)
-        val vm = createVm(initialTab = "delete")
+        val vm = createVm()
         vm.loadPreview()
         vm.requestExecute()
         vm.confirmExecute()
@@ -1416,7 +1419,7 @@ class SyncPreviewViewModelTest {
     fun `delete receipt with reviewRequired lands in ReviewRequired`() = runTest {
         coEvery { syncEngine.dryRunReview(1L) } returns
             DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(deleteAction()))
-        val vm = createVm(initialTab = "delete")
+        val vm = createVm()
         vm.loadPreview()
         vm.requestExecute()
         vm.confirmExecute()
@@ -1431,7 +1434,7 @@ class SyncPreviewViewModelTest {
         )
 
         assertEquals(SyncPreviewState.ReviewRequired, vm.state.value)
-        assertFalse(vm.isDeleting.value)
+        assertFalse(vm.isSyncing.value)
         assertNull(vm.error.value)
     }
 
@@ -1446,7 +1449,7 @@ class SyncPreviewViewModelTest {
             notStarted = 1,
             code = SyncErrorCode.REMOTE_DELETE_FAILED,
         )
-        val vm = createVm(initialTab = "delete")
+        val vm = createVm()
         vm.loadPreview()
         vm.requestExecute()
         vm.confirmExecute()
@@ -1474,7 +1477,7 @@ class SyncPreviewViewModelTest {
         )
         coEvery { syncEngine.dryRunReview(1L) } returns
             DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(deleteAction()))
-        val vm = createVm(initialTab = "delete", initial = staleTerminal)
+        val vm = createVm(initial = staleTerminal)
         vm.loadPreview()
         vm.requestExecute()
         vm.confirmExecute()

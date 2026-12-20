@@ -156,7 +156,7 @@ fun AppNavHost(
                     navController.navigate(Route.Settings.route, drawerNavOptions)
                 },
                 onNavigateToSyncPreview = { relationId ->
-                    navController.navigate(Route.SyncPreview.create(relationId, "download"))
+                    navController.navigate(Route.SyncPreview.create(relationId))
                 },
                 onNavigateToCreateSyncSource = {
                     navController.navigate(Route.SyncSourceEdit.createNew())
@@ -347,7 +347,7 @@ fun AppNavHost(
                         navController.navigate(Route.SyncRelationEdit.createNew())
                     },
                     onNavigateToSyncPreview = { relationId ->
-                        navController.navigate(Route.SyncPreview.create(relationId, "download"))
+                        navController.navigate(Route.SyncPreview.create(relationId))
                     }
                 )
             }
@@ -368,8 +368,7 @@ fun AppNavHost(
         composable(
             route = Route.SyncPreview.route,
             arguments = listOf(
-                navArgument("relationId") { type = NavType.LongType; defaultValue = 0L },
-                navArgument("initialTab") { type = NavType.StringType; defaultValue = "download" }
+                navArgument("relationId") { type = NavType.LongType; defaultValue = 0L }
             )
         ) {
             val viewModel: SyncPreviewViewModel = hiltViewModel()
@@ -379,8 +378,8 @@ fun AppNavHost(
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() },
                 onBackgroundSyncRequested = onBackgroundSyncRequested,
-                onNavigateToRelation = { relationId, initialTab ->
-                    navController.navigate(Route.SyncPreview.create(relationId, initialTab)) {
+                onNavigateToRelation = { relationId ->
+                    navController.navigate(Route.SyncPreview.create(relationId)) {
                         popUpTo(Route.SyncPreview.route) { inclusive = true }
                         launchSingleTop = true
                     }

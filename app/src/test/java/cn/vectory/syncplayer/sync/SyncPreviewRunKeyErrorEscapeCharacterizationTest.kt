@@ -95,7 +95,7 @@ class SyncPreviewRunKeyErrorEscapeCharacterizationTest {
             syncRelationRepository = syncRelationRepository,
             context = context,
             savedStateHandle = SavedStateHandle(
-                mapOf("relationId" to 1L, "initialTab" to "download"),
+                mapOf("relationId" to 1L),
             ),
         )
     }

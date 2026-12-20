@@ -214,7 +214,7 @@ class SyncRunKeyErrorEscapeEndToEndCharacterizationTest {
         syncRelationRepository = relations,
         context = context,
         savedStateHandle = SavedStateHandle(
-            mapOf("relationId" to relationId, "initialTab" to "download"),
+            mapOf("relationId" to relationId),
         ),
     )
 

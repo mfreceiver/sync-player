@@ -92,7 +92,7 @@ adb shell am start -n cn.vectory.syncplayer/.MainActivity
 2. 新建数据源：协议 **SFTP**，主机 `10.0.2.2`（做过 Runbook 1b 的 `adb reverse` 就填 `127.0.0.1`），端口 `2222`，用户 `test`，密码 `test123`
 3. TOFU 首连指纹弹窗 → 接受
 4. 新建同步关系：数据源 ↔ 本地目录（**本地目录不可嵌套已有同步目录**，否则校验失败）
-5. SyncPreview → 下载 tab → 选择 `test-landscape.mp4` → 同步；完成后 Browser 显示条目（如 `0:45 · 640×360 · 416Kbps`）
+5. SyncPreview → 扫描 → 选择 `test-landscape.mp4` → 同步；完成后 Browser 显示条目（如 `0:45 · 640×360 · 416Kbps`）
 
 ### 黑盒驱动与日志采集
 

@@ -20,7 +20,8 @@ class SyncPlanReviewComposeTest {
 
     @Test
     fun reviewUsesSelectedCountsAndDisappearsWhenItsPlanChanges() {
-        val summary = PlanSummary(SyncMode.DOWNLOAD, 2, 20, 1, 10, 4, PlanDiff(1, 2, 1, 3))
+        // 合并计划：删除类合计 3（本机副本 2 + 两端永久 1），永久删除是其中的子集。
+        val summary = PlanSummary(2, 20, 3, 30, 4, PlanDiff(1, 2, 1, 3), permanentCount = 1)
         val ready = mutableStateOf(SyncPreviewState.Ready(1, summary))
         val review = mutableStateOf<Long?>(1L)
         var confirmations = 0

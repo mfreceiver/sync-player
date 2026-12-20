@@ -1163,3 +1163,25 @@
   - 代价：`descendantVideoStats` / `videoItemIds` 名字里的 video 已不准确（实际承载视频 + 图片），本次不改名以控制变更面；图片很多的文件夹可能整格都是图片。
   - 需要守住的不变量：`videoItemIds` 只服务缩略图马赛克，任何「视频计数 / 已播放」判断不得改读它；马赛克 id 的数量上限仍是 9 且顺序确定。
 - **影响文件**：`browser/BrowseItemBuilder.kt`、`data/model/BrowseItem.kt`、`browser/BrowseItemBuilderTest.kt`
+
+## ADR-049 同步预览合并为单一计划：下载、移除副本与永久删除一次确认
+
+- **状态**：已采纳（完成 [ADR-044](#adr-044-合并扫描与计划模型统一一次远端枚举互斥产出三类计划) / [ADR-045](#adr-045-阶段-3同步与双端删除统一执行编排) 预留的阶段 4；取代 `SyncPreviewScreen` 的下载 / 删除双 Tab 与 `SyncPreviewViewModel` 的 `SyncMode`）
+- **日期**：2026-12-20
+- **背景**：ADR-044 已把干跑合并为一次远端枚举并互斥产出三组计划，ADR-045 又让三组动作在同一个 `RunKey` 下按 DELETE_BOTH → DELETE_LOCAL → DOWNLOAD 顺序统一执行；但预览页仍停在阶段 2 的形态：下载 / 删除两个 Tab 各自只投影一组计划，`SyncMode` 贯穿扫描、提交、运行态与错误映射，Tab 选择还要靠 `previewMode` 回显保住。引擎早已能一次执行混合计划，预览页却从不把混合计划交给它——「下载新增文件并清掉回收站」要切 Tab、扫描、确认、执行各两轮。
+- **决策**：
+  1. **一个计划**：`SyncPreviewViewModel.Plan` 同时持有下载、永久删除（`DELETE_BOTH`）与移除本机副本（`DELETE_LOCAL`）三组动作；`PlanSummary` 去掉 `mode`，新增 `permanentCount` / `permanentSize`（`deleteCount` / `deleteSize` 仍是两类删除的合计，移除副本 = 差值）。一次扫描 → 一张列表 → 一次确认 → 一个 `RunKey`。
+  2. **删除模式概念**：`SyncMode`、`syncMode`、`setSyncMode`、`isDeleting`、路由参数 `initialTab` 与 `previewMode` 回显全部移除，预览路由只剩 `relationId`；`Submitting` / `Running` / `Cancelling` 不再携带 mode，页面级忙统一看 `isSyncing`。
+  3. **列表分三段**：下载 → 永久删除 → 移除本机副本（与引擎执行顺序一致），永久删除项用 `DeleteForever` 图标且不带删除线，移除副本项保留删除线；空段不渲染。
+  4. **文案与危险色按计划内容决定**：执行 / 确认按钮文案由纯函数 `executeLabel(summary)` 按计划里实际存在的动作组合选资源（七种文案）；只有计划含永久删除时才用危险色与 `sync_preview_delete_warning`，否则用 `sync_preview_remove_local_warning`。
+  5. **确认门不变**：直通提交或进入确认对话框仍由 `requestExecute()` 判定，`confirmExecute(planId)` 核对计划 id 后才提交；两者由返回 `SyncMode?` 改为返回 `Boolean`，Screen 只用它决定是否触发后台同步请求（原返回值也只被当作「是否为空」使用）。提交时的 `SyncOperation` 取 `DELETE`（计划只有删除）或 `DOWNLOAD`（其余），引擎执行顺序与守卫不变。
+  6. **扫描中取消**：扫描进行中取消 = 作废本次扫描（代次加一、清空已存勾选）并回到 `Idle`，不再有「切 Tab 顺手取消」这条隐式路径；`RunningContent` 只在 `DOWNLOADING` 阶段渲染进度卡，`DELETING` 等准备阶段渲染 spinner 与阶段文案。
+- **放弃的方案**：
+  - 保留双 Tab、仅在提交时合并：两个 Tab 各有勾选与确认门，跨 Tab 合并的状态机比单计划更复杂；Tab 存在的唯一理由（一次只能跑一类动作）已被 ADR-045 消除。
+  - 三组动作扁平混排不分段：永久删除与移除副本风险等级不同，混排后难以一眼核对最危险的一组。
+  - 重连时继续用 `activeRunIsDeleteOnly` 决定页面形态：合并后一次运行本来就同时含下载与删除，「纯删除运行」不再是页面需要区分的状态。
+- **后果**：
+  - 正面：一轮完成「下载 + 清理」；勾选、排除、重校验、确认只有一套状态；导航不再携带 `initialTab`；少一组「按模式各写一遍」的终态与文案分支。
+  - 代价：`SyncEngine.activeRunIsDeleteOnly(relationId)` 失去唯一调用方——本次按最小改动面保留函数本体（引擎不在改动范围内），留待下一轮清理；永久删除项不再有独立页面，靠分段小标题与图标区分。
+  - 需要守住的不变量：预览页确认仍是破坏性动作的唯一入口（无 `RunKey` 不执行）；行身份核验与一次性 `ConfirmedMirrorPlan` 消费不变；E8 清空三组计划；取消先传播。
+- **影响文件**：`sync/SyncPreviewViewModel.kt`、`sync/SyncPreviewScreen.kt`、`navigation/Route.kt`、`navigation/AppNavHost.kt`、`res/values/strings.xml`，及 `SyncPreviewViewModelTest`、`SyncPreviewExecuteLabelTest`、`SyncPlanReviewComposeTest`、`SyncRunningContentComposeTest` 与三个 RunKey 特征测试

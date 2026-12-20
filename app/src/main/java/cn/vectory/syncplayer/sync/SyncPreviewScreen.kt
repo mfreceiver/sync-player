@@ -7,6 +7,7 @@ import cn.vectory.syncplayer.ui.util.formatFileSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
@@ -30,6 +31,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.vectory.syncplayer.R
 import cn.vectory.syncplayer.data.model.ActiveDownload
 import cn.vectory.syncplayer.data.model.SyncAction
+import cn.vectory.syncplayer.data.model.SyncActionType
+import cn.vectory.syncplayer.data.model.SyncPhase
 import cn.vectory.syncplayer.data.model.SyncProgress
 import cn.vectory.syncplayer.data.repository.HostFingerprint
 import cn.vectory.syncplayer.ui.components.DetailCard
@@ -45,8 +48,12 @@ import java.util.Locale
  * D1（ora-2）：终态语义修正 ——
  *  - 移除误导性「同步已完成」卡：Finished 按 outcome 分卡，失败/取消绝不显示成功。
  *  - 失败与部分失败提供「重新扫描」恢复入口；dismiss 错误不复活旧计划。
- *  - 含删除项的计划（两模式）先弹确认对话框，列明下载数/删除数。
- *  - 删除警告卡在两种模式均显示（旧版仅 DOWNLOAD 模式）。
+ *  - 含删除项的计划先弹确认对话框，列明下载数/删除数。
+ *
+ * 合并计划（ADR-049）：不再区分下载/删除两个 Tab —— 一次扫描的三组动作
+ * （两端永久删除 / 移除本机副本 / 下载）同列展示、一次勾选、一次确认提交，
+ * 由引擎按「先删后传」的顺序在一个运行里执行。
+ *
  *  - 仅状态驱动适配 + 确认对话框；复用既有组件与样式，不做视觉重设计。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -55,7 +62,7 @@ fun SyncPreviewScreen(
     viewModel: SyncPreviewViewModel = hiltViewModel(),
     onBack: () -> Unit,
     onBackgroundSyncRequested: () -> Unit = {},
-    onNavigateToRelation: (relationId: Long, initialTab: String) -> Unit = { _, _ -> },
+    onNavigateToRelation: (relationId: Long) -> Unit = {},
     fingerprint: HostFingerprint? = null,
 ) {
     val previewState = viewModel.state.collectAsStateWithLifecycle()
@@ -64,7 +71,6 @@ fun SyncPreviewScreen(
     val toDelete by viewModel.toDelete.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val pendingExecuteConfirm by viewModel.pendingExecuteConfirm.collectAsStateWithLifecycle()
-    val syncMode by viewModel.syncMode.collectAsStateWithLifecycle()
     val allRelations by viewModel.allRelations.collectAsStateWithLifecycle()
     val currentRelationName by viewModel.currentRelationName.collectAsStateWithLifecycle()
     var isNavigatingBack by remember { mutableStateOf(false) }
@@ -79,7 +85,7 @@ fun SyncPreviewScreen(
     val readyPlan = state as? SyncPreviewState.Ready
     val isRunning = state is SyncPreviewState.Running || state is SyncPreviewState.Cancelling
 
-    // D3: Submitting 亦为忙态 —— Tab 切换与重新预览按钮禁用（VM 同步拒绝，双层守卫）。
+    // D3: Submitting 亦为忙态 —— 重新预览按钮禁用（VM 同步拒绝，双层守卫）。
     val busy = isRunning || state is SyncPreviewState.Submitting
 
     // Keep system and app-bar back behavior identical. A running sync is stopped only by
@@ -118,7 +124,7 @@ fun SyncPreviewScreen(
                                         onClick = {
                                             showRelationDropdown = false
                                             if (relation.id != viewModel.relationId) {
-                                                onNavigateToRelation(relation.id, syncMode.name.lowercase())
+                                                onNavigateToRelation(relation.id)
                                             }
                                         }
                                     )
@@ -138,20 +144,6 @@ fun SyncPreviewScreen(
                         }
                     }
                 )
-                PrimaryTabRow(selectedTabIndex = if (syncMode == SyncMode.DOWNLOAD) 0 else 1) {
-                    Tab(
-                        selected = syncMode == SyncMode.DOWNLOAD,
-                        enabled = !busy,
-                        onClick = { viewModel.setSyncMode(SyncMode.DOWNLOAD) },
-                        text = { Text(stringResource(R.string.sync_preview_download)) }
-                    )
-                    Tab(
-                        selected = syncMode == SyncMode.DELETE,
-                        enabled = !busy,
-                        onClick = { viewModel.setSyncMode(SyncMode.DELETE) },
-                        text = { Text(stringResource(R.string.sync_preview_delete_label)) }
-                    )
-                }
                 error?.let { failure ->
                     ErrorBanner(
                         message = stringResource(
@@ -207,12 +199,14 @@ fun SyncPreviewScreen(
                         }
                     }
                     Spacer(modifier = Modifier.width(8.dp))
+                    // 计划含两端永久删除时用危险色，提示该操作不可撤销。
+                    val destructive = (readyPlan?.summary?.permanentCount ?: 0) > 0
                     Button(
                         onClick = {
-                            if (viewModel.requestExecute() != null) onBackgroundSyncRequested()
+                            if (viewModel.requestExecute()) onBackgroundSyncRequested()
                         },
                         enabled = readyPlan?.summary?.isEmpty == false,
-                        colors = if ((readyPlan?.summary?.mode ?: syncMode) == SyncMode.DELETE) {
+                        colors = if (destructive) {
                             ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.error
                             )
@@ -224,14 +218,14 @@ fun SyncPreviewScreen(
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp,
-                                color = if (syncMode == SyncMode.DOWNLOAD) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
+                                color = if (destructive) {
                                     MaterialTheme.colorScheme.onError
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
                                 }
                             )
                         } else {
-                            Text(stringResource(executeLabel(readyPlan?.summary, syncMode)))
+                            Text(stringResource(executeLabel(readyPlan?.summary)))
                         }
                     }
                     Spacer(modifier = Modifier.width(16.dp))
@@ -311,18 +305,15 @@ fun SyncPreviewScreen(
                 viewModel = viewModel,
                 previewState = previewState,
                 planId = s.planId,
-                mode = s.summary.mode,
                 downloads = toDownload,
                 deletions = toDelete,
                 modifier = Modifier.padding(paddingValues),
             )
             is SyncPreviewState.Running -> RunningContent(
-                state = s,
                 paddingValues = paddingValues,
                 progress = viewModel.progress
             )
             is SyncPreviewState.Cancelling -> RunningContent(
-                state = s,
                 paddingValues = paddingValues,
                 progress = viewModel.progress,
                 stopping = true
@@ -403,7 +394,7 @@ fun SyncPreviewScreen(
         ready = readyPlan,
         reviewId = pendingExecuteConfirm,
         onConfirm = {
-            if (viewModel.confirmExecute(it) != null) onBackgroundSyncRequested()
+            if (viewModel.confirmExecute(it)) onBackgroundSyncRequested()
         },
         onDismiss = viewModel::dismissExecuteConfirm,
     )
@@ -454,8 +445,9 @@ internal fun SyncPlanReviewDialog(
 ) {
     if (ready == null || reviewId != ready.planId) return
     val summary = ready.summary
-    val mirror = if (summary.mode == SyncMode.DOWNLOAD) summary.deleteCount else 0
-    val permanent = if (summary.mode == SyncMode.DELETE) summary.deleteCount else 0
+    // deleteCount 是全部删除类动作的合计，减去两端永久删除即「移除本机副本」。
+    val mirror = summary.deleteCount - summary.permanentCount
+    val permanent = summary.permanentCount
     AlertDialog(
         onDismissRequest = { onDismiss(ready.planId) },
         title = { Text(stringResource(R.string.sync_preview_confirm_dialog_title)) },
@@ -475,7 +467,7 @@ internal fun SyncPlanReviewDialog(
         },
         confirmButton = {
             TextButton(onClick = { onConfirm(ready.planId) }) {
-                Text(stringResource(executeLabel(summary, summary.mode)))
+                Text(stringResource(executeLabel(summary)))
             }
         },
         dismissButton = {
@@ -500,10 +492,12 @@ private fun scanIssueMessage(kind: SyncPreviewIssue): String = when (kind) {
 /**
  * 运行/取消中的内容。[progress] 以 StateFlow 传入并在本 Composable 内订阅：
  * 高频进度只重组这一块，不重组 [SyncPreviewScreen] 顶层。
+ *
+ * 合并运行先删后传：只有下载阶段（DOWNLOADING）有文件/字节进度可展示，
+ * 删除与准备阶段显示不定进度 + 阶段文案。
  */
 @Composable
 internal fun RunningContent(
-    state: SyncPreviewState,
     progress: StateFlow<SyncProgress>,
     paddingValues: PaddingValues,
     stopping: Boolean = false
@@ -515,9 +509,7 @@ internal fun RunningContent(
             .padding(paddingValues),
         contentAlignment = Alignment.Center
     ) {
-        if (state is SyncPreviewState.Running && state.mode == SyncMode.DOWNLOAD ||
-            state is SyncPreviewState.Cancelling && state.mode == SyncMode.DOWNLOAD
-        ) {
+        if (snapshot.phase == SyncPhase.DOWNLOADING) {
             SyncProgressCard(
                 completedFiles = snapshot.completedFiles,
                 totalFiles = snapshot.totalFiles,
@@ -534,7 +526,11 @@ internal fun RunningContent(
                 CircularProgressIndicator()
                 Text(
                     text = stringResource(
-                        if (stopping) R.string.sync_preview_stopping else R.string.sync_preview_deleting
+                        when {
+                            stopping -> R.string.sync_preview_stopping
+                            snapshot.phase == SyncPhase.DELETING -> R.string.sync_preview_deleting
+                            else -> R.string.sync_preview_preparing
+                        }
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -596,8 +592,6 @@ private fun OutcomeCard(
     }
 }
 
-enum class SyncMode { DOWNLOAD, DELETE }
-
 @Composable
 private fun SyncPlanSummaryCard(summary: String) {
     Card(
@@ -617,34 +611,83 @@ private fun SyncPlanSummaryCard(summary: String) {
     }
 }
 
+/**
+ * 计划摘要：按「永久删除 / 移除本机副本 / 下载」分段拼接，空段省略。
+ * [permanentSize] 是 [deleteSize] 的子集，两段各自计数、不重复相加。
+ */
 @Composable
 private fun planSummaryText(summary: PlanSummary): String = when {
     summary.isEmpty -> stringResource(R.string.sync_preview_nothing_selected)
-    summary.mode == SyncMode.DELETE -> stringResource(
-        R.string.sync_preview_delete_summary, summary.deleteCount, formatFileSize(summary.deleteSize)
-    )
-    summary.downloadCount == 0 -> stringResource(
-        R.string.sync_preview_remove_local_summary, summary.deleteCount, formatFileSize(summary.deleteSize)
-    )
-    summary.deleteCount == 0 -> stringResource(
-        R.string.sync_preview_download_only_summary, summary.downloadCount, formatFileSize(summary.downloadSize)
-    )
-    else -> stringResource(
-        R.string.sync_preview_download_summary,
-        summary.downloadCount, formatFileSize(summary.downloadSize),
-        summary.deleteCount, formatFileSize(summary.deleteSize),
-    )
+    else -> buildList {
+        if (summary.permanentCount > 0) {
+            add(
+                stringResource(
+                    R.string.sync_preview_delete_summary,
+                    summary.permanentCount,
+                    formatFileSize(summary.permanentSize)
+                )
+            )
+        }
+        val mirror = summary.deleteCount - summary.permanentCount
+        if (mirror > 0) {
+            add(
+                stringResource(
+                    R.string.sync_preview_remove_local_summary,
+                    mirror,
+                    formatFileSize(summary.deleteSize - summary.permanentSize)
+                )
+            )
+        }
+        if (summary.downloadCount > 0) {
+            add(
+                stringResource(
+                    R.string.sync_preview_download_only_summary,
+                    summary.downloadCount,
+                    formatFileSize(summary.downloadSize)
+                )
+            )
+        }
+    }.joinToString(" ")
 }
 
-private fun executeLabel(summary: PlanSummary?, tab: SyncMode): Int = when {
-    (summary?.mode ?: tab) == SyncMode.DELETE -> R.string.sync_preview_confirm_delete
-    summary == null || summary.deleteCount == 0 -> R.string.sync_preview_confirm_download
-    summary.downloadCount == 0 -> R.string.sync_preview_confirm_remove_local
-    else -> R.string.sync_preview_confirm_download_and_remove
+/** 计划里删除类动作的组合。 */
+private enum class DeleteMix { NONE, LOCAL_ONLY, PERMANENT_ONLY, LOCAL_AND_PERMANENT }
+
+/** 执行按钮/确认按钮文案：按计划里实际存在的动作组合选择。 */
+internal fun executeLabel(summary: PlanSummary?): Int {
+    val hasDownload = (summary?.downloadCount ?: 0) > 0
+    val mix = if (summary == null) {
+        DeleteMix.NONE
+    } else {
+        deleteMix(hasPermanent = summary.permanentCount > 0, hasLocal = summary.deleteCount > summary.permanentCount)
+    }
+    return if (hasDownload) {
+        when (mix) {
+            DeleteMix.NONE -> R.string.sync_preview_confirm_download
+            DeleteMix.LOCAL_ONLY -> R.string.sync_preview_confirm_download_and_remove
+            DeleteMix.PERMANENT_ONLY -> R.string.sync_preview_confirm_download_and_delete
+            DeleteMix.LOCAL_AND_PERMANENT -> R.string.sync_preview_confirm_all
+        }
+    } else {
+        when (mix) {
+            DeleteMix.NONE -> R.string.sync_preview_confirm_download
+            DeleteMix.LOCAL_ONLY -> R.string.sync_preview_confirm_remove_local
+            DeleteMix.PERMANENT_ONLY -> R.string.sync_preview_confirm_delete
+            DeleteMix.LOCAL_AND_PERMANENT -> R.string.sync_preview_confirm_remove_and_delete
+        }
+    }
 }
 
+private fun deleteMix(hasPermanent: Boolean, hasLocal: Boolean): DeleteMix = when {
+    hasPermanent && hasLocal -> DeleteMix.LOCAL_AND_PERMANENT
+    hasPermanent -> DeleteMix.PERMANENT_ONLY
+    hasLocal -> DeleteMix.LOCAL_ONLY
+    else -> DeleteMix.NONE
+}
+
+/** 删除警告卡：两端永久删除不可撤销，优先于「移除后无法重新下载」的提示。 */
 @Composable
-private fun SyncDeleteWarningCard(mode: SyncMode) {
+private fun SyncDeleteWarningCard(summary: PlanSummary) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -665,7 +708,7 @@ private fun SyncDeleteWarningCard(mode: SyncMode) {
             )
             Text(
                 text = stringResource(
-                    if (mode == SyncMode.DELETE) R.string.sync_preview_delete_warning
+                    if (summary.permanentCount > 0) R.string.sync_preview_delete_warning
                     else R.string.sync_preview_remove_local_warning
                 ),
                 style = MaterialTheme.typography.bodyMedium,
@@ -675,12 +718,15 @@ private fun SyncDeleteWarningCard(mode: SyncMode) {
     }
 }
 
+/**
+ * 合并动作列表：按引擎执行顺序分段（两端永久删除 → 移除本机副本 → 下载），
+ * 每段一个小标题，行可逐个勾选；全选/全不选作用于整份计划。
+ */
 @Composable
 private fun SyncActionList(
     viewModel: SyncPreviewViewModel,
     previewState: State<SyncPreviewState>,
     planId: Long,
-    mode: SyncMode,
     downloads: List<SyncAction>,
     deletions: List<SyncAction>,
     modifier: Modifier = Modifier,
@@ -690,6 +736,8 @@ private fun SyncActionList(
     val onSelectionChange = remember(viewModel, planId) {
         { key: String, selected: Boolean -> viewModel.setActionSelected(planId, key, selected) }
     }
+    val permanent = deletions.filter { it.type == SyncActionType.DELETE_BOTH }
+    val mirror = deletions.filter { it.type == SyncActionType.DELETE_LOCAL }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 8.dp),
@@ -699,7 +747,7 @@ private fun SyncActionList(
             if (ready?.planId == planId) {
                 SyncPlanSummaryCard(planSummaryText(ready.summary))
                 if (ready.summary.deleteCount > 0) {
-                    SyncDeleteWarningCard(ready.summary.mode)
+                    SyncDeleteWarningCard(ready.summary)
                 }
             }
         }
@@ -716,16 +764,30 @@ private fun SyncActionList(
                 }
             }
         }
-        items(downloads, key = { it.selectionKey }) { action ->
-            SyncActionItem(action, excluded, onSelectionChange, isDownload = true, changed = action.selectionKey in changed.value)
-        }
-        items(deletions, key = { it.selectionKey }) { action ->
-            SyncActionItem(
-                action, excluded, onSelectionChange,
-                isDownload = false, showStrikethrough = mode == SyncMode.DOWNLOAD,
-                changed = action.selectionKey in changed.value,
-            )
-        }
+        actionSection(R.string.sync_preview_section_permanent, permanent, excluded, onSelectionChange, changed)
+        actionSection(R.string.sync_preview_section_local, mirror, excluded, onSelectionChange, changed)
+        actionSection(R.string.sync_preview_section_download, downloads, excluded, onSelectionChange, changed)
+    }
+}
+
+private fun LazyListScope.actionSection(
+    titleRes: Int,
+    actions: List<SyncAction>,
+    excluded: State<Set<String>>,
+    onSelectionChange: (String, Boolean) -> Unit,
+    changed: State<Set<String>>,
+) {
+    if (actions.isEmpty()) return
+    item(key = "section-$titleRes") {
+        Text(
+            text = stringResource(titleRes),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
+        )
+    }
+    items(actions, key = { it.selectionKey }) { action ->
+        SyncActionItem(action, excluded, onSelectionChange, changed = action.selectionKey in changed.value)
     }
 }
 
@@ -734,14 +796,15 @@ private fun SyncActionItem(
     action: SyncAction,
     excluded: State<Set<String>>,
     onSelectionChange: (String, Boolean) -> Unit,
-    isDownload: Boolean,
-    showStrikethrough: Boolean = false,
     changed: Boolean = false,
 ) {
     val key = action.selectionKey
     val checked by remember(excluded, key) {
         derivedStateOf(structuralEqualityPolicy()) { key !in excluded.value }
     }
+    val isDownload = action.type == SyncActionType.DOWNLOAD
+    // 移除本机副本 = 保留远端；两端永久删除 = 本机与远端都删，用不同图标提示不可撤销。
+    val isPermanent = action.type == SyncActionType.DELETE_BOTH
     ListItem(
         modifier = Modifier
             .heightIn(min = 48.dp)
@@ -751,7 +814,7 @@ private fun SyncActionItem(
                 text = action.relativePath.substringAfterLast('/'),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                textDecoration = if (showStrikethrough) TextDecoration.LineThrough else null
+                textDecoration = if (!isDownload && !isPermanent) TextDecoration.LineThrough else null
             )
         },
         supportingContent = {
@@ -768,10 +831,17 @@ private fun SyncActionItem(
                 Checkbox(checked = checked, onCheckedChange = null)
                 Spacer(Modifier.width(8.dp))
                 Icon(
-                    imageVector = if (isDownload) Icons.Default.Download else Icons.Default.Delete,
+                    imageVector = when {
+                        isDownload -> Icons.Default.Download
+                        isPermanent -> Icons.Default.DeleteForever
+                        else -> Icons.Default.Delete
+                    },
                     contentDescription = stringResource(
-                        if (isDownload) R.string.sync_preview_content_desc_download
-                        else R.string.sync_preview_content_desc_delete
+                        when {
+                            isDownload -> R.string.sync_preview_content_desc_download
+                            isPermanent -> R.string.sync_preview_content_desc_delete_both
+                            else -> R.string.sync_preview_content_desc_delete
+                        }
                     ),
                     tint = if (isDownload) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                 )

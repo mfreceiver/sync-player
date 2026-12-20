@@ -108,7 +108,8 @@ SyncException(code, operation, path?, host?, expectedBytes?/actualBytes?/availab
 
 - 自阶段 3 起，双端删除不再由进程内 `SyncPreviewDeleteTasks`（`@PreviewDeleteScope`）独立运行；`SyncPreviewDeleteTasks`、`@PreviewDeleteScope`、`di/PreviewDeleteScopeModule` 与 `SyncEngine.executeDelete` / `executeConfirmedDeleteWithResult` 均已移除（取代 ADR-004 的双队列拆分）。
 - 用户在预览页确认后，无论批次包含 `DELETE_BOTH`、`DELETE_LOCAL` 还是 `DOWNLOAD`，统一由 `SyncPreviewViewModel.submitPlan` 组装带 `RunKey` 与 `ConfirmedMirrorPlan` 的 `PendingSyncTask`，落入 `pending_sync_action` 并启动前台 `SyncService` 经 `SyncServiceDrainCoordinator` → `SyncEngine.consumeAndExecute(key: RunKey)` 串行执行。
-- 离开预览页后任务由前台服务继续运行；同进程内重进预览页时，`SyncPreviewViewModel` 通过 `SyncEngine.activeRunKey(relationId)` 与 `activeRunIsDeleteOnly(relationId)`（或当前 `progress.isRunning`）重连运行态，并经 `SyncEngine.runReceipts` 按完整 `RunKey` 接收终态回执（`Finished` / `ReviewRequired`）。进程死亡后 `SyncService`（`START_NOT_STICKY`）不自动续跑，已落库的破坏性行也绝不在无 `RunKey` 条件下消费，需用户重新扫描确认。
+- 预览页只有一个计划（ADR-049）：一次扫描同时列出下载、永久删除（`DELETE_BOTH`）与移除本机副本（`DELETE_LOCAL`）三组动作，一次确认后作为**同一个** `PendingSyncTask` 提交；页面没有下载 / 删除模式之分，按钮文案与警告按计划里实际存在的动作组合选择（`executeLabel(summary)`），无变更的判定是三组均为空。
+- 离开预览页后任务由前台服务继续运行；同进程内重进预览页时，`SyncPreviewViewModel` 通过 `SyncEngine.activeRunKey(relationId)`（或当前 `progress.isRunning`）重连运行态，并经 `SyncEngine.runReceipts` 按完整 `RunKey` 接收终态回执（`Finished` / `ReviewRequired`）。进程死亡后 `SyncService`（`START_NOT_STICKY`）不自动续跑，已落库的破坏性行也绝不在无 `RunKey` 条件下消费，需用户重新扫描确认。
 
 ### 本地删除一致性（删除契约）
 本地为双卷（内部 PLAIN + 外部 CTR_V2），所有删除经 `SyncStoragePort.removeLocalFiles(id, intent)`：
@@ -161,7 +162,7 @@ ADR-024、025、027、028、029 记录这些调用点的取舍。现行分支由
 1. **转换失败。** handling(reason) 包住调用方交给它的整个处理块。非取消失败成功转为值后才能交回结果。reason 为 CE 时，即使处理块正常结束，handling 也重抛同一 CE。若处理块抛出异常，最早的 Error 胜出；普通业务 Exception 正在转换时，处理块的 CE 可以接任；其余情况保留 reason。
 2. **执行收尾。** 有 primary 时，收尾的首个 Error 可接任非 Error 的 primary。其余情况保留 primary。两个不同对象竞争时，败者追加到胜者的 suppressed，保留原有顺序和层级。这条路径没有单独的断开 WARN。两个阶段都只跳过本次合流两端为同一实例的情形，跨次可以重复，不做全图去重或环检测。
 3. **没有 primary。** 正常收尾保留结果。收尾自身的 CE 和 Error 独立传播。普通断开失败尝试一次安全 WARN。日志后端正常返回或抛普通异常时保留结果，后端抛 CE 或 Error 时由它携带关闭失败逃出。已选定重试或丢弃的站点使用 finish(null, …)。安全摘要只带固定操作标签、类别或码。
-4. **簿记的作用域。** 管线、删除执行器、扫描器各有私有 `bestEffort`。写入抛 CE 时直接重抛，Error 越过 catch。普通写失败时尝试写安全 WARN，日志调用返回才回到原调用点继续执行，日志调用逃出的异常交给所在边界。管线的预检、完成及失败快照、失败历史和旧日志清理，执行器通用失败分支的快照及历史行、成功或部分失败分支的快照及旧日志清理，以及普通干跑的失败汇总行按此处理。删除成功或部分失败分支先判定结果，再分别尝试快照和清理，两次调用都返回后才构造带计数的结果。下载失败审计在该文件计数后尝试，后面还有诊断、丢弃和 lane 收尾。预览页的无动作快照仅在合并扫描的 `toDownload`/`toDelete`/`toDeleteBoth` 三组均为空时才写入（单 Tab 投影为空仍展示 NoChanges，不写 SUCCESS），使用自己的 try/catch，普通写失败尝试 WARN，随后仍须通过代次检查才写 NoChanges。下载成功审计位于条目提交后。删除审计分别经 logDeleteResult 与 logMirrorRemoval。CONFIRMING 前的 flushScanLogs、引擎的 markRunning 和用户动作属于业务操作。快照写入、旧日志清理、审计行的普通失败可能分别造成卡片陈旧、旧日志留存或历史缺行。
+4. **簿记的作用域。** 管线、删除执行器、扫描器各有私有 `bestEffort`。写入抛 CE 时直接重抛，Error 越过 catch。普通写失败时尝试写安全 WARN，日志调用返回才回到原调用点继续执行，日志调用逃出的异常交给所在边界。管线的预检、完成及失败快照、失败历史和旧日志清理，执行器通用失败分支的快照及历史行、成功或部分失败分支的快照及旧日志清理，以及普通干跑的失败汇总行按此处理。删除成功或部分失败分支先判定结果，再分别尝试快照和清理，两次调用都返回后才构造带计数的结果。下载失败审计在该文件计数后尝试，后面还有诊断、丢弃和 lane 收尾。预览页的无动作快照仅在合并扫描的 `toDownload`/`toDelete`/`toDeleteBoth` 三组均为空时才写入（合并计划为空即展示 NoChanges，不写 SUCCESS），使用自己的 try/catch，普通写失败尝试 WARN，随后仍须通过代次检查才写 NoChanges。下载成功审计位于条目提交后。删除审计分别经 logDeleteResult 与 logMirrorRemoval。CONFIRMING 前的 flushScanLogs、引擎的 markRunning 和用户动作属于业务操作。快照写入、旧日志清理、审计行的普通失败可能分别造成卡片陈旧、旧日志留存或历史缺行。
    删除取消、删除致命兜底、下载取消三个快照静默处理普通写失败。前两处把快照的 CE 或 Error 交回所在 handling，下载取消另按[下载 lane 与入口终态](#下载-lane-与入口终态)处理。`finalizeDecidedRun` 的 WARN、回退与回执见[待执行行的终态](#待执行行的终态runkey-运行)。
 
 #### 扫描器接线

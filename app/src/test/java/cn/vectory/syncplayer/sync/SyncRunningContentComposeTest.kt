@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import cn.vectory.syncplayer.NoOpTestApp
+import cn.vectory.syncplayer.data.model.SyncPhase
 import cn.vectory.syncplayer.data.model.SyncProgress
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.Locale
@@ -28,13 +29,15 @@ class SyncRunningContentComposeTest {
     @Test
     fun runningContentRendersProgressValuesEmittedByTheFlow() {
         val progress = MutableStateFlow(
-            SyncProgress(totalFiles = 4, completedFiles = 1, totalBytes = 1_000L, transferredBytes = 250L)
+            SyncProgress(
+                phase = SyncPhase.DOWNLOADING,
+                totalFiles = 4, completedFiles = 1, totalBytes = 1_000L, transferredBytes = 250L,
+            )
         )
 
         composeRule.setContent {
             MaterialTheme {
                 RunningContent(
-                    state = SyncPreviewState.Running(runId = 1L, mode = SyncMode.DOWNLOAD),
                     progress = progress,
                     paddingValues = PaddingValues(0.dp)
                 )
@@ -50,21 +53,47 @@ class SyncRunningContentComposeTest {
     }
 
     @Test
-    fun runningContentWithoutDownloadModeDoesNotRenderProgressNumbers() {
+    fun runningContentOutsideTheDownloadPhaseDoesNotRenderProgressNumbers() {
+        // 合并运行先删后传：删除阶段没有可信的文件/字节进度，不渲染百分比。
         val progress = MutableStateFlow(
-            SyncProgress(totalFiles = 4, completedFiles = 1, totalBytes = 1_000L, transferredBytes = 250L)
+            SyncProgress(
+                phase = SyncPhase.DELETING,
+                totalFiles = 4, completedFiles = 1, totalBytes = 1_000L, transferredBytes = 250L,
+            )
         )
 
         composeRule.setContent {
             MaterialTheme {
                 RunningContent(
-                    state = SyncPreviewState.Running(runId = 1L, mode = SyncMode.DELETE),
                     progress = progress,
                     paddingValues = PaddingValues(0.dp)
                 )
             }
         }
         composeRule.onNodeWithText(percent(transferred = 250L, total = 1_000L)).assertDoesNotExist()
+    }
+
+    @Test
+    fun runningContentSwitchesToProgressNumbersOnceTheDownloadPhaseStarts() {
+        val progress = MutableStateFlow(SyncProgress(phase = SyncPhase.DELETING))
+
+        composeRule.setContent {
+            MaterialTheme {
+                RunningContent(
+                    progress = progress,
+                    paddingValues = PaddingValues(0.dp)
+                )
+            }
+        }
+        composeRule.onNodeWithText(percent(transferred = 250L, total = 1_000L)).assertDoesNotExist()
+
+        composeRule.runOnIdle {
+            progress.value = SyncProgress(
+                phase = SyncPhase.DOWNLOADING, totalFiles = 4, completedFiles = 1,
+                totalBytes = 1_000L, transferredBytes = 250L,
+            )
+        }
+        composeRule.onNodeWithText(percent(transferred = 250L, total = 1_000L)).assertIsDisplayed()
     }
 
     /** 与生产代码同一算式（同为默认 locale），避免把用户文案或 locale 写死进断言。 */

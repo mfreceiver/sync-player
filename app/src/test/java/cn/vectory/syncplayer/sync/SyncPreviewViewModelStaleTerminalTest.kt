@@ -33,7 +33,7 @@ import org.junit.Test
  * When a previous sync ended in a terminal state (PARTIAL_FAILED, FAILED, CANCELLED),
  * tapping startSync again must not immediately consume that stale terminal state.
  *
- * Fixture note: exercises a pure-download plan (initialTab="download") — the CQ-002
+ * Fixture note: exercises a pure-download plan — the CQ-002
  * semantics are plan-agnostic, and delete execution is now behind the execute-confirm
  * gate (covered elsewhere); this test must not lock ungated deletion.
  *
@@ -92,7 +92,7 @@ class SyncPreviewViewModelStaleTerminalTest {
             syncRelationRepository = syncRelationRepository,
             context = context,
             savedStateHandle = SavedStateHandle(
-                mapOf("relationId" to 1L, "initialTab" to "download"),
+                mapOf("relationId" to 1L),
             ),
         )
     }
