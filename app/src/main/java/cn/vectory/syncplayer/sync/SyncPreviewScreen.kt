@@ -494,7 +494,9 @@ private fun scanIssueMessage(kind: SyncPreviewIssue): String = when (kind) {
  * 高频进度只重组这一块，不重组 [SyncPreviewScreen] 顶层。
  *
  * 下载（DOWNLOADING）与删除（DELETING）阶段渲染进度卡：删除阶段只有文件计数、没有字节进度，
- * 卡片显示阶段标签而不是字节行；其余准备阶段显示不定进度 + 阶段文案。
+ * 卡片显示阶段标签而不是字节行。其余准备阶段显示不定进度 + 阶段文案。
+ * 停止中（[stopping]）一律回到不定进度 + 停止文案，不渲染进度卡：停止优先于阶段，
+ * 两个阶段的收尾期间表现一致。
  */
 @Composable
 internal fun RunningContent(
@@ -503,14 +505,14 @@ internal fun RunningContent(
     stopping: Boolean = false
 ) {
     val snapshot by progress.collectAsStateWithLifecycle()
-    val deleting = snapshot.phase == SyncPhase.DELETING && !stopping
+    val deleting = snapshot.phase == SyncPhase.DELETING
     Box(
         modifier = Modifier
             .fillMaxSize()
             .padding(paddingValues),
         contentAlignment = Alignment.Center
     ) {
-        if (snapshot.phase == SyncPhase.DOWNLOADING || deleting) {
+        if (!stopping && (snapshot.phase == SyncPhase.DOWNLOADING || deleting)) {
             SyncProgressCard(
                 completedFiles = snapshot.completedFiles,
                 totalFiles = snapshot.totalFiles,
@@ -529,11 +531,7 @@ internal fun RunningContent(
                 CircularProgressIndicator()
                 Text(
                     text = stringResource(
-                        when {
-                            stopping -> R.string.sync_preview_stopping
-                            snapshot.phase == SyncPhase.DELETING -> R.string.sync_preview_deleting
-                            else -> R.string.sync_preview_preparing
-                        }
+                        if (stopping) R.string.sync_preview_stopping else R.string.sync_preview_preparing
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

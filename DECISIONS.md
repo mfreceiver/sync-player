@@ -1194,6 +1194,7 @@
 - **决策**：
   - 发布器侧修复：仅路径集变脏的发布把 `completedFiles` 抬到 `max(已发布, completedPaths.size)`，只升不降。
   - `RunningContent` 在 `DELETING` 阶段也渲染进度卡：只有文件计数与阶段标签，不显示字节行；停止中回到不定进度指示器。修订 [ADR-049](#adr-049-同步预览合并为单一计划下载移除副本与永久删除一次确认) 中「仅下载阶段渲染进度卡」的一条。
+  - 停止优先于阶段：`Cancelling` 期间下载、删除两个阶段都回到不定进度指示器 + 停止文案，不再渲染进度卡（此前下载阶段停止时卡片会停在旧进度、没有停止反馈）。
 - **取舍**：没有在引擎循环里补 `beginDelete`/`endDelete`——同一删除动作在 executor 路径会被计数两次，且 fail-closed、两阶段提交所在的引擎代码不应为显示问题被触碰；没有同步 `stageCompletedFiles`，因为 DELETE_BOTH → DELETE_LOCAL 交接时 stage 归零而路径集包含上一阶段。
 - **需要守住的不变量**：计数只升不降；终态仍由 `finishRun` / `finishCancellation` 的权威路径写入精确值；E8 与删除 fail-closed 不变。
 - **影响文件**：`sync/SyncProgressPublisher.kt`、`sync/SyncPreviewScreen.kt`，及 `SyncProgressPublisherTest`、`SyncRunningContentComposeTest`；`docs/specs/sync.md`

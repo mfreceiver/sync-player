@@ -121,6 +121,33 @@ class SyncRunningContentComposeTest {
     }
 
     @Test
+    fun stoppingDuringTheDownloadPhaseFallsBackToTheIndeterminateIndicator() {
+        // 停止优先于阶段：下载阶段按下停止后同样显示不定进度，不再渲染停在旧值的进度卡。
+        val progress = MutableStateFlow(
+            SyncProgress(
+                phase = SyncPhase.DOWNLOADING,
+                totalFiles = 4, completedFiles = 1, totalBytes = 1_000L, transferredBytes = 250L,
+            )
+        )
+
+        composeRule.setContent {
+            MaterialTheme {
+                RunningContent(
+                    progress = progress,
+                    paddingValues = PaddingValues(0.dp),
+                    stopping = true
+                )
+            }
+        }
+        assertEquals(
+            ProgressBarRangeInfo.Indeterminate,
+            composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+                .fetchSemanticsNode().config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)
+        )
+        composeRule.onNodeWithText(percent(transferred = 250L, total = 1_000L)).assertDoesNotExist()
+    }
+
+    @Test
     fun runningContentSwitchesToProgressNumbersOnceTheDownloadPhaseStarts() {
         val progress = MutableStateFlow(SyncProgress(phase = SyncPhase.DELETING))
 
