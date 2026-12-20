@@ -1185,3 +1185,15 @@
   - 代价：`SyncEngine.activeRunIsDeleteOnly(relationId)` 失去唯一调用方——本次按最小改动面保留函数本体（引擎不在改动范围内），留待下一轮清理；永久删除项不再有独立页面，靠分段小标题与图标区分。
   - 需要守住的不变量：预览页确认仍是破坏性动作的唯一入口（无 `RunKey` 不执行）；行身份核验与一次性 `ConfirmedMirrorPlan` 消费不变；E8 清空三组计划；取消先传播。
 - **影响文件**：`sync/SyncPreviewViewModel.kt`、`sync/SyncPreviewScreen.kt`、`navigation/Route.kt`、`navigation/AppNavHost.kt`、`res/values/strings.xml`，及 `SyncPreviewViewModelTest`、`SyncPreviewExecuteLabelTest`、`SyncPlanReviewComposeTest`、`SyncRunningContentComposeTest` 与三个 RunKey 特征测试
+
+## ADR-050 删除阶段进度按已完成路径计数，并在进度卡展示
+
+- **状态**：已采纳
+- **日期**：2026-12-20
+- **背景**：从下载页运行「移除本机副本 + 下载」时，`SyncEngine.removeMirrorCopies` 的 DELETE_LOCAL 循环只调用 `SyncProgressPublisher.markDeleted`，没有 `beginDelete`/`endDelete`；发布器在「仅路径集变脏」时只发布 `completedPaths`，不触碰 `completedFiles`。初始帧写出 `0 /（下载数 + 删除数）` 后，整个删除阶段卡片停在 0，直到 `enterDownloadPhase` 才跳变。约 5000 删除 + 5000 下载的实测中，已删除四千余个文件时界面仍显示 0，被误判为卡死而中止重启。
+- **决策**：
+  - 发布器侧修复：仅路径集变脏的发布把 `completedFiles` 抬到 `max(已发布, completedPaths.size)`，只升不降。
+  - `RunningContent` 在 `DELETING` 阶段也渲染进度卡：只有文件计数与阶段标签，不显示字节行；停止中回到不定进度指示器。修订 [ADR-049](#adr-049-同步预览合并为单一计划下载移除副本与永久删除一次确认) 中「仅下载阶段渲染进度卡」的一条。
+- **取舍**：没有在引擎循环里补 `beginDelete`/`endDelete`——同一删除动作在 executor 路径会被计数两次，且 fail-closed、两阶段提交所在的引擎代码不应为显示问题被触碰；没有同步 `stageCompletedFiles`，因为 DELETE_BOTH → DELETE_LOCAL 交接时 stage 归零而路径集包含上一阶段。
+- **需要守住的不变量**：计数只升不降；终态仍由 `finishRun` / `finishCancellation` 的权威路径写入精确值；E8 与删除 fail-closed 不变。
+- **影响文件**：`sync/SyncProgressPublisher.kt`、`sync/SyncPreviewScreen.kt`，及 `SyncProgressPublisherTest`、`SyncRunningContentComposeTest`；`docs/specs/sync.md`

@@ -549,8 +549,14 @@ internal class SyncProgressPublisher(
             next = flushDownloadStateLocked(next)
             changed = true
         } else if (hasPendingCompletedPaths) {
-            // 仅路径集合脏（删除循环等场景）：只发布 completedPaths，不触碰其它字段
-            next = next.copy(completedPaths = completedPathsSet.toSet())
+            // 仅路径集合脏：补齐 completedPaths。调用方没有 beginDelete/endDelete 计数来源时
+            // （下载页运行的 DELETE_LOCAL 循环只调 markDeleted），这里把计数抬到本轮已完成路径数，
+            // 否则删除阶段的 completedFiles 会一直停在进入阶段时的值。一轮内路径集只增不减，
+            // 取 max 只升不降，与下载/删除状态刷出的计数互不回退。
+            next = next.copy(
+                completedPaths = completedPathsSet.toSet(),
+                completedFiles = maxOf(next.completedFiles, completedPathsSet.size)
+            )
             hasPendingCompletedPaths = false
             changed = true
         }

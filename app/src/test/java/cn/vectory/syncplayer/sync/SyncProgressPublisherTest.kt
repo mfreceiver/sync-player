@@ -117,6 +117,31 @@ class SyncProgressPublisherTest {
         collector.cancel()
     }
 
+    /**
+     * 下载页运行的 DELETE_LOCAL 阶段（`SyncEngine.removeMirrorCopies`）只调用 `markDeleted`，
+     * 没有 `beginDelete`/`endDelete` 的计数来源：仅路径集变脏的发布必须让 `completedFiles`
+     * 跟上已完成路径数，否则卡片在整个删除阶段停在 0。
+     */
+    @Test
+    fun `path-only publications keep completedFiles in step with completed paths`() = runTest {
+        var clock = 1_000L
+        val sut = publisher { clock }
+
+        sut.startRun(
+            owner = Any(),
+            frame = SyncProgress(isRunning = true, phase = SyncPhase.DELETING, totalFiles = 3)
+        )
+        clock += 600L
+        sut.markDeleted("gone-a.mp4")
+        clock += 600L
+        sut.markDeleted("gone-b.mp4")
+
+        assertEquals(2, sut.progress.value.completedFiles)
+        assertEquals(setOf("gone-a.mp4", "gone-b.mp4"), sut.progress.value.completedPaths)
+        assertEquals(3, sut.progress.value.totalFiles)
+        assertEquals(SyncPhase.DELETING, sut.progress.value.phase)
+    }
+
     @Test
     fun `single completion then terminal state keeps exact counters`() = runTest {
         var clock = 1_000L

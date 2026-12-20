@@ -2,15 +2,20 @@ package cn.vectory.syncplayer.sync
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.dp
 import cn.vectory.syncplayer.NoOpTestApp
 import cn.vectory.syncplayer.data.model.SyncPhase
 import cn.vectory.syncplayer.data.model.SyncProgress
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.Locale
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,8 +58,8 @@ class SyncRunningContentComposeTest {
     }
 
     @Test
-    fun runningContentOutsideTheDownloadPhaseDoesNotRenderProgressNumbers() {
-        // 合并运行先删后传：删除阶段没有可信的文件/字节进度，不渲染百分比。
+    fun deletingPhaseRendersFileProgressWithoutByteProgress() {
+        // 下载页运行的删除阶段只推进文件计数：进度卡按已完成文件数走进度条，不渲染字节百分比。
         val progress = MutableStateFlow(
             SyncProgress(
                 phase = SyncPhase.DELETING,
@@ -70,6 +75,48 @@ class SyncRunningContentComposeTest {
                 )
             }
         }
+        val overallBar = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+        assertEquals(
+            ProgressBarRangeInfo(0.25f, 0f..1f),
+            composeRule.onNode(overallBar).fetchSemanticsNode()
+                .config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)
+        )
+        composeRule.onNodeWithText(percent(transferred = 250L, total = 1_000L)).assertDoesNotExist()
+
+        composeRule.runOnIdle {
+            progress.value = progress.value.copy(completedFiles = 3)
+        }
+        assertEquals(
+            ProgressBarRangeInfo(0.75f, 0f..1f),
+            composeRule.onNode(overallBar).fetchSemanticsNode()
+                .config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)
+        )
+    }
+
+    @Test
+    fun deletingPhaseFallsBackToTheIndeterminateIndicatorWhileStopping() {
+        // 停止中的删除阶段不再展示进度卡：与准备阶段一样显示不定进度，不渲染任何进度数字。
+        val progress = MutableStateFlow(
+            SyncProgress(
+                phase = SyncPhase.DELETING,
+                totalFiles = 4, completedFiles = 1, totalBytes = 1_000L, transferredBytes = 250L,
+            )
+        )
+
+        composeRule.setContent {
+            MaterialTheme {
+                RunningContent(
+                    progress = progress,
+                    paddingValues = PaddingValues(0.dp),
+                    stopping = true
+                )
+            }
+        }
+        assertEquals(
+            ProgressBarRangeInfo.Indeterminate,
+            composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+                .fetchSemanticsNode().config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)
+        )
         composeRule.onNodeWithText(percent(transferred = 250L, total = 1_000L)).assertDoesNotExist()
     }
 

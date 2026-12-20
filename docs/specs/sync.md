@@ -243,6 +243,7 @@ S14 设备验收使用同一候选的压缩 release APK。协商失败批末或�
 - **reviewCode 优先级与 `allOk`。** `DeleteRunState.recordReviewCode` 按严重度归并：`REMOTE_DELETE_FAILED`（远端 rename 不确定，隔离区可能留有文件）> `SCAN_QUARANTINE_BLOCKED` > 其它停派码；同级先到先得。早到的认证/隔离错误不能掩盖后来的 rename 不确定性。`allOk = completed == totalActions && reviewCode == null`：`allOk` 才是 `COMPLETED` / `SUCCESS`；全部完成但停派码非空同样判 `PARTIAL_FAILED`。`RunCounts.code`、`SyncOutcome.errorCode` 与页面 `remoteDeleteReviewCode` 取同一停派码；`CancellationException` / `Exception` / `Throwable` 三个异常终态同样统一保留 `DeleteRunState` 已归并的复核码，仅在确实为空时（`Exception`/`Throwable`）才回退 `UNKNOWN`。
 - **兄弟 lane 收尾。** 工作体（建连与逐项处理）抛出的 CE 仍取消 worker scope 并重抛。工作体正常结束、**仅兄弟 lane 的 `disconnect()` 抛 CE** 时只记安全 WARN、不取消 worker scope，避免打断仍在 rename→rm 的其它 lane，终态不因此变成 CANCELLED；断开抛 `Error` 或同时有在飞异常时交给 `CleanupBoundary` 合流到外层收尾边界。
 - **进度终态。** `beginDelete`/`endDelete` 成对出现在 `processAction` 的 `finally` 两侧，活跃集合必然清空。计数在本轮内单调：`endDelete` 与终态写入都取 `max(已发布, 待发布)`，迟到的 `endDelete` 不回退 `completedFiles`/`stageCompletedFiles`。终态经 `SyncProgressPublisher.finishDelete` 的权威路径写入：锁内直接清空 `activeDeletes` 并置 `isRunning=false`，不经过基线相等合并；下载与删除脏状态并存时两类字段都发布（先删除后下载）。
+- **仅路径发布的计数。** `markDeleted` 的调用方不一定有 `beginDelete`/`endDelete`：下载页运行的 DELETE_LOCAL 循环（`SyncEngine.removeMirrorCopies`）只标记路径。只有路径集变脏时，发布器补齐 `completedPaths` 并把 `completedFiles` 抬到本轮已完成路径数（`max(已发布, completedPaths.size)`，只升不降；路径集在 `beginSyncRun` 清空，不累计上一轮）。不抬升的话删除阶段的卡片会停在进入阶段时的计数，直到 `enterDownloadPhase` 才一次性跳变（ADR-050）。`stageCompletedFiles` 不参与同步：DELETE_BOTH → DELETE_LOCAL 交接时 stage 归零而路径集仍含上一阶段。
 
 #### 关系编辑页
 

@@ -493,8 +493,8 @@ private fun scanIssueMessage(kind: SyncPreviewIssue): String = when (kind) {
  * 运行/取消中的内容。[progress] 以 StateFlow 传入并在本 Composable 内订阅：
  * 高频进度只重组这一块，不重组 [SyncPreviewScreen] 顶层。
  *
- * 合并运行先删后传：只有下载阶段（DOWNLOADING）有文件/字节进度可展示，
- * 删除与准备阶段显示不定进度 + 阶段文案。
+ * 下载（DOWNLOADING）与删除（DELETING）阶段渲染进度卡：删除阶段只有文件计数、没有字节进度，
+ * 卡片显示阶段标签而不是字节行；其余准备阶段显示不定进度 + 阶段文案。
  */
 @Composable
 internal fun RunningContent(
@@ -503,20 +503,23 @@ internal fun RunningContent(
     stopping: Boolean = false
 ) {
     val snapshot by progress.collectAsStateWithLifecycle()
+    val deleting = snapshot.phase == SyncPhase.DELETING && !stopping
     Box(
         modifier = Modifier
             .fillMaxSize()
             .padding(paddingValues),
         contentAlignment = Alignment.Center
     ) {
-        if (snapshot.phase == SyncPhase.DOWNLOADING) {
+        if (snapshot.phase == SyncPhase.DOWNLOADING || deleting) {
             SyncProgressCard(
                 completedFiles = snapshot.completedFiles,
                 totalFiles = snapshot.totalFiles,
                 transferredBytes = snapshot.transferredBytes,
                 totalBytes = snapshot.totalBytes,
                 activeDownloads = snapshot.activeDownloads,
-                speedBytesPerSec = snapshot.speedBytesPerSec
+                speedBytesPerSec = snapshot.speedBytesPerSec,
+                stageLabel = if (deleting) stringResource(R.string.sync_preview_deleting) else null,
+                showBytes = !deleting
             )
         } else {
             Column(
@@ -864,7 +867,9 @@ private fun SyncProgressCard(
     transferredBytes: Long,
     totalBytes: Long,
     activeDownloads: List<ActiveDownload>,
-    speedBytesPerSec: Long = 0
+    speedBytesPerSec: Long = 0,
+    stageLabel: String? = null,
+    showBytes: Boolean = true
 ) {
     Card(
         modifier = Modifier
@@ -875,6 +880,13 @@ private fun SyncProgressCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (stageLabel != null) {
+                Text(
+                    text = stageLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
             val overallProgress = if (totalFiles > 0) completedFiles.toFloat() / totalFiles else 0f
             LinearProgressIndicator(
                 progress = { overallProgress },
@@ -900,21 +912,23 @@ private fun SyncProgressCard(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "${formatFileSize(transferredBytes)} / ${formatFileSize(totalBytes)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (totalBytes > 0) {
+            if (showBytes) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Text(
-                        text = "%.0f%%".format(transferredBytes.toDouble() / totalBytes * 100),
+                        text = "${formatFileSize(transferredBytes)} / ${formatFileSize(totalBytes)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (totalBytes > 0) {
+                        Text(
+                            text = "%.0f%%".format(transferredBytes.toDouble() / totalBytes * 100),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
