@@ -41,6 +41,11 @@ databases/
   处理——记安全日志并原样返回实体，宽高 / 拍摄时间不提交（早退不触 DB，既有列值保留）。`CancellationException`
   原样传播。sync 侧经 `SyncStoragePort.writeThumb` 纯转发触达，
   端口不做捕获 / 翻译。
+- 图片提取的 pass 顺序（`ImageMetadataExtractor.extractAndSave`，ADR-051）：bounds → EXIF（拍摄时间 + 显示
+  方向）→ 缩略图。缩略图按 EXIF 方向转正后落盘，DB 提交的是**显示宽高**（方向 5–8 时宽高互换）；查看页的转正
+  由解码层独立完成，两者不共享代码。EXIF 读取失败（null 流 / OOM / 异常）**不早退**：缩略图仍按原像素落盘，
+  失败在缩略图之后收敛为提取失败（既有列值保留）。已知缺口：HEIC 的方向由容器层给出、不在 JPEG EXIF 段，
+  当前读不到（按原像素落盘）。已入库的行不会因本修复被自动重做——「重建元数据」只收 `width == null` 的行。
 - `datasetId` 为 Room 单行随机值（`StorageDatasetEntity`，DatabaseModule callback +
   `StorageBootstrap` 初始化）；外部卷内容密钥 = `CryptoScheme.deriveContentKey(masterKey, generation)`，
   MasterKey 仅在首次访问加密卷时惰性初始化（`Provider` 注入，密钥故障不阻塞应用启动）。

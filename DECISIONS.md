@@ -1198,3 +1198,24 @@
 - **取舍**：没有在引擎循环里补 `beginDelete`/`endDelete`——同一删除动作在 executor 路径会被计数两次，且 fail-closed、两阶段提交所在的引擎代码不应为显示问题被触碰；没有同步 `stageCompletedFiles`，因为 DELETE_BOTH → DELETE_LOCAL 交接时 stage 归零而路径集包含上一阶段。
 - **需要守住的不变量**：计数只升不降；终态仍由 `finishRun` / `finishCancellation` 的权威路径写入精确值；E8 与删除 fail-closed 不变。
 - **影响文件**：`sync/SyncProgressPublisher.kt`、`sync/SyncPreviewScreen.kt`，及 `SyncProgressPublisherTest`、`SyncRunningContentComposeTest`；`docs/specs/sync.md`
+
+## ADR-051 图片提取 EXIF 先于缩略图并按方向转正，失败延后收敛
+
+- **状态**：已采纳
+- **日期**：2026-12-20
+- **背景**：图片缩略图不跟随 EXIF 方向（竖拍照片在网格里横躺），而查看页正确。根因是 `ImageMetadataExtractor.extractAndSave` 的 pass 顺序为 bounds → 缩略图 → EXIF：解码发生在读到方向之前，`BitmapDecoder.decodeSampled(stream, sampleSize)` 也没有方向参数；读取到的 `orientation` 只用来换算 DB 宽高，缩略图字节早已落盘。
+- **决策**：
+  1. **换序**：bounds → EXIF（拍摄时间 + 显示方向）→ 缩略图。`ExifDateReader.readTags` 返回 `ExifTags(dateTaken, orientation)`（替代只返回日期的 `readDateTaken`），解码层 `BitmapDecoder.decodeSampled(stream, sampleSize, orientation)` 按 orientation 构造 `Matrix`（`BitmapFactoryDecoder.orientationMatrix`：3 / 6 / 8 用 `setRotate`，2 / 7 / 4 / 5 用 `setPolyToPoly`，未知值不变换）；`BitmapFactoryDecoder` 的 DI 绑定随既有端口一并放在 `di/MediaBindingsModule.kt`。
+  2. **提交显示宽高**：方向 5–8 时存储宽高互换，DB 写入显示宽高；采样率仍按存储宽高计算（`computeInSampleSize` 对 w/h 对称）。
+  3. **失败延后收敛**：EXIF 读取失败（null 流 / `OutOfMemoryError` / 异常）记为 `ExifRead.failure` 但**不早退**，缩略图照常落盘（方向未知 ⇒ 原像素），之后才抛出、按提取失败处理（既有列值保留）。`CancellationException` 在记失败之前单独 rethrow，绝不拖到缩略图之后。
+  4. **缩略图写入失败的语义不变**：仍在同一个提取保护区内，写失败 = 提取失败。
+- **放弃的方案**：
+  - 缩略图落盘后、提交 DB 前再读 EXIF 并按需重写缩略图：每张方向非 NORMAL 的图片要解码两次，且两阶段提交（tmp → finalize）要为同一 id 走两遍。
+  - EXIF 读取失败即早退（不再写缩略图）：会让 GIF / BMP / HEIC 这类解析不了 EXIF 的格式整体失去缩略图，是行为回退。
+  - 让查看页复用缩略图的转正逻辑：查看页按原图分辨率独立解码，缩略图路径只服务网格与预览，两者合并会把网格的内存上限带进查看页。
+- **后果**：
+  - 正面：缩略图与查看页方向一致；缩略图/DB 宽高/查看页三者对同一张图给出相同的显示尺寸。
+  - 代价：EXIF pass 从缩略图之后挪到之前，「EXIF 失败仍写缩略图」这一可观察结果需要显式的延后收敛分支来保持；每遍流仍是各自重开（加密流不可 reset），流开销不变。
+  - 已知缺口：HEIC 的方向在容器层（`irot`），不在 JPEG EXIF 段，当前读不到 ⇒ 按原像素落盘；已入库的行不会被自动重做（「重建元数据」只收 `width == null` 的行），修复只对新下载 / 新扫描的图片生效。
+  - 需要守住的不变量：CE-first；缩略图写入经 `SyncStoragePort`（不变量 7）；删除与两阶段提交不涉及。
+- **影响文件**：`sync/ImageMetadataExtractor.kt`（含薄层 `BitmapDecoder` / `BitmapFactoryDecoder` / `ExifDateReader` / `AndroidExifDateReader`）、`di/MediaBindingsModule.kt`，及 `ImageMetadataExtractorTest`、新 `BitmapFactoryDecoderTest`；`docs/specs/storage-security.md`、`SMOKE_TESTS.md`

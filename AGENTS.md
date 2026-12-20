@@ -12,7 +12,7 @@
 | [`docs/specs/sync.md`](docs/specs/sync.md) | 同步引擎、SyncException/SyncErrorCode、E8 守卫、两阶段提交、重试白名单、SyncProgressPublisher/SyncSpaceChecker |
 | [`docs/specs/storage-security.md`](docs/specs/storage-security.md) | 存储布局、MediaFileStore、ContentProvider 异常边界、App Lock、TOFU、凭证 |
 | [`docs/specs/conventions.md`](docs/specs/conventions.md) | Testing、i18n、Database、Performance、Versioning、Player UX、Browse 排序、错误处理、残余风险 |
-| [`DECISIONS.md`](DECISIONS.md) / [`SMOKE_TESTS.md`](SMOKE_TESTS.md) | 架构决策（只追加）/ 10 条手工冒烟路径 |
+| [`DECISIONS.md`](DECISIONS.md) / [`SMOKE_TESTS.md`](SMOKE_TESTS.md) | 架构决策（只追加）/ 11 条手工冒烟路径 |
 | [`docs/release.md`](docs/release.md) | 本地发版流程、签名凭据链、changelog、产物 |
 
 ## Environment

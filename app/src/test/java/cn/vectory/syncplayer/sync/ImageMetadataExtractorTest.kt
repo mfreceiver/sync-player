@@ -19,6 +19,7 @@ import io.mockk.unmockkStatic
 import io.mockk.verify
 import android.net.Uri
 import android.util.Log
+import androidx.exifinterface.media.ExifInterface
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -45,6 +46,7 @@ import org.junit.Test
  * EXIF 经 [ExifDateReader] 薄层注入（真 ExifInterface 在 JVM 不可控）。
  * A3（rev-gpt #6）：null EXIF 流语义、真实 [AndroidExifDateReader]（手工字节）、
  * 缩略图 finally recycle 资源语义。
+ * EXIF 显示方向：缩略图按方向转正，方向 5–8 提交显示宽高（像素级转正见 BitmapFactoryDecoderTest）。
  */
 class ImageMetadataExtractorTest {
 
@@ -60,12 +62,19 @@ class ImageMetadataExtractorTest {
 
     /** 解析成功但无拍摄时间（合法缺失）⇒ 提交 null。 */
     private object NullDateReader : ExifDateReader {
-        override fun readDateTaken(stream: InputStream): Long? = null
+        override fun readTags(stream: InputStream) =
+            ExifTags(dateTaken = null, orientation = ExifInterface.ORIENTATION_NORMAL)
     }
 
     /** 解析成功、携带拍摄时间。 */
     private class ConstDateReader(private val date: Long) : ExifDateReader {
-        override fun readDateTaken(stream: InputStream): Long? = date
+        override fun readTags(stream: InputStream) =
+            ExifTags(dateTaken = date, orientation = ExifInterface.ORIENTATION_NORMAL)
+    }
+
+    /** 解析成功，仅指定显示方向（`ExifInterface.ORIENTATION_*`）。 */
+    private class OrientedReader(private val orientation: Int) : ExifDateReader {
+        override fun readTags(stream: InputStream) = ExifTags(dateTaken = null, orientation = orientation)
     }
 
     @Before
@@ -104,14 +113,16 @@ class ImageMetadataExtractorTest {
     ) : BitmapDecoder {
         var boundsCalls = 0
         val sampledSizes = mutableListOf<Int>()
+        val sampledOrientations = mutableListOf<Int>()
 
         override fun decodeBounds(stream: InputStream): IntArray {
             boundsCalls++
             return intArrayOf(boundsWidth, boundsHeight)
         }
 
-        override fun decodeSampled(stream: InputStream, sampleSize: Int): Bitmap? {
+        override fun decodeSampled(stream: InputStream, sampleSize: Int, orientation: Int): Bitmap? {
             sampledSizes += sampleSize
+            sampledOrientations += orientation
             return sampledResult
         }
     }
@@ -135,7 +146,7 @@ class ImageMetadataExtractorTest {
         val sampleSize = decoder.sampledSizes[0]
         assertTrue("sampleSize=$sampleSize", sampleSize >= 12)
         assertTrue("sampleSize=$sampleSize not power of two", sampleSize and (sampleSize - 1) == 0)
-        // 3 遍流：bounds / sampled / EXIF
+        // 3 遍流：bounds / EXIF / sampled
         verify(exactly = 3) { contentResolver.openInputStream(any()) }
         // A1: 元数据按列提交（无 EXIF 标签 ⇒ dateTaken=null），绝不整行 upsert
         coVerify(exactly = 1) { videoRepository.updateImageMetadata(5L, 8000, 6000, null) }
@@ -173,6 +184,71 @@ class ImageMetadataExtractorTest {
 
         coVerify(exactly = 1) { videoRepository.updateImageMetadata(5L, 4000, 3000, 1234567890L) }
         coVerify(exactly = 0) { videoRepository.upsert(any()) }
+    }
+
+    // ------------------------------------------------- EXIF 显示方向（缩略图转正）
+
+    /**
+     * （红）EXIF 方向 6（Rotate 90，竖拍）：BitmapFactory 不应用 EXIF，而落盘的缩略图 JPEG
+     * 已不带方向标签 ⇒ 解码必须按显示方向转正；存储宽高 4000×3000 须换成**显示宽高**
+     * 3000×4000（格子宽高比 / 详情用显示宽高）。
+     * 红证据：旧代码解码不传方向（ORIENTATION_NORMAL）、提交 (5L, 4000, 3000, null)。
+     */
+    @Test
+    fun `portrait exif orientation rotates thumbnail and commits display dimensions`() = runTest {
+        val decoder = RecordingDecoder(boundsWidth = 4000, boundsHeight = 3000)
+        coEvery { videoRepository.updateImageMetadata(any(), any(), any(), any()) } returns 1
+        coEvery { videoRepository.getById(5L) } returns entity() // 内部卷明文行 ⇒ by-id 缩略图路径
+        val sut = ImageMetadataExtractor(
+            videoRepository, storagePort, TestDatasetIdSource, context, decoder,
+            OrientedReader(ExifInterface.ORIENTATION_ROTATE_90),
+        )
+
+        sut.extractAndSave(entity())
+
+        assertEquals(listOf(ExifInterface.ORIENTATION_ROTATE_90), decoder.sampledOrientations)
+        coVerify(exactly = 1) { videoRepository.updateImageMetadata(5L, 3000, 4000, null) }
+        coVerify(exactly = 1) { storagePort.writeThumb(5L, any()) }
+    }
+
+    /** 方向 3（Rotate 180）：不换轴 ⇒ 宽高照存储值提交，方向仍透传给缩略图解码。 */
+    @Test
+    fun `orientation without axis swap keeps stored dimensions`() = runTest {
+        val decoder = RecordingDecoder(boundsWidth = 4000, boundsHeight = 3000)
+        coEvery { videoRepository.updateImageMetadata(any(), any(), any(), any()) } returns 1
+        val sut = ImageMetadataExtractor(
+            videoRepository, storagePort, TestDatasetIdSource, context, decoder,
+            OrientedReader(ExifInterface.ORIENTATION_ROTATE_180),
+        )
+
+        sut.extractAndSave(entity())
+
+        assertEquals(listOf(ExifInterface.ORIENTATION_ROTATE_180), decoder.sampledOrientations)
+        coVerify(exactly = 1) { videoRepository.updateImageMetadata(5L, 4000, 3000, null) }
+    }
+
+    /**
+     * 保留语义：EXIF 读取失败仍是提取失败（0 DB），但缩略图**照常落盘**（按原像素，
+     * 方向未知 ⇒ 不转）——GIF/BMP/HEIC 解析不了 EXIF 时仍有缩略图。
+     */
+    @Test
+    fun `exif read failure still writes thumbnail before failing extraction`() = runTest {
+        val decoder = RecordingDecoder(boundsWidth = 4000, boundsHeight = 3000)
+        coEvery { videoRepository.getById(5L) } returns entity() // 内部卷明文行 ⇒ by-id 缩略图路径
+        val sut = ImageMetadataExtractor(
+            videoRepository, storagePort, TestDatasetIdSource, context, decoder,
+            object : ExifDateReader {
+                override fun readTags(stream: InputStream): ExifTags = throw IOException("exif corrupt")
+            },
+        )
+        val input = entity()
+
+        val returned = sut.extractAndSave(input)
+
+        assertSame(input, returned)
+        assertEquals(listOf(ExifInterface.ORIENTATION_NORMAL), decoder.sampledOrientations) // 方向未知 ⇒ 不转
+        coVerify(exactly = 1) { storagePort.writeThumb(5L, any()) }
+        coVerify(exactly = 0) { videoRepository.updateImageMetadata(any(), any(), any(), any()) }
     }
 
     @Test
@@ -275,7 +351,7 @@ class ImageMetadataExtractorTest {
 
     /**
      * A1-05（红）：EXIF 读取抛异常 = 提取失败——绝不当成功缺失提交 null 清空既有
-     * dateTaken。注入点在 EXIF 读取层内部（第 3 遍流已打开、进入 use 之后）。
+     * dateTaken。注入点在 EXIF 读取层内部（第 2 遍流已打开、进入 use 之后）。
      * 红证据：旧代码内层 `catch (_: Exception) {}` 吞掉 ⇒ dateTaken 保持 null ⇒
      * 提交 (5L, 4000, 3000, null)（exactly=0 断言失败）。
      */
@@ -283,7 +359,7 @@ class ImageMetadataExtractorTest {
     fun `exif read failure is extraction failure not success-with-missing-fields`() = runTest {
         val decoder = RecordingDecoder(boundsWidth = 4000, boundsHeight = 3000)
         val throwingReader = object : ExifDateReader {
-            override fun readDateTaken(stream: InputStream): Long? =
+            override fun readTags(stream: InputStream): ExifTags =
                 throw IOException("exif corrupt")
         }
         val sut = ImageMetadataExtractor(
@@ -294,14 +370,14 @@ class ImageMetadataExtractorTest {
         val returned = sut.extractAndSave(input)
 
         assertSame(input, returned)
-        assertEquals(1, decoder.boundsCalls) // bounds/缩略阶段已通过，失败精确发生在 EXIF
-        verify(exactly = 3) { contentResolver.openInputStream(any()) }
+        assertEquals(1, decoder.boundsCalls) // bounds 阶段已通过，失败精确发生在 EXIF
+        verify(exactly = 3) { contentResolver.openInputStream(any()) } // 缩略图遍照常执行
         coVerify(exactly = 0) { videoRepository.updateImageMetadata(any(), any(), any(), any()) }
         coVerify(exactly = 0) { videoRepository.upsert(any()) }
     }
 
     /**
-     * A1-03（红）：EXIF 读取**内部**抛 CE（第三次流打开后、读取中）必须原样传播——
+     * A1-03（红）：EXIF 读取**内部**抛 CE（第二次流打开后、读取中）必须原样传播——
      * 不得被内层 catch(Exception) 吞成提取失败/成功缺失。
      * 红证据：旧代码内层 catch 吞掉 CE ⇒ extractAndSave 正常返回且提交
      * (5L, 4000, 3000, null)（CE 断言与 exactly=0 断言均失败）。
@@ -310,7 +386,7 @@ class ImageMetadataExtractorTest {
     fun `cancellation inside exif read propagates without being swallowed`() = runTest {
         val decoder = RecordingDecoder(boundsWidth = 4000, boundsHeight = 3000)
         val ceReader = object : ExifDateReader {
-            override fun readDateTaken(stream: InputStream): Long? =
+            override fun readTags(stream: InputStream): ExifTags =
                 throw CancellationException("exif-ce")
         }
         val sut = ImageMetadataExtractor(videoRepository, storagePort, TestDatasetIdSource, context, decoder, ceReader)
@@ -323,8 +399,9 @@ class ImageMetadataExtractorTest {
         }
 
         assertTrue("expected CancellationException but was ${thrown?.javaClass}", thrown is CancellationException)
-        assertEquals(1, decoder.boundsCalls) // 注入点精确在第 3 遍流内部，非 openInputStream 入口
-        verify(exactly = 3) { contentResolver.openInputStream(any()) }
+        assertEquals(1, decoder.boundsCalls) // 注入点精确在第 2 遍流内部，非 openInputStream 入口
+        verify(exactly = 2) { contentResolver.openInputStream(any()) } // CE 立即传播：缩略图遍不再打开
+        assertTrue(decoder.sampledOrientations.isEmpty())
         coVerify(exactly = 0) { videoRepository.updateImageMetadata(any(), any(), any(), any()) }
         coVerify(exactly = 0) { videoRepository.upsert(any()) }
     }
@@ -332,8 +409,8 @@ class ImageMetadataExtractorTest {
     // ------------------------------------------------- A3（rev-gpt #6）补充
 
     /**
-     * A3（红）：第 3 遍（EXIF）流 openInputStream 返回 null = 提取失败——
-     * 绝不当成功缺失提交 null 清空既有 dateTaken（bounds/缩略已成功不等于全成功）。
+     * A3（红）：第 2 遍（EXIF）流 openInputStream 返回 null = 提取失败——
+     * 绝不当成功缺失提交 null 清空既有 dateTaken（bounds 成功不等于全成功）。
      * 红证据（旧代码）：exif 流 null 静默跳过 ⇒ dateTaken 保持 null 走到底部
      * 提交 (5L, 4000, 3000, null)（exactly=0 断言失败）。
      */
@@ -346,14 +423,14 @@ class ImageMetadataExtractorTest {
         val input = entity()
         val opens = AtomicInteger(0)
         every { contentResolver.openInputStream(any()) } answers {
-            // bounds / 缩略两遍正常；第 3 遍（EXIF）打不开
-            if (opens.incrementAndGet() <= 2) ByteArrayInputStream(ByteArray(0)) else null
+            // bounds 正常；第 2 遍（EXIF）打不开；第 3 遍（缩略图）照常
+            if (opens.incrementAndGet() <= 1) ByteArrayInputStream(ByteArray(0)) else null
         }
 
         val returned = sut.extractAndSave(input)
 
         assertSame(input, returned)
-        assertEquals(1, decoder.boundsCalls) // 前两阶段确已通过，失败精确发生在 EXIF 流
+        assertEquals(1, decoder.boundsCalls) // bounds 阶段已通过，失败精确发生在 EXIF 流
         verify(exactly = 3) { contentResolver.openInputStream(any()) }
         coVerify(exactly = 0) { videoRepository.updateImageMetadata(any(), any(), any(), any()) }
         coVerify(exactly = 0) { videoRepository.upsert(any()) }
@@ -370,9 +447,25 @@ class ImageMetadataExtractorTest {
         val expected = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US)
             .parse("2023:05:01 12:00:00")!!.time
 
-        val actual = reader.readDateTaken(ByteArrayInputStream(jpegWithExifDateTime()))
+        val actual = reader.readTags(ByteArrayInputStream(jpegWithExifDateTime())).dateTaken
 
         assertEquals(expected, actual)
+    }
+
+    /**
+     * 真实 [AndroidExifDateReader] 读 Orientation（手工字节：TIFF II + IFD0 单条目
+     * tag 0x0112 SHORT×1）：6 ⇒ ROTATE_90；非法值 0 ⇒ 按 NORMAL（缺失 / 非法不崩、不猜方向）。
+     */
+    @Test
+    fun `AndroidExifDateReader reads orientation from crafted JPEG`() {
+        val rotated = AndroidExifDateReader().readTags(ByteArrayInputStream(jpegWithExifOrientation(6)))
+        assertEquals(ExifInterface.ORIENTATION_ROTATE_90, rotated.orientation)
+        assertTrue(rotated.swapsAxes)
+        assertNull(rotated.dateTaken)
+
+        val undefined = AndroidExifDateReader().readTags(ByteArrayInputStream(jpegWithExifOrientation(0)))
+        assertEquals(ExifInterface.ORIENTATION_NORMAL, undefined.orientation)
+        assertFalse(undefined.swapsAxes)
     }
 
     /**
@@ -424,10 +517,10 @@ class ImageMetadataExtractorTest {
         // fixture 自检：JVM 标准解码器可解码（真实 JPEG，非 4 字节假流）
         assertNotNull(javax.imageio.ImageIO.read(ByteArrayInputStream(jpeg)))
 
-        val actual = AndroidExifDateReader()
-            .readDateTaken(ByteArrayInputStream(jpeg))
+        val tags = AndroidExifDateReader().readTags(ByteArrayInputStream(jpeg))
 
-        assertNull("no EXIF tags in a valid JPEG must parse to null (成功缺失)", actual)
+        assertNull("no EXIF tags in a valid JPEG must parse to null (成功缺失)", tags.dateTaken)
+        assertEquals(ExifInterface.ORIENTATION_NORMAL, tags.orientation)
     }
 
     /** JVM ImageIO 生成的 8×8 真实 JPEG（无 EXIF 依赖；无 Android API）。 */
@@ -452,17 +545,35 @@ class ImageMetadataExtractorTest {
             write(value.toByteArray(Charsets.US_ASCII))       // 19 字节 @26
             write(0)                                          // NUL ⇒ 恰 20 字节
         }.toByteArray()
-        return ByteArrayOutputStream().apply {
-            write(0xFF); write(0xD8)                          // SOI
-            write(0xFF); write(0xE1)                          // APP1
-            // A4（rev-gpt #2）：段长含长度字段自身 2 字节（旧版漏算 ⇒ APP1 帧错位）
-            val size = 2 + 6 + tiff.size
-            write((size shr 8) and 0xFF); write(size and 0xFF)
-            write("Exif".toByteArray(Charsets.US_ASCII)); write(0); write(0)
-            write(tiff)
-            write(0xFF); write(0xD9)                          // EOI
-        }.toByteArray()
+        return craftedJpegWith(tiff)
     }
+
+    /** 最小 JPEG：SOI + APP1("Exif\0\0" + TIFF II + IFD0[Orientation SHORT×1]) + EOI。 */
+    private fun jpegWithExifOrientation(value: Int): ByteArray {
+        val tiff = ByteArrayOutputStream().apply {
+            write(byteArrayOf(0x49, 0x49, 0x2A, 0x00))        // "II" + 42（小端）
+            write(byteArrayOf(0x08, 0x00, 0x00, 0x00))        // IFD0 偏移 = 8
+            write(byteArrayOf(0x01, 0x00))                    // 1 个目录项
+            write(byteArrayOf(0x12, 0x01))                    // tag 0x0112 Orientation
+            write(byteArrayOf(0x03, 0x00))                    // type SHORT
+            write(byteArrayOf(0x01, 0x00, 0x00, 0x00))        // count 1
+            write(byteArrayOf(value.toByte(), 0x00, 0x00, 0x00)) // 值内联（2 字节 + 2 填充）
+            write(byteArrayOf(0x00, 0x00, 0x00, 0x00))        // next IFD = 0
+        }.toByteArray()
+        return craftedJpegWith(tiff)
+    }
+
+    /** SOI + APP1("Exif\0\0" + [tiff]) + EOI。 */
+    private fun craftedJpegWith(tiff: ByteArray): ByteArray = ByteArrayOutputStream().apply {
+        write(0xFF); write(0xD8)                          // SOI
+        write(0xFF); write(0xE1)                          // APP1
+        // A4（rev-gpt #2）：段长含长度字段自身 2 字节（旧版漏算 ⇒ APP1 帧错位）
+        val size = 2 + 6 + tiff.size
+        write((size shr 8) and 0xFF); write(size and 0xFF)
+        write("Exif".toByteArray(Charsets.US_ASCII)); write(0); write(0)
+        write(tiff)
+        write(0xFF); write(0xD9)                          // EOI
+    }.toByteArray()
 
     /**
      * A3（资源语义）：缩略图写盘抛 IOException ⇒ 提取失败（0 DB），bitmap 在

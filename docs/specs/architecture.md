@@ -140,7 +140,7 @@ app/src/main/java/cn/vectory/syncplayer/
 │   ├── DispatchersModule.kt        # 提供 @IoDispatcher（qualifier 本体在 domain/coroutines/）→ Dispatchers.IO (testable)
 │   ├── SearchDispatcherModule.kt   # 提供 @DefaultDispatcher（qualifier 本体在 browser/SearchViewModel.kt）→ Dispatchers.Default
 │   ├── StorageModule.kt            # MediaCryptoMaster / MediaMasterPrefs / DatasetIdSource 装配
-│   ├── MediaBindingsModule.kt      # @Binds：图像尺寸探测与 EXIF 拍摄时间读取端口的实现绑定
+│   ├── MediaBindingsModule.kt      # @Binds：图像尺寸探测、EXIF 拍摄时间 / 方向读取、采样解码端口的实现绑定
 │   ├── PlaybackUndoModule.kt       # @Binds @Singleton：PlaybackUndo ← browser 的 UndoDeleteUseCase（查看方只依赖契约）
 │   ├── SyncLogLegacyErrorScrubCallback.kt  # 打开数据库时把 v13.6.0 落库的带主机名 sync_log 文案改写为通用文案（ADR-010 升级修复）
 │   └── SyncModule.kt               # DualVolumeSyncStoragePort 为 @Singleton（外部 SD v2）；SyncStoragePort / VolumeRestorePort

@@ -293,3 +293,4 @@ PlayerScreen 组合根（Stage 9，ADR-019）
 | [ADR-048](DECISIONS.md#adr-048-图片缩略图纳入文件夹缩略图马赛克) | 文件夹缩略图马赛克的候选 = 全深度后代的视频 ∪ 图片（按名称序取前 9 个 id） | browser |
 | [ADR-049](DECISIONS.md#adr-049-同步预览合并为单一计划下载移除副本与永久删除一次确认) | 同步预览合并为单一计划：下载、移除副本与永久删除一次确认、一个 RunKey；移除 `SyncMode` 与路由参数 `initialTab`（完成 ADR-044 / ADR-045 的阶段 4） | sync / navigation |
 | [ADR-050](DECISIONS.md#adr-050-删除阶段进度按已完成路径计数并在进度卡展示) | 仅路径发布的进度把 `completedFiles` 抬到已完成路径数；删除阶段也渲染进度卡（只有文件计数） | sync |
+| [ADR-051](DECISIONS.md#adr-051-图片提取-exif-先于缩略图并按方向转正失败延后收敛) | 图片提取顺序 bounds → EXIF → 缩略图：缩略图按 EXIF 方向转正、提交显示宽高；EXIF 读取失败不早退，缩略图之后才收敛为提取失败 | sync / storage |
