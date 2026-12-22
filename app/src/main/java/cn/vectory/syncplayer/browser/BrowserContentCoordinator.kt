@@ -83,6 +83,8 @@ internal class BrowserContentCoordinator(
 
     private val _gridColumns = MutableStateFlow(3)
     val gridColumns: StateFlow<Int> = _gridColumns.asStateFlow()
+    private var regularColumns = 3
+    private var staggeredColumns = 3
 
     private val _refreshTrigger = MutableStateFlow(0L)
 
@@ -127,6 +129,15 @@ internal class BrowserContentCoordinator(
             } catch (_: Exception) {
                 3 // AND-059: keep parity with the default — an unguarded read here crashed the launch.
             }
+            regularColumns = _gridColumns.value.coerceIn(1, 5)
+            staggeredColumns = try {
+                userPrefs.getStaggeredColumns().coerceIn(1, 5)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                regularColumns
+            }
+            if (_viewMode.value == ViewMode.STAGGERED_GRID) _gridColumns.value = staggeredColumns
             _browseMode.value = try {
                 BrowseMode.valueOf(userPrefs.getBrowseMode())
             } catch (e: CancellationException) {
@@ -157,7 +168,7 @@ internal class BrowserContentCoordinator(
 
     // Debounce only sort/filter/star (rapid user input). Folder switches are discrete events
     // and must pass through, otherwise every navigation pays a fixed 300ms latency floor.
-    private data class FilterBundle(
+    internal data class FilterBundle(
         val mode: SortMode,
         val filterVal: BrowseFilter,
         val starMode: StarFilterMode,
@@ -193,7 +204,16 @@ internal class BrowserContentCoordinator(
         val folder: String = "",
         val sortMode: SortMode = SortMode.FILENAME_ASC,
         val items: List<BrowseItem> = emptyList(),
-    )
+        val browseMode: BrowseMode = BrowseMode.DIRECTORY,
+        val filter: BrowseFilter = BrowseFilter.ALL,
+        val starMode: StarFilterMode = StarFilterMode.OFF,
+        val starValue: Int = 0,
+        val ready: Boolean = false,
+    ) {
+        fun matches(folder: String, browseMode: BrowseMode, filters: FilterBundle): Boolean =
+            ready && this.folder == folder && this.browseMode == browseMode &&
+                FilterBundle(sortMode, filter, starMode, starValue) == filters
+    }
 
     @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
     internal val browseItemsSnapshot: StateFlow<BrowseItemsSnapshot> = combine(
@@ -221,7 +241,10 @@ internal class BrowserContentCoordinator(
         // DIRECTORY mode on purpose — preserves the "retain last FILE-mode value" behavior.
         output.flatTotalCount?.let { _flatTotalCount.value = it }
         _hiddenByFilterCount.value = output.hiddenByFilterCount
-        BrowseItemsSnapshot(req.data.folder, req.filters.mode, output.items)
+        BrowseItemsSnapshot(
+            req.data.folder, req.filters.mode, output.items, req.browseModeVal,
+            req.filters.filterVal, req.filters.starMode, req.filters.starValue, ready = true
+        )
     }
     .onEach {
         _browseItemsFolder.value = it.folder
@@ -257,12 +280,12 @@ internal class BrowserContentCoordinator(
         // Fetch the filtered flat rows for the FILE-mode build.
         if (browseModeVal == BrowseMode.FILE) {
             val totalCount = videoRepository.getTotalItemCount()
-            val mediaOnly = filterVal == BrowseFilter.MEDIA_ONLY || filterVal == BrowseFilter.UNWATCHED
+            val mediaOnly = filterVal != BrowseFilter.ALL && filterVal != BrowseFilter.TRASHED
             val unwatchedOnly = filterVal == BrowseFilter.UNWATCHED
             val dbItems = videoRepository.getFlatItemsFiltered(
                 mediaOnly = mediaOnly,
                 unwatchedOnly = unwatchedOnly,
-                starMode = starMode.name,
+                starMode = if (filterVal == BrowseFilter.TRASHED) StarFilterMode.OFF.name else starMode.name,
                 starValue = starValue
             )
             return@withContext BrowseItemBuilder.build(
@@ -367,8 +390,15 @@ internal class BrowserContentCoordinator(
         }
     }
 
+    fun acceptsInteraction(rendered: BrowseItemsSnapshot): Boolean =
+        rendered === browseItemsSnapshot.value && rendered.matches(
+            currentFolder.value, browseMode.value,
+            FilterBundle(sortMode.value, filter.value, starFilterMode.value, starFilterValue.value)
+        )
+
     fun setViewMode(mode: ViewMode) {
         _viewMode.value = mode
+        _gridColumns.value = if (mode == ViewMode.STAGGERED_GRID) staggeredColumns else regularColumns
         scope.launch {
             try {
                 userPrefs.setViewMode(mode.name)
@@ -381,10 +411,13 @@ internal class BrowserContentCoordinator(
     }
 
     fun setGridColumns(columns: Int) {
-        _gridColumns.value = columns.coerceIn(1, 5)
+        val value = columns.coerceIn(1, 5)
+        val staggered = _viewMode.value == ViewMode.STAGGERED_GRID
+        if (staggered) staggeredColumns = value else regularColumns = value
+        _gridColumns.value = value
         scope.launch {
             try {
-                userPrefs.setGridColumns(columns)
+                if (staggered) userPrefs.setStaggeredColumns(value) else userPrefs.setGridColumns(value)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

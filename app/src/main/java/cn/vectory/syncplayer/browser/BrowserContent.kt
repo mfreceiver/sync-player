@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -41,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -115,11 +115,10 @@ internal fun resolveBrowserContentState(
 @Composable
 internal fun BrowserContent(
     viewMode: BrowserViewModel.ViewMode,
+    browseMode: BrowserViewModel.BrowseMode = BrowserViewModel.BrowseMode.DIRECTORY,
     browseItems: List<BrowseItem>,
     folder: String,
     browseItemsFolder: String,
-    filter: BrowserViewModel.BrowseFilter,
-    hiddenByFilterCount: Int,
     gridColumns: Int,
     contentPadding: PaddingValues,
     onFolderClick: (String) -> Unit,
@@ -156,7 +155,7 @@ internal fun BrowserContent(
             }
         }
     }
-    key(viewMode) {
+    key(viewMode, browseMode) {
         when (viewMode) {
             BrowserViewModel.ViewMode.GRID -> BrowseScrollTracker(
                 folder = folder,
@@ -234,7 +233,7 @@ internal fun BrowserContent(
                 },
                 consumeReturnFocus = { requestId -> latestConsumeReturnFocusState.value(requestId) },
             )
-            BrowserViewModel.ViewMode.LIST -> BrowseScrollTracker(
+            BrowserViewModel.ViewMode.LIST, BrowserViewModel.ViewMode.COMPACT_LIST -> BrowseScrollTracker(
                 folder = folder,
                 browseItemsFolder = browseItemsFolder,
                 browseItemsNotEmpty = browseItems.isNotEmpty(),
@@ -288,8 +287,6 @@ internal fun BrowserContent(
             browseItems = browseItems,
             folder = folder,
             browseItemsFolder = browseItemsFolder,
-            filter = filter,
-            hiddenByFilterCount = hiddenByFilterCount,
             gridColumns = gridColumns,
             contentPadding = contentPadding,
             onFolderClick = onFolderClick,
@@ -319,13 +316,12 @@ internal fun BrowserContent(
             onGetScrollPosition = onGetScrollPosition,
             modifier = modifier
         )
-        BrowserViewModel.ViewMode.LIST -> ListContent(
+        BrowserViewModel.ViewMode.LIST, BrowserViewModel.ViewMode.COMPACT_LIST -> ListContent(
+            compact = viewMode == BrowserViewModel.ViewMode.COMPACT_LIST,
             listState = listState,
             browseItems = browseItems,
             folder = folder,
             browseItemsFolder = browseItemsFolder,
-            filter = filter,
-            hiddenByFilterCount = hiddenByFilterCount,
             contentPadding = contentPadding,
             onFolderClick = onFolderClick,
             onFolderLongClick = onFolderLongClick,
@@ -347,8 +343,6 @@ private fun GridContent(
     browseItems: List<BrowseItem>,
     folder: String,
     browseItemsFolder: String,
-    filter: BrowserViewModel.BrowseFilter,
-    hiddenByFilterCount: Int,
     gridColumns: Int,
     contentPadding: PaddingValues,
     onFolderClick: (String) -> Unit,
@@ -390,40 +384,36 @@ private fun GridContent(
                     descendantCount = item.descendantCount
                 )
             } else {
-                VideoGridItem(
-                    videoItemId = item.videoItemId,
-                    fileName = item.name,
-                    duration = item.duration,
-                    width = item.width,
-                    height = item.height,
-                    playbackPosition = item.playbackPosition,
-                    playbackDuration = item.playbackDuration,
-                    isCompleted = item.isCompleted,
-                    isTrashed = item.isTrashed,
-                    isVideo = isVideoFile(item.name),
-                    isImage = isImageFile(item.name),
-                    star = item.star,
-                    onClick = {
-                        when {
-                            isVideoFile(item.name) -> {
-                                onSaveScrollPosition(folder, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
-                                onFileOpenVideo(item)
+                SelectableFile(item, { onFileLongClick(item) }, grid = true) { toggle, selecting ->
+                    VideoGridItem(
+                        videoItemId = item.videoItemId,
+                        fileName = item.name,
+                        duration = item.duration,
+                        width = item.width,
+                        height = item.height,
+                        playbackPosition = item.playbackPosition,
+                        playbackDuration = item.playbackDuration,
+                        isCompleted = item.isCompleted,
+                        isTrashed = item.isTrashed,
+                        isVideo = isVideoFile(item.name),
+                        isImage = isImageFile(item.name),
+                        star = item.star,
+                        onClick = {
+                            if (selecting) toggle() else when {
+                                isVideoFile(item.name) -> {
+                                    onSaveScrollPosition(folder, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
+                                    onFileOpenVideo(item)
+                                }
+                                isImageFile(item.name) -> {
+                                    onSaveScrollPosition(folder, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
+                                    onFileOpenImage(item)
+                                }
+                                else -> onCannotPlay()
                             }
-                            isImageFile(item.name) -> {
-                                onSaveScrollPosition(folder, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
-                                onFileOpenImage(item)
-                            }
-                            else -> onCannotPlay()
-                        }
-                    },
-                    onLongClick = { onFileLongClick(item) }
-                )
-            }
-        }
-
-        if (browseItems.isNotEmpty() && filter != BrowserViewModel.BrowseFilter.ALL && hiddenByFilterCount > 0) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                FilterCountFooter(hiddenByFilterCount)
+                        },
+                        onLongClick = toggle
+                    )
+                }
             }
         }
 
@@ -472,31 +462,35 @@ private fun StaggeredContent(
                     descendantCount = item.descendantCount
                 )
             } else {
-                VideoGridItem(
-                    videoItemId = item.videoItemId,
-                    fileName = item.name,
-                    duration = item.duration,
-                    width = item.width,
-                    height = item.height,
-                    playbackPosition = item.playbackPosition,
-                    playbackDuration = item.playbackDuration,
-                    isCompleted = item.isCompleted,
-                    isTrashed = item.isTrashed,
-                    isVideo = isVideoFile(item.name),
-                    isImage = isImageFile(item.name),
-                    star = item.star,
-                    staggeredMode = true,
-                    onClick = {
-                        val idx = staggeredState.firstVisibleItemIndex
-                        val off = staggeredState.firstVisibleItemScrollOffset
-                        when {
-                            isVideoFile(item.name) -> { onSaveScrollPosition(folder, idx, off); onFileOpenVideo(item) }
-                            isImageFile(item.name) -> { onSaveScrollPosition(folder, idx, off); onFileOpenImage(item) }
-                            else -> onCannotPlay()
-                        }
-                    },
-                    onLongClick = { onFileLongClick(item) }
-                )
+                SelectableFile(item, { onFileLongClick(item) }, grid = true) { toggle, selecting ->
+                    VideoGridItem(
+                        videoItemId = item.videoItemId,
+                        fileName = item.name,
+                        duration = item.duration,
+                        width = item.width,
+                        height = item.height,
+                        playbackPosition = item.playbackPosition,
+                        playbackDuration = item.playbackDuration,
+                        isCompleted = item.isCompleted,
+                        isTrashed = item.isTrashed,
+                        isVideo = isVideoFile(item.name),
+                        isImage = isImageFile(item.name),
+                        star = item.star,
+                        staggeredMode = true,
+                        onClick = {
+                            if (!selecting) onSaveScrollPosition(
+                                folder, staggeredState.firstVisibleItemIndex,
+                                staggeredState.firstVisibleItemScrollOffset,
+                            )
+                            if (selecting) toggle() else when {
+                                isVideoFile(item.name) -> onFileOpenVideo(item)
+                                isImageFile(item.name) -> onFileOpenImage(item)
+                                else -> onCannotPlay()
+                            }
+                        },
+                        onLongClick = toggle
+                    )
+                }
             }
         }
     }
@@ -505,12 +499,11 @@ private fun StaggeredContent(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ListContent(
+    compact: Boolean,
     listState: LazyListState,
     browseItems: List<BrowseItem>,
     folder: String,
     browseItemsFolder: String,
-    filter: BrowserViewModel.BrowseFilter,
-    hiddenByFilterCount: Int,
     contentPadding: PaddingValues,
     onFolderClick: (String) -> Unit,
     onFolderLongClick: (BrowseItem) -> Unit,
@@ -535,34 +528,32 @@ private fun ListContent(
         ) { item ->
             if (item.isDirectory) {
                 FolderItem(
+                    compact = compact,
                     item = item,
                     onClick = { onFolderClick(item.relativePath) },
                     onLongClick = { onFolderLongClick(item) }
                 )
             } else {
-                FileItem(
-                    item = item,
-                    onClick = {
-                        when {
-                            isVideoFile(item.name) -> {
-                                onSaveScrollPosition(folder, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
-                                onFileOpenVideo(item)
+                SelectableFile(item, { onFileLongClick(item) }, grid = false) { toggle, selecting ->
+                    FileItem(
+                        compact = compact,
+                        item = item,
+                        onClick = {
+                            if (selecting) toggle() else when {
+                                isVideoFile(item.name) -> {
+                                    onSaveScrollPosition(folder, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+                                    onFileOpenVideo(item)
+                                }
+                                isImageFile(item.name) -> {
+                                    onSaveScrollPosition(folder, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+                                    onFileOpenImage(item)
+                                }
+                                else -> onCannotPlay()
                             }
-                            isImageFile(item.name) -> {
-                                onSaveScrollPosition(folder, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
-                                onFileOpenImage(item)
-                            }
-                            else -> onCannotPlay()
-                        }
-                    },
-                    onLongClick = { onFileLongClick(item) }
-                )
-            }
-        }
-
-        if (browseItems.isNotEmpty() && filter != BrowserViewModel.BrowseFilter.ALL && hiddenByFilterCount > 0) {
-            item {
-                FilterCountFooter(hiddenByFilterCount)
+                        },
+                        onLongClick = toggle
+                    )
+                }
             }
         }
 
@@ -892,6 +883,14 @@ private fun BrowseScrollTracker(
     val ownership = rememberSaveable(saver = browseScrollOwnershipSaver) {
         BrowseScrollOwnership(folder)
     }
+    DisposableEffect(ownership) {
+        onDispose {
+            ownership.coordinateOwner?.let { owner ->
+                val (index, offset) = currentScrollPosition()
+                saveScrollPosition(owner, index, offset)
+            }
+        }
+    }
     LaunchedEffect(
         folder,
         browseItemsFolder,
@@ -969,23 +968,10 @@ private fun BrowserStatusContent(
     }
 }
 
-@Composable
-private fun FilterCountFooter(hiddenCount: Int) {
-    Box(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = stringResource(R.string.browser_hidden_by_filter, hiddenCount),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FolderItem(
+    compact: Boolean = false,
     item: BrowseItem,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {}
@@ -997,12 +983,12 @@ private fun FolderItem(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = if (compact) 2.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         FolderIcon(
             isSyncBaseDir = item.isSyncBaseDir,
-            modifier = Modifier.size(40.dp)
+            modifier = Modifier.size(if (compact) 32.dp else 40.dp)
         )
 
         Spacer(Modifier.width(12.dp))
@@ -1023,8 +1009,8 @@ private fun FolderItem(
                     if (item.trashedCount > 0) append(" · ${stringResource(R.string.browser_trashed_count, item.trashedCount)}")
                 }
             }
-            Spacer(Modifier.height(2.dp))
-            Text(
+            if (!compact) Spacer(Modifier.height(2.dp))
+            if (!compact) Text(
                 text = infoText,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1038,6 +1024,7 @@ private fun FolderItem(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FileItem(
+    compact: Boolean = false,
     item: BrowseItem,
     onClick: () -> Unit,
     onLongClick: () -> Unit
@@ -1049,7 +1036,7 @@ private fun FileItem(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = if (compact) 2.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Thumbnail(
@@ -1057,7 +1044,7 @@ private fun FileItem(
             isVideo = isVideoFile(item.name),
             isImage = isImageFile(item.name),
             modifier = Modifier
-                .size(40.dp)
+                .size(if (compact) 32.dp else 40.dp)
                 .clip(RoundedCornerShape(4.dp))
         )
 
@@ -1092,7 +1079,7 @@ private fun FileItem(
             }
             val extension = item.name.substringAfterLast('.', "").uppercase()
             val hasContent = metadataPrefix.isNotEmpty() || item.star > 0 || extension.isNotEmpty()
-            if (hasContent) {
+            if (hasContent && !compact) {
                 val metaStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {

@@ -1,4 +1,5 @@
 <resources>
+    <string name="file_more_actions">%1$s 的更多操作</string>
     <!-- app_name is injected via manifestPlaceholders in build.gradle.kts as the stable string "Sync Player".
          The git-derived version is shown on the About screen via BuildConfig.VERSION_NAME. -->
 
@@ -83,7 +84,6 @@
     <string name="browser_view_grid">宫格视图</string>
     <string name="browser_view_staggered">瀑布流视图</string>
     <string name="browser_cannot_play">该文件无法播放</string>
-    <string name="browser_hidden_by_filter">已通过筛选隐藏%d个文件</string>
     <string name="browser_video_count">视频数：%d</string>
     <string name="browser_played_count">已播放：%d</string>
     <string name="browser_trashed_count">回收站：%d个</string>

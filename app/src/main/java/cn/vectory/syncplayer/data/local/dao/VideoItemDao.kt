@@ -276,6 +276,9 @@ interface VideoItemDao {
     @Query("SELECT DISTINCT relativePath FROM ready_media")
     suspend fun getAllRelativePathsList(): List<String>
 
+    @Query("UPDATE video_item SET star = :star WHERE id = :id AND storageState = 'READY'")
+    suspend fun rateReadyItem(id: Long, star: Int): Int
+
     // Update star rating for a video item
     @Query("UPDATE video_item SET star = :star WHERE id = :id")
     suspend fun updateStar(id: Long, star: Int)
@@ -422,14 +425,16 @@ interface VideoItemDao {
         val star: Int,
         val playbackPosition: Long,
         val playbackDuration: Long,
-        val isCompleted: Boolean
+        val isCompleted: Boolean,
+        val isTrashed: Boolean = false
     )
 
     @Query("""
         SELECT vi.id, vi.relativePath, vi.fileName, vi.mediaType, vi.star,
                COALESCE(pr.position, 0) AS playbackPosition,
                COALESCE(pr.duration, 0) AS playbackDuration,
-               COALESCE(pr.isCompleted, 0) AS isCompleted
+               COALESCE(pr.isCompleted, 0) AS isCompleted,
+               COALESCE(pr.isTrashed, 0) AS isTrashed
         FROM ready_media vi
         LEFT JOIN playback_record pr ON pr.videoItemId = vi.id
         WHERE CASE
@@ -474,7 +479,9 @@ interface VideoItemDao {
         FROM ready_media vi
         LEFT JOIN playback_record pr ON pr.videoItemId = vi.id
         WHERE (:mediaOnly = 0 OR vi.mediaType IN ('VIDEO', 'IMAGE'))
-          AND (:unwatchedOnly = 0 OR (pr.position IS NULL OR (pr.position = 0 AND COALESCE(pr.duration, 0) = 0 AND COALESCE(pr.isCompleted, 0) = 0)))
+          AND (:unwatchedOnly = 0 OR
+               (COALESCE(pr.position, 0) = 0 AND COALESCE(pr.duration, 0) = 0
+                AND COALESCE(pr.isCompleted, 0) = 0))
           AND (:starMode = 'OFF' OR
                (:starMode = 'EQ' AND vi.star = :starValue) OR
                (:starMode = 'GT' AND vi.star > :starValue) OR

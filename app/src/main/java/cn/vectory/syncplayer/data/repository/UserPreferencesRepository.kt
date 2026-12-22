@@ -45,6 +45,7 @@ class UserPreferencesRepository @Inject constructor(
         val BROWSE_MODE = stringPreferencesKey("browse_mode")
         val VIEW_MODE = stringPreferencesKey("view_mode")
         val GRID_COLUMNS = intPreferencesKey("grid_columns")
+        val STAGGERED_COLUMNS = intPreferencesKey("staggered_columns")
         val VOLUME_BALANCE = booleanPreferencesKey("volume_balance")
         val QUICK_RECYCLE = booleanPreferencesKey("quick_recycle")
         val SECURE_LOCK_ENABLED = booleanPreferencesKey("secure_lock_enabled")
@@ -71,6 +72,10 @@ class UserPreferencesRepository @Inject constructor(
 
     val gridColumns: Flow<Int> = dataStore.data.map {
         (it[Keys.GRID_COLUMNS] ?: 3).coerceIn(1, 5)
+    }
+
+    val staggeredColumns: Flow<Int> = dataStore.data.map {
+        (it[Keys.STAGGERED_COLUMNS] ?: it[Keys.GRID_COLUMNS] ?: 3).coerceIn(1, 5)
     }
 
     val browseMode: Flow<String> = dataStore.data.map {
@@ -111,6 +116,7 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun getDefaultFilter(): String = defaultFilter.first()
     suspend fun getViewMode(): String = viewMode.first()
     suspend fun getGridColumns(): Int = gridColumns.first()
+    suspend fun getStaggeredColumns(): Int = staggeredColumns.first()
     suspend fun getVolumeBalance(): Boolean = volumeBalance.first()
     suspend fun getQuickRecycle(): Boolean = quickRecycle.first()
 
@@ -136,6 +142,10 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun setGridColumns(columns: Int) {
         dataStore.edit { it[Keys.GRID_COLUMNS] = columns.coerceIn(1, 5) }
+    }
+
+    suspend fun setStaggeredColumns(columns: Int) {
+        dataStore.edit { it[Keys.STAGGERED_COLUMNS] = columns.coerceIn(1, 5) }
     }
 
     suspend fun setVolumeBalance(enabled: Boolean) {

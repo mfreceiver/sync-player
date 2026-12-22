@@ -22,6 +22,10 @@ import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.PauseCircleOutline
+import androidx.compose.material.icons.filled.TaskAlt
+import androidx.compose.material.icons.filled.DensitySmall
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.SdCard
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.VideoFile
@@ -194,6 +198,23 @@ private fun FilterSection(
             onClick = { onFilterChange(BrowserViewModel.BrowseFilter.UNWATCHED); onDismiss() },
             contentDescription = stringResource(R.string.browser_filter_unwatched)
         ) { Icon(Icons.Default.PlayCircleOutline, null, modifier = Modifier.size(20.dp)) }
+        IconOptionChip(
+            selected = filter == BrowserViewModel.BrowseFilter.IN_PROGRESS,
+            onClick = { onFilterChange(BrowserViewModel.BrowseFilter.IN_PROGRESS); onDismiss() },
+            contentDescription = stringResource(R.string.browser_filter_in_progress)
+        ) { Icon(Icons.Default.PauseCircleOutline, null, modifier = Modifier.size(20.dp)) }
+        IconOptionChip(
+            selected = filter == BrowserViewModel.BrowseFilter.COMPLETED,
+            onClick = { onFilterChange(BrowserViewModel.BrowseFilter.COMPLETED); onDismiss() },
+            contentDescription = stringResource(R.string.browser_filter_completed)
+        ) { Icon(Icons.Default.TaskAlt, null, modifier = Modifier.size(20.dp)) }
+    }
+    Row(modifier = Modifier.padding(horizontal = 12.dp)) {
+        IconOptionChip(
+            selected = filter == BrowserViewModel.BrowseFilter.TRASHED,
+            onClick = { onFilterChange(BrowserViewModel.BrowseFilter.TRASHED); onDismiss() },
+            contentDescription = stringResource(R.string.browser_filter_trashed)
+        ) { Icon(Icons.Default.DeleteOutline, null, modifier = Modifier.size(20.dp)) }
     }
 }
 
@@ -237,6 +258,11 @@ private fun ViewModeSection(
             onClick = { onViewModeChange(BrowserViewModel.ViewMode.LIST); onDismiss() },
             contentDescription = stringResource(R.string.browser_view_list)
         ) { Icon(Icons.AutoMirrored.Filled.ViewList, null, modifier = Modifier.size(20.dp)) }
+        IconOptionChip(
+            selected = viewMode == BrowserViewModel.ViewMode.COMPACT_LIST,
+            onClick = { onViewModeChange(BrowserViewModel.ViewMode.COMPACT_LIST); onDismiss() },
+            contentDescription = stringResource(R.string.browser_view_compact)
+        ) { Icon(Icons.Default.DensitySmall, null, modifier = Modifier.size(20.dp)) }
         IconOptionChip(
             selected = viewMode == BrowserViewModel.ViewMode.GRID,
             onClick = { onViewModeChange(BrowserViewModel.ViewMode.GRID); onDismiss() },

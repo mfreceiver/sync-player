@@ -142,6 +142,8 @@ class VideoRepository @Inject constructor(
 
     suspend fun getAllRelativePathsList(): List<String> = videoItemDao.getAllRelativePathsList()
 
+    suspend fun rateReadyItem(id: Long, star: Int): Boolean = videoItemDao.rateReadyItem(id, star) == 1
+
     suspend fun updateStar(id: Long, star: Int) = videoItemDao.updateStar(id, star)
 
     suspend fun updateAudioGain(id: Long, audioGainDb: Float?) =

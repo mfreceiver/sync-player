@@ -64,8 +64,8 @@ class BrowserViewModel @Inject constructor(
 ) : ViewModel(), FileContextMenuActions, FolderContextMenuActions {
 
     enum class SortMode { FILENAME_ASC, FILENAME_DESC, DURATION_ASC, DURATION_DESC, FILE_SIZE_ASC, FILE_SIZE_DESC }
-    enum class BrowseFilter { ALL, MEDIA_ONLY, UNWATCHED }
-    enum class ViewMode { LIST, GRID, STAGGERED_GRID }
+    enum class BrowseFilter { ALL, MEDIA_ONLY, UNWATCHED, IN_PROGRESS, COMPLETED, TRASHED }
+    enum class ViewMode { LIST, COMPACT_LIST, GRID, STAGGERED_GRID }
     // Star-based filtering for videos
     enum class StarFilterMode { OFF, EQ, GT, LT }
     // Browse mode controls how items are presented
@@ -137,6 +137,9 @@ class BrowserViewModel @Inject constructor(
     private val currentBrowseItems: List<BrowseItem>
         get() = coordinator.browseItemsSnapshot.value.items
 
+    internal fun acceptsInteraction(rendered: BrowserContentCoordinator.BrowseItemsSnapshot): Boolean =
+        coordinator.acceptsInteraction(rendered)
+
     fun captureMediaLaunchSnapshot() {
         preLaunchMediaSnapshot = buildMap {
             for (item in currentBrowseItems) {
@@ -175,6 +178,10 @@ class BrowserViewModel @Inject constructor(
 
     fun clearScrollPosition(folder: String) {
         _scrollPositions.remove(folder)
+        ViewMode.entries.forEach { _scrollPositions.remove("${it.name}\u0000$folder") }
+        savedStateHandle[SCROLL_POS_KEY] = java.util.HashMap(
+            _scrollPositions.mapValues { intArrayOf(it.value.first, it.value.second) }
+        )
     }
 
     private val startup = RetryableSubscription(viewModelScope) {

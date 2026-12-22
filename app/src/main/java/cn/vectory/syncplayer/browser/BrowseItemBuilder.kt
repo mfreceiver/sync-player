@@ -180,7 +180,13 @@ object BrowseItemBuilder {
     // ===================================================================================
     private fun buildFileMode(input: Input): Output {
         val totalCount = input.flatTotalCount
-        val items = input.flatItems.map { item ->
+        val items = input.flatItems.filter { item ->
+            passesFilterAxis(
+                input.filter, item.mediaType == MediaKind.VIDEO.name || item.mediaType == MediaKind.IMAGE.name,
+                PlaybackFilterState(item.playbackPosition, item.playbackDuration, item.isCompleted, item.isTrashed)
+            ) && (input.filter != BrowserViewModel.BrowseFilter.TRASHED ||
+                !isMediaByName(item.fileName) || passesStarAxis(item.star, input.starMode, input.starValue))
+        }.map { item ->
             BrowseItem(
                 videoItemId = item.id,
                 name = item.fileName,
@@ -257,7 +263,10 @@ object BrowseItemBuilder {
         val folderDescendantCountMap = input.descendantFilterStats
             .filter { row ->
                 val media = isMediaByName(row.fileName)
-                passesFilterAxis(filterVal, media, row.playbackPosition, row.playbackDuration, row.isCompleted) &&
+                passesFilterAxis(
+                    filterVal, media,
+                    PlaybackFilterState(row.playbackPosition, row.playbackDuration, row.isCompleted, row.isTrashed)
+                ) &&
                     (!media || passesStarAxis(row.star, starMode, starValue))
             }
             .groupBy { directChildName(folder, it.relativePath) }
@@ -317,10 +326,16 @@ object BrowseItemBuilder {
 
         // Apply the playback and star checks to the direct video and image groups.
         val filteredVideos = videoFiles.filter {
-            passesFilterAxis(filterVal, isMedia = true, it.playbackPosition, it.playbackDuration, it.isCompleted)
+            passesFilterAxis(
+                filterVal, true,
+                PlaybackFilterState(it.playbackPosition, it.playbackDuration, it.isCompleted, it.isTrashed)
+            )
         }
         val filteredImages = imageFiles.filter {
-            passesFilterAxis(filterVal, isMedia = true, it.playbackPosition, it.playbackDuration, it.isCompleted)
+            passesFilterAxis(
+                filterVal, true,
+                PlaybackFilterState(it.playbackPosition, it.playbackDuration, it.isCompleted, it.isTrashed)
+            )
         }
 
         val starFilteredVideos = filteredVideos.filter { passesStarAxis(it.star, starMode, starValue) }
@@ -345,18 +360,26 @@ object BrowseItemBuilder {
                 val hasSubDirs = folderHasSubDirs[folderItem.name] ?: true
                 !(folderItem.videoCount > 0 && folderItem.playedCount >= folderItem.videoCount && !hasSubDirs)
             }
+        } else if (filterVal == BrowserViewModel.BrowseFilter.TRASHED) {
+            sortedFolders.filter { it.descendantCount > 0 }
         } else {
             sortedFolders
         }
         val finalNonVideos = when (filterVal) {
             BrowserViewModel.BrowseFilter.ALL -> sortedNonVideos
             BrowserViewModel.BrowseFilter.MEDIA_ONLY -> emptyList()
-            BrowserViewModel.BrowseFilter.UNWATCHED -> emptyList()
+            BrowserViewModel.BrowseFilter.UNWATCHED,
+            BrowserViewModel.BrowseFilter.IN_PROGRESS,
+            BrowserViewModel.BrowseFilter.COMPLETED -> emptyList()
+            BrowserViewModel.BrowseFilter.TRASHED -> sortedNonVideos.filter { it.isTrashed }
         }
         val finalImages = when (filterVal) {
             BrowserViewModel.BrowseFilter.ALL -> sortedImages
             BrowserViewModel.BrowseFilter.MEDIA_ONLY -> sortedImages
-            BrowserViewModel.BrowseFilter.UNWATCHED -> sortedImages
+            BrowserViewModel.BrowseFilter.UNWATCHED,
+            BrowserViewModel.BrowseFilter.IN_PROGRESS,
+            BrowserViewModel.BrowseFilter.COMPLETED,
+            BrowserViewModel.BrowseFilter.TRASHED -> sortedImages
         }
         val hidden = (totalBeforeFilter - filteredFolders.size - finalNonVideos.size -
             finalImages.size - sortedVideos.size).coerceAtLeast(0)
@@ -391,17 +414,23 @@ object BrowseItemBuilder {
     private fun isMediaByName(fileName: String): Boolean = isVideoFile(fileName) || isImageFile(fileName)
 
     /** 筛选轴判定（ALL/MEDIA_ONLY/UNWATCHED）。[isMedia] 按扩展名分类给出。 */
+    private data class PlaybackFilterState(
+        val position: Long, val duration: Long, val completed: Boolean, val trashed: Boolean
+    )
+
     private fun passesFilterAxis(
         filter: BrowserViewModel.BrowseFilter,
         isMedia: Boolean,
-        playbackPosition: Long,
-        playbackDuration: Long,
-        isCompleted: Boolean
+        state: PlaybackFilterState
     ): Boolean = when (filter) {
         BrowserViewModel.BrowseFilter.ALL -> true
         BrowserViewModel.BrowseFilter.MEDIA_ONLY -> isMedia
         BrowserViewModel.BrowseFilter.UNWATCHED ->
-            isMedia && playbackPosition == 0L && playbackDuration == 0L && !isCompleted
+            isMedia && state.position == 0L && state.duration == 0L && !state.completed
+        BrowserViewModel.BrowseFilter.IN_PROGRESS ->
+            isMedia && !state.completed && (state.position > 0L || state.duration > 0L)
+        BrowserViewModel.BrowseFilter.COMPLETED -> isMedia && state.completed
+        BrowserViewModel.BrowseFilter.TRASHED -> state.trashed
     }
 
     /** star 轴判定：仅作用于媒体扩展名行（非媒体行由调用方豁免，otherFiles 语义）。 */

@@ -6,14 +6,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -24,10 +21,10 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,13 +34,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import cn.vectory.syncplayer.ui.components.showTrashUndoSnackbar
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -180,43 +173,90 @@ fun BrowserScreen(
         }
     }
 
+    val scrollPrefix = "${browseMode.name}:${viewMode.name}\u0000"
+    val filters = BrowserContentCoordinator.FilterBundle(sortMode, filter, starFilterMode, starFilterValue)
+    val isCurrent = browseSnapshot.matches(folder, browseMode, filters)
+    val stillCurrent = { viewModel.acceptsInteraction(browseSnapshot) }
+    val filtering = filter != BrowserViewModel.BrowseFilter.ALL || starFilterMode != BrowserViewModel.StarFilterMode.OFF
+    val selection = rememberFileSelection(
+        if (isCurrent) browseItems else emptyList(), isCurrent, folder, browseMode, filters
+    )
+    BackHandler(enabled = selection.active) { selection.clear() }
     Scaffold(
+        bottomBar = { selection.Bar() },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            BrowserTopBar(
-                folder = folder,
-                currentRelationId = currentRelationId,
-                starFilterActive = starFilterMode != BrowserViewModel.StarFilterMode.OFF,
-                onSettings = onNavigateToPlaybackSettings,
-                onHome = { viewModel.setFolder("") },
-                onTitleClick = { showDirectoryTree = true },
-                onSync = { currentRelationId?.let(onNavigateToSyncPreview) },
-                onSearch = onNavigateToSearch,
-                onSortFilterClick = { showSortMenu = true },
-                sortFilterDropdown = {
-                    SortFilterDropdown(
-                        expanded = showSortMenu,
-                        onDismiss = { showSortMenu = false },
-                        sortMode = sortMode,
-                        onSortChange = viewModel::setSortMode,
-                        filter = filter,
-                        onFilterChange = viewModel::setFilter,
-                        browseMode = browseMode,
-                        onBrowseModeChange = viewModel::setBrowseMode,
-                        viewMode = viewMode,
-                        onViewModeChange = viewModel::setViewMode,
-                        gridColumns = gridColumns,
-                        onGridColumnsChange = viewModel::setGridColumns,
-                        starFilterMode = starFilterMode,
-                        onClearStarFilter = {
+            Column {
+                BrowserTopBar(
+                    folder = folder,
+                    currentRelationId = currentRelationId,
+                    starFilterActive = filtering,
+                    onSettings = onNavigateToPlaybackSettings,
+                    onHome = { viewModel.setFolder("") },
+                    onTitleClick = { showDirectoryTree = true },
+                    onPathClick = viewModel::setFolder,
+                    onSync = { currentRelationId?.let(onNavigateToSyncPreview) },
+                    onSearch = onNavigateToSearch,
+                    onSortFilterClick = { showSortMenu = true },
+                    sortFilterDropdown = {
+                        SortFilterDropdown(
+                            expanded = showSortMenu,
+                            onDismiss = { showSortMenu = false },
+                            sortMode = sortMode,
+                            onSortChange = viewModel::setSortMode,
+                            filter = filter,
+                            onFilterChange = viewModel::setFilter,
+                            browseMode = browseMode,
+                            onBrowseModeChange = viewModel::setBrowseMode,
+                            viewMode = viewMode,
+                            onViewModeChange = viewModel::setViewMode,
+                            gridColumns = gridColumns,
+                            onGridColumnsChange = viewModel::setGridColumns,
+                            starFilterMode = starFilterMode,
+                            onClearStarFilter = {
+                                viewModel.setStarFilterMode(BrowserViewModel.StarFilterMode.OFF)
+                                viewModel.setStarFilterValue(0)
+                            },
+                            onAdvancedFilter = { showAdvancedFilter = true },
+                            folder = folder
+                        )
+                    }
+                )
+                if (filtering) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val filterLabel = when (filter) {
+                            BrowserViewModel.BrowseFilter.ALL -> R.string.browser_filter_all
+                            BrowserViewModel.BrowseFilter.MEDIA_ONLY -> R.string.browser_filter_media_only
+                            BrowserViewModel.BrowseFilter.UNWATCHED -> R.string.browser_filter_unwatched
+                            BrowserViewModel.BrowseFilter.IN_PROGRESS -> R.string.browser_filter_in_progress
+                            BrowserViewModel.BrowseFilter.COMPLETED -> R.string.browser_filter_completed
+                            BrowserViewModel.BrowseFilter.TRASHED -> R.string.browser_filter_trashed
+                        }
+                        val starLabel = when (starFilterMode) {
+                            BrowserViewModel.StarFilterMode.OFF -> ""
+                            BrowserViewModel.StarFilterMode.EQ -> " = $starFilterValue ★"
+                            BrowserViewModel.StarFilterMode.GT -> " > $starFilterValue ★"
+                            BrowserViewModel.StarFilterMode.LT -> " < $starFilterValue ★"
+                        }
+                        Text(
+                            stringResource(
+                                R.string.browser_active_filters, stringResource(filterLabel),
+                                starLabel, hiddenByFilterCount,
+                            ),
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        TextButton(onClick = {
+                            viewModel.setFilter(BrowserViewModel.BrowseFilter.ALL)
                             viewModel.setStarFilterMode(BrowserViewModel.StarFilterMode.OFF)
                             viewModel.setStarFilterValue(0)
-                        },
-                        onAdvancedFilter = { showAdvancedFilter = true },
-                        folder = folder
-                    )
+                        }) { Text(stringResource(R.string.browser_clear_filter)) }
+                    }
                 }
-            )
+            }
         }
     ) { paddingValues ->
         if (startup == SubscriptionState.Failed || contentSubscriptionFailed) {
@@ -248,7 +288,7 @@ fun BrowserScreen(
             hiddenByFilterCount = hiddenByFilterCount,
             hasError = emptyContentError || (error != null && browseItems.isEmpty()),
         )
-        val showOnboardingCard = contentState == BrowserContentState.EmptyLibrary
+        val showOnboardingCard = isCurrent && contentState == BrowserContentState.EmptyLibrary
                 && startupData.libraryEmpty
                 && !startupData.onboardingDismissed
                 && resolvedState != FirstRunState.READY
@@ -271,43 +311,48 @@ fun BrowserScreen(
                 modifier = Modifier.padding(paddingValues)
             )
         } else {
-            BrowserContent(
-                viewMode = viewMode,
-                browseItems = browseItems,
-                folder = folder,
-                browseItemsFolder = browseItemsFolder,
-                filter = filter,
-                hiddenByFilterCount = hiddenByFilterCount,
-                gridColumns = gridColumns,
-                contentPadding = paddingValues,
-                onFolderClick = viewModel::setFolder,
-                onFolderLongClick = { showFolderContextMenu = it },
-                onFileOpenVideo = onOpenVideo,
-                onFileOpenImage = onOpenImage,
-                onCannotPlay = onCannotPlay,
-                onFileLongClick = { showContextMenu = it },
-                onSaveScrollPosition = viewModel::saveScrollPosition,
-                onGetScrollPosition = viewModel::getScrollPosition,
-                pendingReturnFocus = pendingReturnFocus,
-                onResolveReturnFocusIndex = { items, target ->
-                    viewModel.resolveReturnFocusIndex(items, target, browseSnapshot.sortMode)
-                },
-                onConsumeReturnFocus = onConsumeReturnFocus,
-                contentState = contentState,
-                onClearFilters = {
-                    viewModel.setFilter(BrowserViewModel.BrowseFilter.ALL)
-                    viewModel.setStarFilterMode(BrowserViewModel.StarFilterMode.OFF)
-                    viewModel.setStarFilterValue(0)
-                },
-                onRetry = {
-                    emptyContentError = false
-                    // F1: refreshCurrentFolder clears the error AND forces a real re-query
-                    // even when the folder value is unchanged (the previous clearError +
-                    // setFolder(same path) retry was a no-op for the current folder).
-                    // Keep this a UI-only retry; no destructive action repeats.
-                    viewModel.refreshCurrentFolder()
-                }
-            )
+            CompositionLocalProvider(LocalFileSelection provides selection) {
+                BrowserContent(
+                    viewMode = viewMode,
+                    browseItems = if (isCurrent) browseItems else emptyList(),
+                    folder = folder,
+                    browseItemsFolder = browseItemsFolder,
+                    browseMode = browseMode,
+                    gridColumns = gridColumns,
+                    contentPadding = paddingValues,
+                    onFolderClick = {
+                        if (selection.active) selection.clear() else if (stillCurrent()) viewModel.setFolder(it)
+                    },
+                    onFolderLongClick = { if (stillCurrent()) showFolderContextMenu = it },
+                    onFileOpenVideo = { if (stillCurrent()) onOpenVideo(it) },
+                    onFileOpenImage = { if (stillCurrent()) onOpenImage(it) },
+                    onCannotPlay = onCannotPlay,
+                    onFileLongClick = { if (stillCurrent()) showContextMenu = it },
+                    onSaveScrollPosition = { path, index, offset ->
+                        viewModel.saveScrollPosition(scrollPrefix + path, index, offset)
+                    },
+                    onGetScrollPosition = { path -> viewModel.getScrollPosition(scrollPrefix + path) },
+                    pendingReturnFocus = pendingReturnFocus,
+                    onResolveReturnFocusIndex = { items, target ->
+                        viewModel.resolveReturnFocusIndex(items, target, browseSnapshot.sortMode)
+                    },
+                    onConsumeReturnFocus = onConsumeReturnFocus,
+                    contentState = if (isCurrent) contentState else BrowserContentState.Loading,
+                    onClearFilters = {
+                        viewModel.setFilter(BrowserViewModel.BrowseFilter.ALL)
+                        viewModel.setStarFilterMode(BrowserViewModel.StarFilterMode.OFF)
+                        viewModel.setStarFilterValue(0)
+                    },
+                    onRetry = {
+                        emptyContentError = false
+                        // F1: refreshCurrentFolder clears the error AND forces a real re-query
+                        // even when the folder value is unchanged (the previous clearError +
+                        // setFolder(same path) retry was a no-op for the current folder).
+                        // Keep this a UI-only retry; no destructive action repeats.
+                        viewModel.refreshCurrentFolder()
+                    }
+                )
+            }
         }
     }
 
@@ -438,11 +483,18 @@ fun BrowserScreen(
     }
 
     if (showAdvancedFilter) {
+        var draftMode by remember { mutableStateOf(starFilterMode) }
+        var draftStars by remember { mutableStateOf(starFilterValue) }
         AdvancedFilterDialog(
-            starFilterValue = starFilterValue,
-            starFilterMode = starFilterMode,
-            onStarFilterModeChange = viewModel::setStarFilterMode,
-            onStarFilterValueChange = viewModel::setStarFilterValue,
+            starFilterValue = draftStars,
+            starFilterMode = draftMode,
+            onStarFilterModeChange = { draftMode = it },
+            onStarFilterValueChange = { draftStars = it },
+            onApply = {
+                viewModel.setStarFilterMode(draftMode)
+                viewModel.setStarFilterValue(if (draftMode == BrowserViewModel.StarFilterMode.OFF) 0 else draftStars)
+                showAdvancedFilter = false
+            },
             onDismiss = { showAdvancedFilter = false }
         )
     }
@@ -612,6 +664,7 @@ private fun AdvancedFilterDialog(
     starFilterMode: BrowserViewModel.StarFilterMode,
     onStarFilterModeChange: (BrowserViewModel.StarFilterMode) -> Unit,
     onStarFilterValueChange: (Int) -> Unit,
+    onApply: () -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -624,77 +677,46 @@ private fun AdvancedFilterDialog(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    val nextMode = when (starFilterMode) {
-                        BrowserViewModel.StarFilterMode.OFF -> BrowserViewModel.StarFilterMode.EQ
-                        BrowserViewModel.StarFilterMode.EQ -> BrowserViewModel.StarFilterMode.GT
-                        BrowserViewModel.StarFilterMode.GT -> BrowserViewModel.StarFilterMode.LT
-                        BrowserViewModel.StarFilterMode.LT -> BrowserViewModel.StarFilterMode.OFF
-                    }
-                    val modeIcon = when (starFilterMode) {
-                        BrowserViewModel.StarFilterMode.OFF -> Icons.Default.Block
-                        BrowserViewModel.StarFilterMode.EQ -> Icons.Default.Check
-                        BrowserViewModel.StarFilterMode.GT -> Icons.Default.ArrowUpward
-                        BrowserViewModel.StarFilterMode.LT -> Icons.Default.ArrowDownward
-                    }
-                    val modeLabel = when (starFilterMode) {
-                        BrowserViewModel.StarFilterMode.OFF -> ""
-                        BrowserViewModel.StarFilterMode.EQ -> "="
-                        BrowserViewModel.StarFilterMode.GT -> ">"
-                        BrowserViewModel.StarFilterMode.LT -> "<"
-                    }
-                    val modeStateDescription = stringResource(
-                        when (starFilterMode) {
-                            BrowserViewModel.StarFilterMode.OFF -> R.string.browser_a11y_star_filter_mode_off
-                            BrowserViewModel.StarFilterMode.EQ -> R.string.browser_a11y_star_filter_mode_equals
-                            BrowserViewModel.StarFilterMode.GT -> R.string.browser_a11y_star_filter_mode_greater_than
-                            BrowserViewModel.StarFilterMode.LT -> R.string.browser_a11y_star_filter_mode_less_than
-                        }
-                    )
-                    val modeContentDescription = stringResource(R.string.browser_a11y_star_filter_mode)
-                    val colors = MaterialTheme.colorScheme
-                    // AND-035: Visual size set to 40dp (M3 clickable Surface enforces >=48dp interactive touch bounds)
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (starFilterMode != BrowserViewModel.StarFilterMode.OFF)
-                            colors.secondaryContainer else Color.Transparent,
-                        contentColor = if (starFilterMode != BrowserViewModel.StarFilterMode.OFF)
-                            colors.onSecondaryContainer else colors.onSurfaceVariant,
-                        onClick = { onStarFilterModeChange(nextMode) },
-                        modifier = Modifier
-                            .size(40.dp)
-                            .semantics {
-                                contentDescription = modeContentDescription
-                                stateDescription = modeStateDescription
-                            }
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.fillMaxSize()
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(
+                        BrowserViewModel.StarFilterMode.OFF to R.string.browser_a11y_star_filter_mode_off,
+                        BrowserViewModel.StarFilterMode.EQ to R.string.browser_a11y_star_filter_mode_equals,
+                        BrowserViewModel.StarFilterMode.GT to R.string.browser_a11y_star_filter_mode_greater_than,
+                        BrowserViewModel.StarFilterMode.LT to R.string.browser_a11y_star_filter_mode_less_than
+                    ).forEach { (mode, label) ->
+                        IconOptionChip(
+                            selected = starFilterMode == mode,
+                            onClick = { onStarFilterModeChange(mode) },
+                            contentDescription = stringResource(label)
                         ) {
-                            if (modeLabel.isNotEmpty()) {
-                                Text(modeLabel, style = MaterialTheme.typography.labelMedium)
+                            if (mode == BrowserViewModel.StarFilterMode.OFF) {
+                                Icon(Icons.Default.Block, contentDescription = null, modifier = Modifier.size(18.dp))
                             } else {
-                                Icon(modeIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(when (mode) {
+                                    BrowserViewModel.StarFilterMode.EQ -> "="
+                                    BrowserViewModel.StarFilterMode.GT -> ">"
+                                    BrowserViewModel.StarFilterMode.LT -> "<"
+                                    BrowserViewModel.StarFilterMode.OFF -> ""
+                                })
                             }
                         }
                     }
-                    if (starFilterMode != BrowserViewModel.StarFilterMode.OFF) {
-                        StarRatingInput(
-                            rating = starFilterValue,
-                            onRatingChange = onStarFilterValueChange,
-                            starSize = 28.dp,
-                            enabled = true
-                        )
-                    }
+                }
+                if (starFilterMode != BrowserViewModel.StarFilterMode.OFF) {
+                    StarRatingInput(
+                        rating = starFilterValue,
+                        onRatingChange = onStarFilterValueChange,
+                        starSize = 28.dp,
+                        enabled = true
+                    )
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_confirm)) }
+            TextButton(onClick = onApply) { Text(stringResource(R.string.common_confirm)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
         }
     )
 }

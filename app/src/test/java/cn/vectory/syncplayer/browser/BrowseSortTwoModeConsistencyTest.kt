@@ -552,7 +552,7 @@ class BrowseSortTwoModeConsistencyTest {
     /** Both persisted states of fresh.mp4 × both modes × 3 filters × 4 star modes: 48 cells of ids + counts. */
     private suspend fun assertExperimentAMemberships(freshType: MediaKind) {
         for (mode in listOf(BrowseMode.FILE, BrowseMode.DIRECTORY)) {
-            for (filter in BrowseFilter.entries) {
+            for (filter in listOf(BrowseFilter.ALL, BrowseFilter.MEDIA_ONLY, BrowseFilter.UNWATCHED)) {
                 for (star in StarFilterMode.entries) {
                     val expected = expectedIds(freshType, mode, filter, star)
                     val actual = shownIds(mode, filter, star)

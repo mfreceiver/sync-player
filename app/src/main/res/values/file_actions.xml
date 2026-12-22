@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="file_batch_selected">已选择 %1$d 项</string>
+    <string name="file_batch_select_all">全选</string>
+    <string name="file_batch_invert">反选</string>
+    <string name="file_batch_clear">清空</string>
+    <string name="file_batch_rating">批量评级</string>
+    <string name="file_batch_stars">%1$d 星</string>
+    <string name="file_batch_trash">移入回收站</string>
+    <string name="file_batch_restore">恢复</string>
+    <string name="file_batch_confirm_title">确认批量操作</string>
+    <string name="file_batch_confirm_rating">将选中的 %1$d 项设为 %2$d 星？</string>
+    <string name="file_batch_confirm_trash">将选中的 %1$d 项移入回收站？</string>
+    <string name="file_batch_confirm_restore">恢复选中的 %1$d 项？</string>
+    <string name="file_batch_confirm">确定</string>
+    <string name="file_batch_cancel">取消</string>
+    <string name="file_batch_failure_title">部分操作未完成</string>
+    <string name="file_batch_failure">%1$d 项操作失败，请核对文件状态后重试。</string>
+</resources>

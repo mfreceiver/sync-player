@@ -55,6 +55,23 @@ import org.junit.rules.TemporaryFolder
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class FileOperationsUseCaseTest {
+    @org.junit.Test
+    fun batchRatingDoesNotClaimSuccessForVanishedRow() = kotlinx.coroutines.test.runTest {
+        coEvery { videoRepository.getById(1L) } returns videoEntity(1L)
+        val result = useCase.setBatchStar(listOf(1L), 3)
+        assertEquals(setOf(1L), result.failed)
+    }
+
+
+    @org.junit.Test
+    fun batchTrashUsesTargetStateAndReportsDisallowedItems() = kotlinx.coroutines.test.runTest {
+        coEvery { videoRepository.getById(1L) } returns videoEntity(1L)
+        coEvery { videoRepository.getById(2L) } returns null
+        val result = useCase.setBatchTrashed(listOf(1L, 1L, 2L), matchingBasePaths(), true)
+        org.junit.Assert.assertEquals(setOf(1L), result.succeeded)
+        org.junit.Assert.assertEquals(setOf(2L), result.failed)
+        io.mockk.coVerify(exactly = 1) { playbackRepository.setTrashedCreatingRecord(1L, true) }
+    }
 
     @get:Rule
     val tmp = TemporaryFolder()

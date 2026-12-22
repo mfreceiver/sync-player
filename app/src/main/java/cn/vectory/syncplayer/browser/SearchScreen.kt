@@ -183,16 +183,19 @@ fun SearchScreen(
         }
     }
 
-    BackHandler {
-        onBack()
-    }
+    val selection = rememberFileSelection(
+        if (resultIsCurrent) searchResults else emptyList(), resultKey, resultIsCurrent, query, searchScope
+    )
+    val leave: () -> Unit = { if (selection.active) selection.clear() else onBack() }
+    BackHandler(onBack = leave)
 
     Scaffold(
+        bottomBar = { selection.Bar() },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = leave) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.common_back)
@@ -393,36 +396,42 @@ fun SearchScreen(
                                 onLongClick = { if (resultStillCurrent()) showFolderContextMenu = item }
                             )
                         } else {
-                            SearchFileItem(
-                                item = item,
-                                enabled = resultIsCurrent,
-                                onClick = {
-                                    if (!resultStillCurrent()) return@SearchFileItem
-                                    when {
-                                        isVideoFile(item.name) -> {
-                                            val id = item.videoItemId
-                                            if (id != null) {
-                                                onNavigateToPlayer(id, viewModel.getSearchResultVideoIds())
-                                            } else {
-                                                scope.launch {
-                                                    snackbarHostState.showSnackbar(noRecordStr)
+                            SelectableFile(
+                                item, onMenu = { if (resultStillCurrent()) showContextMenu = item },
+                                enabled = resultIsCurrent, state = selection,
+                            ) { toggle, selecting ->
+                                SearchFileItem(
+                                    item = item,
+                                    enabled = resultIsCurrent,
+                                    onClick = {
+                                        if (!resultStillCurrent()) return@SearchFileItem
+                                        if (selecting) return@SearchFileItem toggle()
+                                        when {
+                                            isVideoFile(item.name) -> {
+                                                val id = item.videoItemId
+                                                if (id != null) {
+                                                    onNavigateToPlayer(id, viewModel.getSearchResultVideoIds())
+                                                } else {
+                                                    scope.launch {
+                                                        snackbarHostState.showSnackbar(noRecordStr)
+                                                    }
+                                                }
+                                            }
+                                            isImageFile(item.name) -> {
+                                                val id = item.videoItemId
+                                                if (id != null) {
+                                                    onNavigateToImageViewer(id, viewModel.getSearchResultImageIds())
+                                                } else {
+                                                    scope.launch {
+                                                        snackbarHostState.showSnackbar(noRecordStr)
+                                                    }
                                                 }
                                             }
                                         }
-                                        isImageFile(item.name) -> {
-                                            val id = item.videoItemId
-                                            if (id != null) {
-                                                onNavigateToImageViewer(id, viewModel.getSearchResultImageIds())
-                                            } else {
-                                                scope.launch {
-                                                    snackbarHostState.showSnackbar(noRecordStr)
-                                                }
-                                            }
-                                        }
-                                    }
-                                },
-                                onLongClick = { if (resultStillCurrent()) showContextMenu = item }
-                            )
+                                    },
+                                    onLongClick = { if (resultStillCurrent()) toggle() }
+                                )
+                            }
                         }
                         HorizontalDivider(
                             modifier = Modifier.padding(start = 72.dp),

@@ -2,6 +2,11 @@ package cn.vectory.syncplayer.browser
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,11 +44,13 @@ internal fun BrowserTopBar(
     onSettings: () -> Unit,
     onHome: () -> Unit,
     onTitleClick: () -> Unit,
+    onPathClick: (String) -> Unit,
     onSync: () -> Unit,
     onSearch: () -> Unit,
     onSortFilterClick: () -> Unit,
     sortFilterDropdown: @Composable () -> Unit
 ) {
+    Column {
     TopAppBar(
         navigationIcon = {
             if (folder.isEmpty()) {
@@ -111,4 +118,16 @@ internal fun BrowserTopBar(
             }
         }
     )
+    if (folder.isNotEmpty()) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            Text(stringResource(R.string.browser_root_dir), modifier = Modifier.clickable { onPathClick("") })
+            val parts = folder.split('/').filter { it.isNotEmpty() }
+            parts.forEachIndexed { index, part ->
+                Text(" / ")
+                val path = parts.take(index + 1).joinToString("/")
+                Text(part, modifier = Modifier.clickable { onPathClick(path) }, maxLines = 1)
+            }
+        }
+    }
+    }
 }

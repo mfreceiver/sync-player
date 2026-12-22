@@ -99,7 +99,8 @@ class BrowseItemBuilderTest {
         mediaType: String = "VIDEO",
         playbackPosition: Long = 0L,
         playbackDuration: Long = 0L,
-        isCompleted: Boolean = false
+        isCompleted: Boolean = false,
+        isTrashed: Boolean = false
     ): DescendantFilterStat = DescendantFilterStat(
         id = id,
         relativePath = relativePath,
@@ -108,7 +109,8 @@ class BrowseItemBuilderTest {
         star = star,
         playbackPosition = playbackPosition,
         playbackDuration = playbackDuration,
-        isCompleted = isCompleted
+        isCompleted = isCompleted,
+        isTrashed = isTrashed
     )
 
     private fun record(
@@ -710,6 +712,66 @@ class BrowseItemBuilderTest {
             )
         )
         assertEquals(listOf("poster.jpg", "fresh.mp4"), out.items.map { it.name })
+    }
+
+    @Test
+    fun `trash filter includes trashed files and counts matching descendants`() {
+        val filter = BrowserViewModel.BrowseFilter.TRASHED
+        val directory = BrowseItemBuilder.build(dirInput(
+            filter = filter,
+            subFolders = listOf("hasTrash", "clean"),
+            itemsInFolder = listOf(vid(1, "a.mp4"), vid(2, "note.txt"), vid(3, "fresh.mp4")),
+            records = listOf(record(1, isTrashed = true), record(2, isTrashed = true)),
+            descendantFilterStats = listOf(
+                descStat(4, "hasTrash/a.mp4", "a.mp4", isTrashed = true),
+                descStat(5, "clean/b.mp4", "b.mp4")
+            )
+        ))
+        assertEquals(1, directory.items.single { it.isDirectory }.descendantCount)
+        assertEquals(setOf(1L, 2L), directory.items.filterNot { it.isDirectory }.mapNotNull { it.videoItemId }.toSet())
+        assertEquals(2, directory.hiddenByFilterCount)
+        val flatResult = BrowseItemBuilder.build(fileInput(
+            filter = filter, flatTotalCount = 3,
+            flatItems = listOf(flat(1, "a.mp4", isTrashed = true),
+                flat(2, "note.txt", mediaType = "OTHER", isTrashed = true), flat(3, "fresh.mp4"))
+        ))
+        assertEquals(setOf(1L, 2L), flatResult.items.mapNotNull { it.videoItemId }.toSet())
+        assertEquals(1, flatResult.hiddenByFilterCount)
+        val starredTrash = BrowseItemBuilder.build(fileInput(
+            filter = filter, flatTotalCount = 3,
+            starMode = BrowserViewModel.StarFilterMode.GT, starValue = 2,
+            flatItems = listOf(
+                flat(1, "a.mp4", star = 1, isTrashed = true),
+                flat(2, "note.txt", mediaType = "OTHER", isTrashed = true),
+                flat(3, "b.mp4", star = 3, isTrashed = true)
+            )
+        ))
+        assertEquals(setOf(2L, 3L), starredTrash.items.mapNotNull { it.videoItemId }.toSet())
+    }
+
+    @Test
+    fun `playback filters agree between directory and flat lists`() {
+        val videos = listOf(vid(1, "fresh.mp4"), vid(2, "playing.mp4"), vid(3, "finished.mp4"))
+        val records = listOf(record(2, position = 10), record(3, position = 10, isCompleted = true))
+        val flatRows = listOf(flat(1, "fresh.mp4"), flat(2, "playing.mp4", playbackPosition = 10),
+            flat(3, "finished.mp4", playbackPosition = 10, isCompleted = true))
+        val cases = listOf(
+            BrowserViewModel.BrowseFilter.UNWATCHED to 1L,
+            BrowserViewModel.BrowseFilter.IN_PROGRESS to 2L,
+            BrowserViewModel.BrowseFilter.COMPLETED to 3L,
+        )
+        cases.forEach { (filter, expectedId) ->
+            val directory = BrowseItemBuilder.build(
+                dirInput(filter = filter, itemsInFolder = videos, records = records)
+            )
+            val flatResult = BrowseItemBuilder.build(
+                fileInput(filter = filter, flatTotalCount = 3, flatItems = flatRows)
+            )
+            assertEquals(listOf(expectedId), directory.items.map { it.videoItemId })
+            assertEquals(listOf(expectedId), flatResult.items.map { it.videoItemId })
+            assertEquals(2, directory.hiddenByFilterCount)
+            assertEquals(2, flatResult.hiddenByFilterCount)
+        }
     }
 
     @Test

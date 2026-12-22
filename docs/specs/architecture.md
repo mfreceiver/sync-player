@@ -73,6 +73,8 @@ Room DAO / RemoteFileClient (SMB/SFTP)
 - 低频状态（isPlaying, isFullscreen）**必须**以 primitive 参数下传，不在子 Composable 内用 StateFlow 订阅。
 - 顶层 Screen 收集的 StateFlow 订阅不应扩散到子 Composable；用稳定参数/`derivedStateOf` 隔离。
 
+浏览页筛选栏持续显示当前筛选条件与隐藏数，支持一键清空；播放状态可选未播放、播放中或已看完，也可筛选回收站（平铺模式覆盖全库），星级比较直接选择关闭、等于、大于或小于。路径各级可点击。标准与紧凑列表、网格及瀑布流分别记住文件夹滚动位置；网格和瀑布流各自持久化列数，列表样式作为布局偏好持久化。
+
 ## Key Directories
 
 > 生产代码共 184 个 `.kt`（`app/src/main/java`），下表全部列出。组件分类规则与存量违例见

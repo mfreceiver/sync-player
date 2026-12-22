@@ -58,6 +58,29 @@ import kotlin.coroutines.CoroutineContext
 @OptIn(ExperimentalCoroutinesApi::class)
 class BrowserContentCoordinatorTest {
 
+    @Test
+    fun snapshotMatchesOnlyItsCompleteRequest() {
+        val snapshot = BrowserContentCoordinator.BrowseItemsSnapshot(
+            folder = "folder", sortMode = SortMode.FILENAME_ASC, browseMode = BrowseMode.FILE,
+            filter = BrowseFilter.TRASHED, starMode = StarFilterMode.GT, starValue = 2, ready = true
+        )
+        fun matches(folder: String = "folder", mode: BrowseMode = BrowseMode.FILE,
+                    filter: BrowseFilter = BrowseFilter.TRASHED, star: Int = 2) =
+            snapshot.matches(
+                folder, mode,
+                BrowserContentCoordinator.FilterBundle(SortMode.FILENAME_ASC, filter, StarFilterMode.GT, star)
+            )
+        assertTrue(matches())
+        assertFalse(matches(folder = "other"))
+        assertFalse(matches(mode = BrowseMode.DIRECTORY))
+        assertFalse(matches(filter = BrowseFilter.ALL))
+        assertFalse(matches(star = 3))
+        assertFalse(BrowserContentCoordinator.BrowseItemsSnapshot().matches(
+            "", BrowseMode.DIRECTORY,
+            BrowserContentCoordinator.FilterBundle(SortMode.FILENAME_ASC, BrowseFilter.ALL, StarFilterMode.OFF, 0)
+        ))
+    }
+
     private val videoRepository = mockk<VideoRepository>(relaxed = true)
     private val playbackRepository = mockk<PlaybackRepository>()
     private val syncRelationRepository = mockk<SyncRelationRepository>()
@@ -117,6 +140,19 @@ class BrowserContentCoordinatorTest {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
         backgroundScope.launch(dispatcher) { sut.browseItems.collect {} }
         backgroundScope.launch(dispatcher) { sut.currentRelationId.collect {} }
+    }
+
+    @Test
+    fun oldCallbackCannotOpenItemsDuringFilterDebounce() = runTest {
+        stubQueries()
+        val sut = sut()
+        collectEagerly(sut)
+        advanceTimeBy(301)
+        val rendered = sut.browseItemsSnapshot.value
+        val canOpen = { sut.acceptsInteraction(rendered) }
+        assertTrue(canOpen())
+        sut.setFilter(BrowseFilter.TRASHED)
+        assertFalse(canOpen())
     }
 
     @Test
@@ -306,6 +342,23 @@ class BrowserContentCoordinatorTest {
         advanceTimeBy(50)
         assertEquals(mosaicBefore + 1, mosaicCalls.get())
         assertEquals(filterBefore + 1, filterCalls.get())
+    }
+
+    @Test
+    fun gridLayoutsRememberColumnsIndependently() = runTest {
+        stubQueries()
+        coEvery { userPrefs.getStaggeredColumns() } returns 2
+        val sut = sut()
+        advanceTimeBy(10)
+        assertEquals(4, sut.gridColumns.value)
+        sut.setViewMode(ViewMode.STAGGERED_GRID)
+        assertEquals(2, sut.gridColumns.value)
+        sut.setGridColumns(5)
+        sut.setViewMode(ViewMode.GRID)
+        assertEquals(4, sut.gridColumns.value)
+        sut.setViewMode(ViewMode.STAGGERED_GRID)
+        assertEquals(5, sut.gridColumns.value)
+        coVerify { userPrefs.setStaggeredColumns(5) }
     }
 
     @Test

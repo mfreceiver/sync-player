@@ -67,6 +67,8 @@ data class FolderDeleteSummary(
     val failures: List<Pair<Long, SyncException>> = emptyList(),
 )
 
+internal data class BatchFileResult(val succeeded: Set<Long>, val failed: Set<Long>)
+
 @Singleton
 class FileOperationsUseCase @Inject constructor(
     private val videoRepository: VideoRepository,
@@ -79,6 +81,37 @@ class FileOperationsUseCase @Inject constructor(
     @ApplicationContext private val context: Context,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
+    internal suspend fun setBatchTrashed(
+        ids: Collection<Long>, basePaths: List<SyncRelationWithSource>, trashed: Boolean
+    ): BatchFileResult = batchFiles(ids) { id ->
+        val video = videoRepository.getById(id)
+        if (video == null || !isFileInBaseDir(video.relativePath, basePaths)) false
+        else {
+            playbackRepository.setTrashedCreatingRecord(id, trashed)
+            true
+        }
+    }
+
+    internal suspend fun setBatchStar(ids: Collection<Long>, star: Int): BatchFileResult {
+        require(star in 0..5)
+        return batchFiles(ids) { id -> videoRepository.rateReadyItem(id, star) }
+    }
+
+    private suspend fun batchFiles(ids: Collection<Long>, action: suspend (Long) -> Boolean): BatchFileResult {
+        val succeeded = mutableSetOf<Long>()
+        val failed = mutableSetOf<Long>()
+        for (id in ids.toSet()) {
+            try {
+                if (action(id)) succeeded.add(id) else failed.add(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Batch file operation failed: ${safeErrorDetail(e)}")
+                failed.add(id)
+            }
+        }
+        return BatchFileResult(succeeded, failed)
+    }
     companion object {
         private const val TAG = "FileOperations"
     }

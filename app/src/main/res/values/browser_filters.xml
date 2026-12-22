@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_filter_in_progress">播放中</string>
+    <string name="browser_filter_completed">已看完</string>
+    <string name="browser_filter_trashed">回收站</string>
+    <string name="browser_view_compact">紧凑列表</string>
+    <string name="browser_active_filters">%1$s%2$s · 已隐藏 %3$d 项</string>
+</resources>

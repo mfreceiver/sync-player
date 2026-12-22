@@ -64,6 +64,24 @@ class PlaybackRepository @Inject constructor(
         playbackRecordDao.updateTrashed(videoItemId, trashed)
     }
 
+    suspend fun setTrashedCreatingRecord(videoItemId: Long, trashed: Boolean) {
+        appDatabase.withTransaction {
+            val affected = playbackRecordDao.updateTrashed(videoItemId, trashed)
+            if (affected == 0 && trashed) {
+                playbackRecordDao.upsert(
+                    PlaybackRecordEntity(
+                        videoItemId = videoItemId,
+                        position = 0,
+                        duration = 0,
+                        lastPlayedTime = System.currentTimeMillis(),
+                        isCompleted = false,
+                        isTrashed = true
+                    )
+                )
+            }
+        }
+    }
+
     suspend fun deleteByVideoId(videoItemId: Long) =
         playbackRecordDao.deleteByVideoId(videoItemId)
 
