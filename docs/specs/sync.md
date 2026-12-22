@@ -272,6 +272,8 @@ S14 设备验收使用同一候选的压缩 release APK。协商失败批末或�
 
 `consumeAndExecute(key: RunKey)` 成功出队并接手后读取待执行行，与入队时的行快照比对（`SyncPendingTaskManager.decode` 按映射后的本机目标路径检查跨类型互斥，同一本机目标出现多个动作即拒绝整批）。身份不符时尝试发布要求复核的 FAILED 回执，发布成功则不调用 `markRunning`、保留待执行行并返回 `task to false`。身份相符后核验确认计划与预览身份，消费计划（覆盖 `toDownload`、`toDelete` 与 `toDeleteBoth`）并核验配置（含每项 `DELETE_BOTH` 的 `matchesRemoval`、`isTrashed == true` 与 `deleteAuthorization != null`）。计划缺失、失效、消费或核验未通过而得到空结果时，选定 FAILED 并要求复核。核验通过后调用 `markRunning`、`runPipeline`。
 
+镜像 `DELETE_LOCAL` 审计按 64 条批量 `logAll`，阶段退出时在 `NonCancellable` 中冲刷余量；日志普通异常只记录诊断，取消仍传播。审计行保留空路径、文件大小及结构化错误对应的文案。读取文案发生普通异常时，保留失败记录并将文案置空，继续处理下一项。进程被强制终止时，尚未满批的最多 63 条记录可能丢失。若终止发生在批次事务提交前，该批最多 64 条记录可能未落库。审计失败不回滚已完成的删除。
+
 `runPipeline` 按「`DELETE_BOTH` → `DELETE_LOCAL` → `DOWNLOAD`」顺序执行统一任务（`DELETE_LOCAL` 与 `DOWNLOAD` 均位于 `SyncDownloadPipeline.executeSyncLocked`，空间预检通过后先执行镜像清理、再转入分卷下载）：
 1. **双端删除阶段（`executeDeleteBothPhase`）**：任务含 `toDeleteBoth` 时，在 `SyncConfigurationWrites.mutex` 内先复核 `configuration.isCurrent()`（配置漂移则记 `reviewFailed = true`、`decidedCode = SCAN_INCOMPLETE`，上报整轮 `notStarted` 并短路，不启动执行器或下载管线），再按 `plan.deleteAuthorizationsMap()`、`ConfirmedRemoteDeleteGuard` 与受限本地删除端口 `confirmedBothStoragePort` 调用 `SyncDeleteExecutor.executeDeleteRunLocked`。
 2. **短路守卫**：`DELETE_BOTH` 阶段仅当返回 `SyncRunOutcome.SUCCESS` 且任务仍有 `toDelete`/`toDownload` 时，才以 `priorDoneCount = deleteOutcome.counts.done` 进入 `SyncDownloadPipeline.executeSyncLocked`（先执行 `DELETE_LOCAL` 镜像清理并保留完整远端快照、目标版本与本地版本校验及 fail-closed 语义，再进入 `DOWNLOAD`）；若 `DELETE_BOTH` 失败、部分失败、触发 uncertain/blocked 熔断或配置漂移，立即保守停派，**绝不进入下载管线**；仅 `DELETE_BOTH` 且全量成功时直接跳过下载管线返回 `true`。

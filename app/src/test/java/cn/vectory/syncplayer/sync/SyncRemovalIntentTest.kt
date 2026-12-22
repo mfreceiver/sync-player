@@ -5,6 +5,7 @@ import cn.vectory.syncplayer.data.local.dao.PendingSyncActionDao
 import cn.vectory.syncplayer.data.local.dao.SyncRelationDao
 import cn.vectory.syncplayer.data.local.entity.PendingSyncActionEntity
 import cn.vectory.syncplayer.data.local.entity.PlaybackRecordEntity
+import cn.vectory.syncplayer.data.local.entity.SyncLogEntity
 import cn.vectory.syncplayer.data.local.entity.SyncRelationEntity
 import cn.vectory.syncplayer.data.model.RemoteFile
 import cn.vectory.syncplayer.data.local.entity.VideoItemEntity
@@ -44,44 +45,48 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-class SyncRemovalIntentTest {
-    private val repository = mockk<VideoRepository>()
-    private val playback = mockk<PlaybackRepository>()
-    private val relations = mockk<SyncRelationRepository>(relaxed = true)
-    private val sources = mockk<SyncSourceRepository>()
-    private val logs = mockk<SyncLogRepository>(relaxed = true)
-    private val client = mockk<cn.vectory.syncplayer.sync.smb.SmbFileClient>(relaxed = true)
-    private val factory = mockk<RemoteFileClientFactory> { every { create(SyncProtocol.SMB) } returns client }
-    private val paths = StoragePaths(mockk(relaxed = true))
-    private val context = mockk<Context>(relaxed = true)
-    private val progress = SyncProgressPublisher()
-    private val port = mockk<SyncStoragePort>()
-    private val dispatcher = StandardTestDispatcher()
-    private val pending = mockk<PendingSyncActionDao>(relaxed = true)
-    private var persisted = emptyList<PendingSyncActionEntity>()
-    private var nextRowId = 0L
-    private var revision = "revision"
-    private val engine = SyncEngine(
+internal open class RemovalFixture {
+    protected val repository = mockk<VideoRepository>()
+    protected val playback = mockk<PlaybackRepository>()
+    protected val relations = mockk<SyncRelationRepository>(relaxed = true)
+    protected val sources = mockk<SyncSourceRepository>()
+    protected val logs = mockk<SyncLogRepository>(relaxed = true)
+    protected val client = mockk<cn.vectory.syncplayer.sync.smb.SmbFileClient>(relaxed = true)
+    protected val factory = mockk<RemoteFileClientFactory> { every { create(SyncProtocol.SMB) } returns client }
+    protected val paths = StoragePaths(mockk(relaxed = true))
+    protected val context = mockk<Context>(relaxed = true)
+    protected val progress = SyncProgressPublisher()
+    protected val port = mockk<SyncStoragePort>()
+    protected val dispatcher = StandardTestDispatcher()
+    protected val pending = mockk<PendingSyncActionDao>(relaxed = true)
+    protected var persisted = emptyList<PendingSyncActionEntity>()
+    protected var nextRowId = 0L
+    protected var revision = "revision"
+    protected val engine = SyncEngine(
         sources, relations, repository, playback, logs, mockk(), mockk(),
         pending, factory, paths, context, dispatcher, port,
     )
-    private val authorizations = DeleteAuthorizations()
-    private val executor = SyncDeleteExecutor(
+    protected val authorizations = DeleteAuthorizations()
+    protected val executor = SyncDeleteExecutor(
         relations, sources, repository, playback, logs, factory, paths, context, progress, port, authorizations,
         ioDispatcher = dispatcher,
     )
-    private val row = VideoItemEntity(id = 7, syncRelationId = 1L, relativePath = "a.mp4", fileName = "a.mp4", fileSize = 10)
-    private val deleteBoth = SyncAction(SyncActionType.DELETE_BOTH, row.relativePath, row.fileSize)
+    protected val row = VideoItemEntity(
+        id = 7, syncRelationId = 1L, relativePath = "a.mp4", fileName = "a.mp4", fileSize = 10,
+    )
+    protected val deleteBoth = SyncAction(SyncActionType.DELETE_BOTH, row.relativePath, row.fileSize)
 
     @Before
     fun setUp() {
         val relation = SyncRelation(id = 1, name = "r", syncSourceId = 2, remotePath = "/", localBasePath = "")
-        val source = SyncSource(id = 2, name = "s", protocol = SyncProtocol.SMB, host = "h", port = 445, username = "u", password = "p")
+        val source = SyncSource(
+            id = 2, name = "s", protocol = SyncProtocol.SMB, host = "h", port = 445, username = "u", password = "p",
+        )
         coEvery { relations.getById(1) } returns relation
         coEvery { sources.getById(2) } returns source
         coEvery { sources.getByIdWithRevision(2) } coAnswers { source to revision }
         coEvery { pending.replaceForRelation(1, any()) } coAnswers {
-            persisted = secondArg<List<PendingSyncActionEntity>>().map { it.copy(id = ++nextRowId) }
+            persisted = secondArg<List<PendingSyncActionEntity>>().map { entry -> entry.copy(id = ++nextRowId) }
         }
         coEvery { pending.getByRelationId(1) } coAnswers { persisted }
         coEvery { pending.deleteByRelationId(1) } coAnswers { persisted = emptyList() }
@@ -89,9 +94,136 @@ class SyncRemovalIntentTest {
         coEvery { playback.getByVideoId(row.id) } returns PlaybackRecordEntity(videoItemId = row.id, isTrashed = true)
         // 合并扫描（阶段 2）每次 dry run 都读回收站集合；默认空，需要回收站场景的用例自行覆盖。
         coEvery { playback.getTrashed() } returns emptyList()
-        authorizations.add(deleteBoth, DeleteAuthorization(DeleteEndpoint.from(source, "revision", relation), row, "a.mp4", "scan"))
+        authorizations.add(
+            deleteBoth, DeleteAuthorization(DeleteEndpoint.from(source, "revision", relation), row, "a.mp4", "scan"),
+        )
     }
 
+    protected fun snapshot(row: VideoItemEntity, dataset: String? = null): RemovalSnapshot =
+        (classifyRemovalRef(row, dataset) as RefResolution.Ready).snapshot
+
+    protected fun stubMirror(local: VideoItemEntity = row, dataset: String? = null) {
+        coEvery { repository.getBySyncRelationId(1) } returns listOf(local, keptLocal)
+        coEvery { port.probeFinalized(local.id, local.fileSize) } returns MediaProbeState.VALID
+        coEvery { port.probeFinalized(keptLocal.id, keptLocal.fileSize) } returns MediaProbeState.VALID
+        coEvery { port.resolveRemovalRef(local.id) } returns RefResolution.Ready(snapshot(local, dataset))
+        every { port.isVolumeAvailable(local.volumeId) } returns true
+        coEvery { port.snapshotDefaultVolume() } returns SyncVolumeTarget.INTERNAL
+        // ADR-052：远端仍有一个已同步的媒体（根索引非空），待删行才可被证明缺席；删除不再看 probePresence。
+        coEvery { client.listFiles("/") } returns listOf(keptRemote)
+    }
+
+    protected suspend fun queue(review: DryRunResult, confirmed: Boolean = true): RunKey {
+        val key = RunKey(1)
+        val task = PendingSyncTask(1, "r", "", review.toDownload, review.toDelete)
+        task.runKey = key
+        if (confirmed) {
+            task.confirmedPlan = ConfirmedMirrorPlan(
+                1, 1, checkNotNull(review.evidence), review.toDownload + review.toDelete,
+            )
+        }
+        engine.setPendingTask(task)
+        return key
+    }
+
+    protected fun counts(key: RunKey): RunCounts = checkNotNull(engine.runReceipts.value[key.relationId]).counts
+
+    protected fun verifyNoDestructiveCalls() {
+        coVerify(exactly = 0) {
+            port.removeConfirmedFiles(any())
+            port.removeLocalFiles(any(), any())
+            repository.deleteMediaRecord(any())
+            client.quarantineAndDelete(any(), any(), any(), any(), any())
+        }
+    }
+}
+
+internal class MirrorRemovalAuditTest : RemovalFixture() {
+    @Test
+    fun mirrorAuditFlushesInBatchesOf64AndOne() = runTest(dispatcher) {
+        val rows = (1..65).map { row.copy(id = it.toLong(), relativePath = "$it.mp4", fileName = "$it.mp4") }
+        rows.forEach { stubMirror(it) }
+        coEvery { repository.getBySyncRelationId(1) } returns rows + keptLocal
+        coEvery { port.removeConfirmedFiles(any()) } returns DeleteOutcome.Removed
+        coEvery { repository.deleteMediaRecord(any()) } returns Unit
+        val batches = mutableListOf<List<SyncLogEntity>>()
+        coEvery { logs.logAll(any()) } coAnswers { batches.add(firstArg<List<SyncLogEntity>>().toList()) }
+        val key = queue(engine.dryRunReview(1))
+        batches.clear()
+
+        assertTrue(engine.consumeAndExecute(key).second)
+
+        val audit = batches.map { batch ->
+            batch.filter { it.action == "DELETE_LOCAL" && !it.dryRun }
+        }.filter { it.isNotEmpty() }
+        assertEquals(listOf(64, 1), audit.map { it.size })
+        assertTrue(audit.flatten().all {
+            it.relativePath.isEmpty() && it.fileSize == row.fileSize && it.status == "SUCCESS"
+        })
+    }
+
+    @Test
+    fun mirrorAuditFailureDoesNotChangeCommittedOutcome() = runTest(dispatcher) {
+        stubMirror()
+        val key = queue(engine.dryRunReview(1))
+        coEvery { logs.logAll(any()) } throws IllegalStateException()
+        coEvery { port.removeConfirmedFiles(any()) } returns DeleteOutcome.Removed
+        coEvery { repository.deleteMediaRecord(row.id) } returns Unit
+
+        assertTrue(engine.consumeAndExecute(key).second)
+        assertEquals(1, counts(key).done)
+        coVerify { logs.logAll(match { entries -> entries.any { it.action == "DELETE_LOCAL" && !it.dryRun } }) }
+    }
+
+    @Test
+    fun mirrorAuditResourceFailureDoesNotStopNextRemoval() = runTest(dispatcher) {
+        val next = row.copy(id = 8, relativePath = "b.mp4", fileName = "b.mp4")
+        stubMirror(row)
+        stubMirror(next)
+        coEvery { repository.getBySyncRelationId(1) } returns listOf(row, next, keptLocal)
+        val key = queue(engine.dryRunReview(1))
+        val code = SyncErrorCode.STORAGE_ERROR
+        every { context.getString(syncErrorResources(code).message) } throws IllegalStateException()
+        coEvery { port.removeConfirmedFiles(any()) } answers {
+            if (firstArg<RemovalSnapshot>().ref.id == row.id) DeleteOutcome.Failed(code) else DeleteOutcome.Removed
+        }
+        coEvery { repository.deleteMediaRecord(next.id) } returns Unit
+
+        assertFalse(engine.consumeAndExecute(key).second)
+        assertEquals(1, counts(key).done)
+        assertEquals(1, counts(key).uncertain)
+        coVerify(exactly = 1) { repository.deleteMediaRecord(next.id) }
+        coVerify { logs.logAll(match { batch ->
+            batch.map { it.status } == listOf("FAILED", "SUCCESS") && batch.first().errorMessage == null
+        }) }
+    }
+
+    @Test
+    fun mirrorAuditCancellationPreservesPrimaryError() = runTest(dispatcher) {
+        val next = row.copy(id = 8, relativePath = "b.mp4", fileName = "b.mp4")
+        stubMirror(row)
+        stubMirror(next)
+        coEvery { repository.getBySyncRelationId(1) } returns listOf(row, next, keptLocal)
+        val key = queue(engine.dryRunReview(1))
+        val primary = AssertionError()
+        val cancellation = CancellationException()
+        coEvery { port.removeConfirmedFiles(any()) } answers {
+            if (firstArg<RemovalSnapshot>().ref.id == next.id) throw primary
+            DeleteOutcome.Removed
+        }
+        coEvery { repository.deleteMediaRecord(row.id) } returns Unit
+        coEvery { logs.logAll(any()) } throws cancellation
+
+        // The pipeline converts the winning Error to a failed run, while cancellation would escape.
+        assertFalse(engine.consumeAndExecute(key).second)
+        // withContext may recover the stack by copying the cancellation with its original cause.
+        val suppressed = primary.suppressed.single()
+        assertTrue(suppressed is CancellationException)
+        assertSame(cancellation, generateSequence(suppressed) { it.cause }.last())
+    }
+}
+
+internal class SyncRemovalIntentTest : RemovalFixture() {
     @Test
     fun remoteFailureSkipsLocal() = runTest(dispatcher) {
         coEvery { client.quarantineAndDelete(any(), any(), any(), any(), any()) } throws SyncException(SyncErrorCode.REMOTE_DELETE_FAILED, SyncOperation.DELETE)
@@ -159,42 +291,6 @@ class SyncRemovalIntentTest {
         coVerify(exactly = 0) { repository.deleteMediaRecord(any()) }
     }
 
-    private fun snapshot(row: VideoItemEntity, dataset: String? = null): RemovalSnapshot =
-        (classifyRemovalRef(row, dataset) as RefResolution.Ready).snapshot
-
-    private fun stubMirror(local: VideoItemEntity = row, dataset: String? = null) {
-        coEvery { repository.getBySyncRelationId(1) } returns listOf(local, keptLocal)
-        coEvery { port.probeFinalized(local.id, local.fileSize) } returns MediaProbeState.VALID
-        coEvery { port.probeFinalized(keptLocal.id, keptLocal.fileSize) } returns MediaProbeState.VALID
-        coEvery { port.resolveRemovalRef(local.id) } returns RefResolution.Ready(snapshot(local, dataset))
-        every { port.isVolumeAvailable(local.volumeId) } returns true
-        coEvery { port.snapshotDefaultVolume() } returns SyncVolumeTarget.INTERNAL
-        // ADR-052：远端仍有一个已同步的媒体（根索引非空），待删行才可被证明缺席；删除不再看 probePresence。
-        coEvery { client.listFiles("/") } returns listOf(keptRemote)
-    }
-
-    private suspend fun queue(review: DryRunResult, confirmed: Boolean = true): RunKey {
-        val key = RunKey(1)
-        val task = PendingSyncTask(1, "r", "", review.toDownload, review.toDelete)
-        task.runKey = key
-        if (confirmed) {
-            task.confirmedPlan = ConfirmedMirrorPlan(1, 1, checkNotNull(review.evidence), review.toDownload + review.toDelete)
-        }
-        engine.setPendingTask(task)
-        return key
-    }
-
-    private fun counts(key: RunKey): RunCounts = checkNotNull(engine.runReceipts.value[key.relationId]).counts
-
-    private fun verifyNoDestructiveCalls() {
-        coVerify(exactly = 0) {
-            port.removeConfirmedFiles(any())
-            port.removeLocalFiles(any(), any())
-            repository.deleteMediaRecord(any())
-            client.quarantineAndDelete(any(), any(), any(), any(), any())
-        }
-    }
-
     @Test
     fun mirrorUsesExactLocalSnapshotOnly() = runTest(dispatcher) {
         stubMirror()
@@ -246,6 +342,11 @@ class SyncRemovalIntentTest {
             assertEquals(1, engine.progress.value.completedFiles)
             assertEquals(if (inFileOperation) 1 else 0, counts(key).uncertain)
             assertEquals(if (inFileOperation) 0 else 1, counts(key).notStarted)
+        }
+        coVerify(exactly = 2) {
+            logs.logAll(match { entries ->
+                entries.any { it.action == "DELETE_LOCAL" && !it.dryRun && it.status == "SUCCESS" }
+            })
         }
         coVerify(exactly = 2) { repository.deleteMediaRecord(row.id) }
         coVerify(exactly = 0) { repository.deleteMediaRecord(next.id) }

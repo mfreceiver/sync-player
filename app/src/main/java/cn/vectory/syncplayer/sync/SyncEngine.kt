@@ -5,6 +5,7 @@ import cn.vectory.syncplayer.data.local.ScanStagingStore
 import cn.vectory.syncplayer.data.local.dao.PendingSyncActionDao
 import cn.vectory.syncplayer.data.local.dao.VideoItemDao
 import cn.vectory.syncplayer.data.local.entity.PendingSyncActionEntity
+import cn.vectory.syncplayer.data.local.entity.SyncLogEntity
 import cn.vectory.syncplayer.data.model.SyncAction
 import cn.vectory.syncplayer.data.model.SyncActionType
 import cn.vectory.syncplayer.data.model.SyncOutcome
@@ -652,55 +653,69 @@ class SyncEngine @Inject constructor(
         configuration: VerifiedMirrorConfiguration,
         result: MirrorRemovalResult,
     ) {
+        val audit = MirrorRemovalAudit(syncLogRepository, context)
+        CleanupBoundary.withCleanup("DELETE_LOCAL audit", close = audit::flush) {
+            try {
+                executeMirrorRemovals(plan, configuration, result, audit)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                result.code = (e as? SyncException)?.code ?: SyncErrorCode.UNKNOWN
+                result.held = plan.localMirrorRemovals.size - result.done - result.uncertain
+            }
+        }
+        currentCoroutineContext().ensureActive()
+    }
+
+    private suspend fun executeMirrorRemovals(
+        plan: ConfirmedMirrorPlan,
+        configuration: VerifiedMirrorConfiguration,
+        result: MirrorRemovalResult,
+        audit: MirrorRemovalAudit,
+    ) {
         val scope = plan.preview.scope
         val snapshots = plan.localMirrorRemovals
-        try {
-            if (!SyncConfigurationWrites.mutex.withLock { configuration.isCurrent() }) {
+        if (!SyncConfigurationWrites.mutex.withLock { configuration.isCurrent() }) {
+            result.held = snapshots.size
+            result.code = SyncErrorCode.SCAN_INCOMPLETE
+            return
+        }
+        remoteScanner.withCompleteRoot(scope) { root ->
+            if (plan.rows.any { it.action.type == SyncActionType.DOWNLOAD && !root.matchesDownload(it.action) }) {
                 result.held = snapshots.size
                 result.code = SyncErrorCode.SCAN_INCOMPLETE
-                return
+                return@withCompleteRoot
             }
-            remoteScanner.withCompleteRoot(scope) { root ->
-                if (plan.rows.any { it.action.type == SyncActionType.DOWNLOAD && !root.matchesDownload(it.action) }) {
-                    result.held = snapshots.size
-                    result.code = SyncErrorCode.SCAN_INCOMPLETE
-                    return@withCompleteRoot
-                }
-                // ADR-052 空列表保护：尾扫没有看到任何远端媒体文件（含「计划覆盖该关系全部 READY 行」
-                // 的整库移除形态）时不提交任何镜像删除——空列表不是缺席证明。
-                if (root.isEmpty) {
-                    result.held = snapshots.size
-                    result.code = SyncErrorCode.SCAN_INCOMPLETE
-                    return@withCompleteRoot
-                }
-                for ((path, expected) in snapshots) {
-                    currentCoroutineContext().ensureActive()
-                    val remotePath = storagePaths.toPathUnderBase(scope.endpoint.localRoot, path)
-                    if (storagePaths.toLocalRelativePath(scope.endpoint.localRoot, remotePath) != path) {
-                        result.held++
-                        continue
-                    }
-                    val presence = root.presence(remotePath)
-                    if (presence != RemotePresence.ProvenAbsent) {
-                        if (presence is RemotePresence.Unknown) result.code = presence.code
-                        result.held++
-                        continue
-                    }
-                    when (val outcome = commitMirrorRemoval(configuration, expected, result)) {
-                        is DeleteOutcome.Failed -> logMirrorRemoval(expected, "FAILED", outcome.code)
-                        DeleteOutcome.AlreadyMissing, DeleteOutcome.Removed -> {
-                            progressPublisher.markDeleted(path)
-                            logMirrorRemoval(expected, "SUCCESS")
-                        }
-                        else -> Unit
-                    }
-                }
+            // ADR-052 空列表保护：尾扫没有看到任何远端媒体文件（含「计划覆盖该关系全部 READY 行」
+            // 的整库移除形态）时不提交任何镜像删除——空列表不是缺席证明。
+            if (root.isEmpty) {
+                result.held = snapshots.size
+                result.code = SyncErrorCode.SCAN_INCOMPLETE
+                return@withCompleteRoot
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            result.code = (e as? SyncException)?.code ?: SyncErrorCode.UNKNOWN
-            result.held = snapshots.size - result.done - result.uncertain
+            for ((path, expected) in snapshots) {
+                currentCoroutineContext().ensureActive()
+                val remotePath = storagePaths.toPathUnderBase(scope.endpoint.localRoot, path)
+                if (storagePaths.toLocalRelativePath(scope.endpoint.localRoot, remotePath) != path) {
+                    result.held++
+                    continue
+                }
+                val presence = root.presence(remotePath)
+                if (presence != RemotePresence.ProvenAbsent) {
+                    if (presence is RemotePresence.Unknown) result.code = presence.code
+                    result.held++
+                    continue
+                }
+                when (val outcome = commitMirrorRemoval(configuration, expected, result)) {
+                    is DeleteOutcome.Failed -> audit.add(expected, "FAILED", outcome.code)
+                    DeleteOutcome.AlreadyMissing, DeleteOutcome.Removed -> {
+                        audit.add(expected, "SUCCESS")
+                        progressPublisher.markDeleted(path)
+                    }
+                    else -> Unit
+                }
+                audit.flushIfFull()
+            }
         }
     }
 
@@ -759,23 +774,6 @@ class SyncEngine @Inject constructor(
             }
         }
         outcome
-    }
-
-    private suspend fun logMirrorRemoval(snapshot: RemovalSnapshot, status: String, code: SyncErrorCode? = null) {
-        try {
-            syncLogRepository.log(
-                action = "DELETE_LOCAL",
-                relativePath = "",
-                status = status,
-                dryRun = false,
-                fileSize = snapshot.ref.plainSize,
-                errorMessage = code?.let { syncErrorMessage(SyncException(it, SyncOperation.DELETE), context) },
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            DebugLogger.w("SyncEngine", SyncSafeLog.failure("DELETE_LOCAL audit", e))
-        }
     }
 
     fun resetProgress() {
@@ -973,5 +971,41 @@ private fun combineDeleteBothCounts(
             notStarted = task.actionCount,
             code = deleteCounts.code,
         )
+    }
+}
+
+private class MirrorRemovalAudit(
+    private val logs: SyncLogRepository,
+    private val context: Context,
+) {
+    private val pending = mutableListOf<SyncLogEntity>()
+
+    suspend fun add(snapshot: RemovalSnapshot, status: String, code: SyncErrorCode? = null) {
+        var message: String? = null
+        if (code != null) {
+            CleanupBoundary.finish(null, "DELETE_LOCAL audit") {
+                message = syncErrorMessage(SyncException(code, SyncOperation.DELETE), context)
+            }
+        }
+        pending.add(
+            SyncLogEntity(
+                action = "DELETE_LOCAL", relativePath = "", status = status, dryRun = false,
+                fileSize = snapshot.ref.plainSize,
+                errorMessage = message,
+            )
+        )
+    }
+
+    suspend fun flushIfFull() {
+        if (pending.size < DELETE_AUDIT_LOG_FLUSH_THRESHOLD) return
+        CleanupBoundary.finish(null, "DELETE_LOCAL audit") { flush() }
+        currentCoroutineContext().ensureActive()
+    }
+
+    suspend fun flush() {
+        if (pending.isEmpty()) return
+        val batch = pending.toList()
+        pending.clear()
+        withContext(NonCancellable) { logs.logAll(batch) }
     }
 }
