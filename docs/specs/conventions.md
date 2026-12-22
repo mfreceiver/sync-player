@@ -23,6 +23,8 @@
 
 ## Database
 
+播放进度保存通过 DAO 事务仅更新进度及完成状态；缺失记录时创建，避免覆盖并发更新的回收状态。图片查看器共用此入口。
+
 - Room，schema **v6**，`exportSchema=true`（schema 导出到 `app/schemas/`）。KSP arg `room.schemaLocation=$projectDir/schemas`。
 - **破坏性迁移**：`fallbackToDestructiveMigration(dropAllTables=true)` —— v1 clean-start app；破坏性 schema 变更重建 DB（个人使用，用户重装/重同步）。不要无深思熟虑就加非破坏性迁移。
 - **优化**：用 `parentPath` 索引列做高速文件夹浏览，而非 `LIKE` 子串。
@@ -51,10 +53,10 @@
 - Media3 ExoPlayer，保留手势控制：全画面滑动 seek/音量/亮度、长按 2x、双击四区动作。
 - 视觉方向为“聚焦极光”：黑色视频画布、上下 10% 极光带、`#64B5F6 → #9575CD` 激活渐变；播放器专用 token 不跟随动态主题色。
 - Top bar 仅含退出和文件名；不放回收按钮。
-- 底部 toolbar 为设置、快退 10 秒、播放暂停、快进 10 秒、旋转五枚圆钮；播放暂停居中且为 64dp，其他按钮为 48dp；controls 可见时即显示（FULLSCREEN 态同样适用，不再隐藏）。
-- 速度（1x/1.5x/2x）在底部设置胶囊中选择；长按屏幕仍临时 2x，跨视频保持，退出重置。
+- 底部 toolbar 可用宽度不足 400dp 时为上一部、快退 10 秒、播放暂停、快进 10 秒、下一部（导航动作按可用性展示），设置与旋转移至上方；宽屏合并成一行；快进快退使用 10 秒图标。播放暂停居中且为 64dp，其他按钮为 48dp；controls 可见时即显示（FULLSCREEN 态同样适用，不再隐藏）。
+- 速度（1x/1.5x/2x）在时间旁或底部设置胶囊中选择；长按屏幕仍临时 2x，跨视频保持，退出重置。
 - 方向切换位于底部设置胶囊：ROTATION（跟随系统方向）↔ FULLSCREEN（匹配视频方向）；跨视频保持，退出重置。
-- 回收/恢复入口位于底部设置胶囊的末行；原有屏幕中下双击快捷回收和成功后的撤销 Snackbar 保持不变。
+- 回收/恢复入口位于底部设置胶囊的末行；中下双击快捷回收写入成功才提示，撤销绑定原视频，同一视频写入中忽略重复请求且设置入口不保持等待；成功撤销后刷新对应视频的回收状态，旧读取不得覆盖较新的结果。首次手势提示关闭后记住已读状态。
 - 进度区的可见轨道为 4dp，但触摸区域至少 48dp（`AuroraProgressTouchHeight`）；向下拖动按 1x、1/4、1/10 降低定位速度，精细定位显示缩略图、±30 秒标尺和当前增量。粗预览（手势/进度条 seek）水平跟随进度条滑块，并在视口安全边缘内约束（不遮出界；RTL 为已知残余风险，按 LTR 绝对坐标计算）。
 - Overlays 仍是 icon+text pill（音量、亮度、速度、回收 IN/OUT、上一个/下一个、方向），改为渐变描边 Aurora 样式。
 - 播放器内系统状态栏始终隐藏。`progressAlwaysVisible`：无 seek 且进度区未激活时显示 1dp 渐变进度线，任一 seek 进行时由 48dp 触控高度的活动进度区替代（两种模式一致）。FULLSCREEN：顶行（退出+文件名）恒显；入场默认隐藏完整 controls（原子置 isFullscreen=true+showControls=false），单击画面切换完整底部控制区，controls 不自动隐藏。非 FULLSCREEN 态 controls 可见时显示完整进度区和圆钮，controls 隐藏时保留 1dp 进度线。

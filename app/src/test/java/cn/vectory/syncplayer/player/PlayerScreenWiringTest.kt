@@ -65,6 +65,7 @@ class PlayerScreenWiringTest {
 
     @Before
     fun setUp() {
+        composeRule.activity.getSharedPreferences("player_guide", 0).edit().putBoolean("read", true).commit()
         exoPlayer = mockk(relaxed = true)
         viewModel = mockk(relaxed = true)
         addedListeners.clear()
@@ -92,6 +93,36 @@ class PlayerScreenWiringTest {
                 createPlayer = { exoPlayer },
             )
         }
+    }
+
+    @Test
+    fun `dragging hides elapsed time while preview shows the target`() {
+        showVideo(7L)
+        composeRule.onNodeWithTag("player_elapsed_time").assertExists()
+        seekPresentation.value = SeekPresentation(
+            phase = SeekPhase.Dragging, input = SeekInput.Track, targetMs = 20_000L
+        )
+        uiState.value = uiState.value.copy(isUserSeeking = true)
+        composeRule.onNodeWithTag("player_elapsed_time").assertDoesNotExist()
+        composeRule.onNodeWithTag("player_aurora_progress_zone").assertExists()
+    }
+
+    @Test
+    fun `gesture seeking with hidden controls does not show speed shortcut`() {
+        showVideo(7L)
+        uiState.value = uiState.value.copy(showControls = false)
+        gestureSeekState.value = gestureSeekState.value.copy(isSeeking = true)
+        composeRule.onNodeWithTag("player_aurora_progress_zone").assertExists()
+        composeRule.onNodeWithTag("player_speed_shortcut").assertDoesNotExist()
+    }
+
+    @Test
+    fun `speed shortcut applies selection and closes menu`() {
+        showVideo(7L)
+        composeRule.onNodeWithTag("player_speed_shortcut").performClick()
+        composeRule.onNodeWithTag("player_speed_option_1.5").performClick()
+        verify(exactly = 1) { viewModel.setPlaybackSpeed(1.5f) }
+        composeRule.onNodeWithTag("player_speed_option_1.5").assertDoesNotExist()
     }
 
     @Test
@@ -282,7 +313,7 @@ class PlayerScreenWiringTest {
     @Test
     fun `undo action targets the video captured at toggle time`() {
         showVideo(7L)
-        every { viewModel.toggleTrashed(any()) } answers { firstArg<(Long) -> Unit>().invoke(7L) }
+        every { viewModel.toggleTrashed(any()) } answers { firstArg<(Long) -> Unit>().invoke(7L); true }
         coEvery { viewModel.undoDelete(any()) } returns UndoResult.Success
         openSettingsPanel()
         // The recycle row sits below the fold of the panel on a small screen.

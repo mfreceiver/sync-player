@@ -27,6 +27,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.isActive
@@ -503,51 +504,58 @@ class PlayerViewModel @Inject constructor(
         progressSaveChannel.trySend(PendingProgressSave(targetId, position, duration))
     }
 
-    /**
-     * Toggle trashed flag with undo support. [onSuccess] receives the video id captured at
-     * call time — the caller uses it as the undo Snackbar's `expectedId` so a stale Snackbar
-     * (after switching to the next video) never undoes a newer toggle on the new media.
-     *
-     * The playback-record refresh is launched separately in `viewModelScope` and only updates
-     * `state.playbackRecord` if the currently-loaded video still matches [videoId] — switching
-     * to the next item before the refresh completes will NOT overwrite the new item's record.
-     *
-     * A failed toggle publishes an error event and never invokes [onSuccess].
-     * CancellationException is propagated, never swallowed.
-     */
-    fun toggleTrashed(onSuccess: (Long) -> Unit = {}) {
-        val videoId = _uiState.value.videoItem?.id ?: return
-        playbackUndo.performTrashToggleNoGuard(videoId, viewModelScope, undoDeleteErrorFlow) {
-            // Refresh the playback record only if the user is still on this video.
-            viewModelScope.launch {
-                try {
-                    val record = playbackRepository.getByVideoId(videoId)
-                    _uiState.update { state ->
-                        if (state.videoItem?.id == videoId) {
-                            state.copy(playbackRecord = record)
-                        } else {
-                            // Switched to another video — do NOT overwrite the new item's record.
-                            state
-                        }
+    private val trashTogglesInFlight = mutableSetOf<Long>()
+    private val trashRefreshGeneration = AtomicLong(0L)
+
+    /** Returns whether the captured video's toggle was accepted. */
+    fun toggleTrashed(onSuccess: (Long) -> Unit = {}): Boolean {
+        val videoId = _uiState.value.videoItem?.id ?: return false
+        if (!trashTogglesInFlight.add(videoId)) return false
+        viewModelScope.launch {
+            try {
+                coroutineScope {
+                    playbackUndo.performTrashToggleNoGuard(videoId, this, undoDeleteErrorFlow) {
+                        val generation = trashRefreshGeneration.incrementAndGet()
+                        viewModelScope.launch { refreshTrashRecord(videoId, generation) }
+                        onSuccess(videoId)
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.e(TAG, "Failed to refresh playback record after toggle: ${safeErrorDetail(e)}")
+                }
+            } finally {
+                trashTogglesInFlight.remove(videoId)
+            }
+        }
+        return true
+    }
+
+    private suspend fun refreshTrashRecord(videoId: Long, generation: Long) {
+        try {
+            val loadAtStart = loadGeneration.get()
+            val record = playbackRepository.getByVideoId(videoId)
+            _uiState.update { state ->
+                if (state.videoItem?.id == videoId && trashRefreshGeneration.get() == generation &&
+                    loadGeneration.get() == loadAtStart
+                ) {
+                    state.copy(playbackRecord = record)
+                } else {
+                    state
                 }
             }
-            // Surface the captured id (NOT the current state's id) so a stale Snackbar can never
-            // undo a newer toggle on a different video.
-            onSuccess(videoId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to refresh playback record after trash operation: ${safeErrorDetail(e)}")
         }
     }
 
-    /**
-     * Undo the most recent delete operation (trash toggle).
-     * @param expectedId If provided, only undo if the current pending operation matches this id.
-     * Returns the result so the caller can show appropriate feedback.
-     */
-    suspend fun undoDelete(expectedId: Long? = null): UndoResult = playbackUndo.undo(expectedId)
+    suspend fun undoDelete(expectedId: Long? = null): UndoResult {
+        val videoId = expectedId ?: _uiState.value.videoItem?.id
+        val result = playbackUndo.undo(expectedId)
+        if (result == UndoResult.Success && videoId != null) {
+            val generation = trashRefreshGeneration.incrementAndGet()
+            refreshTrashRecord(videoId, generation)
+        }
+        return result
+    }
 
     fun consumeRestorePosition(videoId: Long): Long {
         // 1. Pending restore set on loadVideo commit (matches requested videoId)

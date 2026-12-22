@@ -145,13 +145,13 @@ internal fun createGestureListener(
                 DoubleTapZone.CENTER_BOTTOM -> {
                     if (s.quickRecycle) {
                         val wasTrashed = s.playbackRecord?.isTrashed ?: false
-                        viewModel.showOverlay(PlayerOverlay.TrashAction(!wasTrashed))
                         // Defer the Snackbar trigger until the async toggle succeeds.
                         // The callback receives the FIXED video id captured at call time —
                         // even if the user double-taps "next" before the toggle completes,
                         // pendingUndoId will hold the original video, so the Snackbar can
                         // never undo a toggle on the new (different) video.
                         viewModel.toggleTrashed { completedId ->
+                            viewModel.showOverlay(PlayerOverlay.TrashAction(!wasTrashed))
                             pendingUndoId.value = completedId
                             pendingUndoTrigger.intValue++
                         }

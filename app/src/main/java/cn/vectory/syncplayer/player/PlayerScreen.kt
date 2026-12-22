@@ -1,6 +1,8 @@
 package cn.vectory.syncplayer.player
 
 import android.content.Context
+import cn.vectory.syncplayer.R
+import androidx.compose.ui.res.stringResource
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -310,6 +312,22 @@ internal fun PlayerScreen(
     )
 
     var showSettingsPopup by remember { mutableStateOf(false) }
+    val guidePreferences = remember(context) { context.getSharedPreferences("player_guide", Context.MODE_PRIVATE) }
+    var showGestureGuide by remember { mutableStateOf(!guidePreferences.getBoolean("read", false)) }
+    if (showGestureGuide) {
+        val dismissGuide = {
+            guidePreferences.edit().putBoolean("read", true).apply()
+            showGestureGuide = false
+        }
+        AlertDialog(
+            onDismissRequest = dismissGuide,
+            title = { Text(stringResource(R.string.player_gesture_guide_title)) },
+            text = { Text(stringResource(R.string.player_gesture_guide_body)) },
+            confirmButton = {
+                TextButton(onClick = dismissGuide) { Text(stringResource(R.string.player_gesture_guide_close)) }
+            },
+        )
+    }
     val previewExtractor = remember { SeekPreviewExtractor(context) }
     DisposableEffect(previewExtractor) {
         onDispose {

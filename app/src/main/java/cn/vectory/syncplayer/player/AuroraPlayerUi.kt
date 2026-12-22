@@ -67,8 +67,9 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.MoreHoriz
@@ -81,6 +82,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -466,7 +469,25 @@ internal fun AuroraBottomArea(
             .padding(horizontal = AuroraTokens.AuroraEdgePadding),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        if (visibility.showControlRow) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (maxWidth < 400.dp) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        AuroraControlButton(
+                            AuroraTokens.AuroraControlSize, Icons.Filled.Settings,
+                            stringResource(R.string.player_a11y_open_settings), onOpenSettings,
+                            Modifier.testTag("player_aurora_open_settings"),
+                        )
+                        AuroraControlButton(
+                            AuroraTokens.AuroraControlSize, Icons.Filled.ScreenRotation,
+                            stringResource(R.string.player_a11y_rotation), onRotate,
+                        )
+                    }
+                }
+            }
+        }
         if (visibility.showProgressZone) {
+            AuroraTimeAndSpeed(viewModel, durationMs, visibility.showControlRow)
             AuroraProgressZone(viewModel, exoPlayer, seekSource, durationMs, gesturePositionMs)
         }
         if (visibility.showProgressZone && visibility.showControlRow) {
@@ -491,6 +512,56 @@ internal fun AuroraBottomArea(
 }
 
 @Composable
+private fun AuroraTimeAndSpeed(viewModel: PlayerViewModel, durationMs: Long, showControls: Boolean) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val position by viewModel.currentPosition.collectAsStateWithLifecycle()
+    val presentation by viewModel.seekPresentation.collectAsStateWithLifecycle()
+    var speedMenu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (presentation.phase != SeekPhase.Dragging) {
+            Text(
+                "${formatDuration(position.coerceIn(0L, durationMs.coerceAtLeast(0L)))} / " +
+                    formatDuration(durationMs.coerceAtLeast(0L)),
+                color = AuroraTokens.AuroraText,
+                modifier = Modifier.weight(1f).testTag("player_elapsed_time"),
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+        if (showControls) Box {
+            Text(
+                stringResource(R.string.player_speed_multiplier, formatSpeedMultiplier(state.playbackSpeed)),
+                Modifier.testTag("player_speed_shortcut").clickable { speedMenu = true }.padding(8.dp),
+                color = AuroraTokens.AuroraText,
+            )
+            DropdownMenu(expanded = speedMenu, onDismissRequest = { speedMenu = false }) {
+                listOf(1f, 1.5f, 2f).forEach { speed ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(stringResource(R.string.player_speed_multiplier, formatSpeedMultiplier(speed)))
+                        },
+                        onClick = { viewModel.setPlaybackSpeed(speed); speedMenu = false },
+                        modifier = Modifier.testTag("player_speed_option_${formatSpeedMultiplier(speed)}"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberControlRevealStep(): Int {
+    var revealStep by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        for (step in 1..5) {
+            revealStep = step
+            delay(AuroraTokens.AuroraRevealStaggerMs.toLong())
+        }
+    }
+    return revealStep
+}
+
+@Composable
 internal fun AuroraControlRow(
     isPlaying: Boolean,
     onTogglePlay: () -> Unit,
@@ -501,59 +572,59 @@ internal fun AuroraControlRow(
     onPreviousVideo: (() -> Unit)? = null,
     onNextVideo: (() -> Unit)? = null,
 ) {
-    var revealPlay by remember { mutableStateOf(false) }
-    var revealBack by remember { mutableStateOf(false) }
-    var revealForward by remember { mutableStateOf(false) }
-    var revealSettings by remember { mutableStateOf(false) }
-    var revealRotate by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        revealPlay = true
-        delay(AuroraTokens.AuroraRevealStaggerMs.toLong())
-        revealBack = true
-        delay(AuroraTokens.AuroraRevealStaggerMs.toLong())
-        revealForward = true
-        delay(AuroraTokens.AuroraRevealStaggerMs.toLong())
-        revealSettings = true
-        delay(AuroraTokens.AuroraRevealStaggerMs.toLong())
-        revealRotate = true
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth().widthIn(max = AuroraTokens.AuroraControlRowMaxWidth),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AuroraControlSlot(AuroraTokens.AuroraControlSize, revealSettings) {
-            AuroraControlButton(
-                size = AuroraTokens.AuroraControlSize, icon = Icons.Filled.Settings,
-                description = stringResource(R.string.player_a11y_open_settings), onClick = onOpenSettings,
-                modifier = Modifier.testTag("player_aurora_open_settings"),
-            )
-        }
-        if (onPreviousVideo != null) {
-            AuroraControlSlot(AuroraTokens.AuroraControlSize, revealBack) {
-                AuroraControlButton(AuroraTokens.AuroraControlSize, Icons.Filled.SkipPrevious, stringResource(R.string.player_a11y_prev_video), onPreviousVideo)
-            }
-        }
-        AuroraControlSlot(AuroraTokens.AuroraControlSize, revealBack) {
-            AuroraControlButton(AuroraTokens.AuroraControlSize, Icons.Filled.FastRewind, stringResource(R.string.player_a11y_seek_backward_10s), onBack10)
-        }
-        AuroraControlSlot(AuroraTokens.AuroraPlaySize, revealPlay) {
-            AuroraPlayButton(isPlaying, onTogglePlay)
-        }
-        AuroraControlSlot(AuroraTokens.AuroraControlSize, revealForward) {
-            AuroraControlButton(AuroraTokens.AuroraControlSize, Icons.Filled.FastForward, stringResource(R.string.player_a11y_seek_forward_10s), onForward10)
-        }
-        if (onNextVideo != null) {
-            AuroraControlSlot(AuroraTokens.AuroraControlSize, revealForward) {
+    val revealStep = rememberControlRevealStep()
+    BoxWithConstraints(Modifier.fillMaxWidth().widthIn(max = AuroraTokens.AuroraControlRowMaxWidth)) {
+        val wide = maxWidth >= 400.dp
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (wide) AuroraControlSlot(AuroraTokens.AuroraControlSize, revealStep >= 4) {
                 AuroraControlButton(
-                    size = AuroraTokens.AuroraControlSize, icon = Icons.Filled.SkipNext,
-                    description = stringResource(R.string.player_a11y_next_video), onClick = onNextVideo,
-                    modifier = Modifier.testTag("player_aurora_next_video"),
+                    size = AuroraTokens.AuroraControlSize, icon = Icons.Filled.Settings,
+                    description = stringResource(R.string.player_a11y_open_settings), onClick = onOpenSettings,
+                    modifier = Modifier.testTag("player_aurora_open_settings"),
                 )
             }
-        }
-        AuroraControlSlot(AuroraTokens.AuroraControlSize, revealRotate) {
-            AuroraControlButton(AuroraTokens.AuroraControlSize, Icons.Filled.ScreenRotation, stringResource(R.string.player_a11y_rotation), onRotate)
+            if (onPreviousVideo != null) {
+                AuroraControlSlot(AuroraTokens.AuroraControlSize, revealStep >= 2) {
+                    AuroraControlButton(
+                        AuroraTokens.AuroraControlSize, Icons.Filled.SkipPrevious,
+                        stringResource(R.string.player_a11y_prev_video), onPreviousVideo,
+                    )
+                }
+            }
+            AuroraControlSlot(AuroraTokens.AuroraControlSize, revealStep >= 2) {
+                AuroraControlButton(
+                    AuroraTokens.AuroraControlSize, Icons.Filled.Replay10,
+                    stringResource(R.string.player_a11y_seek_backward_10s), onBack10,
+                )
+            }
+            AuroraControlSlot(AuroraTokens.AuroraPlaySize, revealStep >= 1) {
+                AuroraPlayButton(isPlaying, onTogglePlay)
+            }
+            AuroraControlSlot(AuroraTokens.AuroraControlSize, revealStep >= 3) {
+                AuroraControlButton(
+                    AuroraTokens.AuroraControlSize, Icons.Filled.Forward10,
+                    stringResource(R.string.player_a11y_seek_forward_10s), onForward10,
+                )
+            }
+            if (onNextVideo != null) {
+                AuroraControlSlot(AuroraTokens.AuroraControlSize, revealStep >= 3) {
+                    AuroraControlButton(
+                        size = AuroraTokens.AuroraControlSize, icon = Icons.Filled.SkipNext,
+                        description = stringResource(R.string.player_a11y_next_video), onClick = onNextVideo,
+                        modifier = Modifier.testTag("player_aurora_next_video"),
+                    )
+                }
+            }
+            if (wide) AuroraControlSlot(AuroraTokens.AuroraControlSize, revealStep >= 5) {
+                AuroraControlButton(
+                    AuroraTokens.AuroraControlSize, Icons.Filled.ScreenRotation,
+                    stringResource(R.string.player_a11y_rotation), onRotate,
+                )
+            }
         }
     }
 }
@@ -767,10 +838,12 @@ internal fun AuroraSettingsModal(
     onDismiss: () -> Unit,
     onDirectionChange: (Boolean) -> Unit,
     onSpeedChange: (Float) -> Unit,
-    onToggleTrash: ((Long) -> Unit) -> Unit,
+    onToggleTrash: ((Long) -> Unit) -> Boolean,
     onTrashSucceeded: (Long) -> Unit,
 ) {
-    var trashTogglePending by remember { mutableStateOf(false) }
+    val session = remember(visible, videoId) { Any() }
+    val currentSession by rememberUpdatedState(session)
+    var trashTogglePending by remember(session) { mutableStateOf(false) }
     var errorSequenceAtStart by remember { mutableStateOf<Long?>(null) }
     val openingVideoId = remember(visible) { videoId }
     LaunchedEffect(visible, showControls, videoId) {
@@ -850,10 +923,21 @@ internal fun AuroraSettingsModal(
                     AuroraRadioItem(isFullscreen, stringResource(R.string.player_a11y_fullscreen)) { onDirectionChange(true) }
                     HorizontalDivider(color = AuroraTokens.AuroraTrack)
                     Text(stringResource(R.string.player_settings_group_speed), color = AuroraTokens.AuroraTextSecondary, style = MaterialTheme.typography.labelMedium)
-                    AuroraRadioItem(playbackSpeed == 1f, stringResource(R.string.player_speed_value_1x)) { onSpeedChange(1f) }
-                    AuroraRadioItem(playbackSpeed == 1.5f, stringResource(R.string.player_speed_value_1_5x)) { onSpeedChange(1.5f) }
-                    AuroraRadioItem(playbackSpeed == 2f, stringResource(R.string.player_speed_value_2x)) { onSpeedChange(2f) }
+                    AuroraRadioItem(playbackSpeed == 1f, stringResource(R.string.player_speed_value_1x)) {
+                        onSpeedChange(1f); onDismiss()
+                    }
+                    AuroraRadioItem(playbackSpeed == 1.5f, stringResource(R.string.player_speed_value_1_5x)) {
+                        onSpeedChange(1.5f); onDismiss()
+                    }
+                    AuroraRadioItem(playbackSpeed == 2f, stringResource(R.string.player_speed_value_2x)) {
+                        onSpeedChange(2f); onDismiss()
+                    }
                     HorizontalDivider(color = AuroraTokens.AuroraTrack)
+                    Text(
+                        stringResource(R.string.player_settings_group_library),
+                        color = AuroraTokens.AuroraTextSecondary,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
                     val restore = isTrashed
                     val label = if (restore) stringResource(R.string.player_settings_restore) else stringResource(R.string.player_settings_recycle)
                     val description = if (restore) stringResource(R.string.player_a11y_restore_action) else stringResource(R.string.player_a11y_recycle_action)
@@ -868,11 +952,14 @@ internal fun AuroraSettingsModal(
                                 if (trashTogglePending || videoId == null) return@clickable
                                 trashTogglePending = true
                                 errorSequenceAtStart = errorSequence
-                                onToggleTrash { completedId ->
-                                    trashTogglePending = false
+                                val accepted = onToggleTrash { completedId ->
                                     onTrashSucceeded(completedId)
-                                    onDismiss()
+                                    if (currentSession === session) {
+                                        trashTogglePending = false
+                                        onDismiss()
+                                    }
                                 }
+                                if (!accepted) trashTogglePending = false
                             },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

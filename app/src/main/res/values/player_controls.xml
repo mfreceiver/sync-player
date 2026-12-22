@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_settings_group_library">视频管理</string>
+    <string name="player_gesture_guide_title">播放手势</string>
+    <string name="player_gesture_guide_body">横向滑动调整进度；左侧上下滑动调整亮度，右侧上下滑动调整音量。长按画面临时加速，松开恢复。双击画面两侧切换视频。</string>
+    <string name="player_gesture_guide_close">知道了</string>
+</resources>

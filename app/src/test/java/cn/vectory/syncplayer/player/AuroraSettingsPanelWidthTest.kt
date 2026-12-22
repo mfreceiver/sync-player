@@ -4,9 +4,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -77,7 +81,7 @@ class AuroraSettingsPanelWidthTest {
                         onDismiss = {},
                         onDirectionChange = {},
                         onSpeedChange = {},
-                        onToggleTrash = {},
+                        onToggleTrash = { false },
                         onTrashSucceeded = {},
                     )
                 }
@@ -128,6 +132,49 @@ class AuroraSettingsPanelWidthTest {
         rows.forEach { row ->
             assertEquals(expectedRowPx, row.toFloat(), 1.5f)
         }
+    }
+
+    @Test
+    fun `rejected trash request does not leave action disabled`() {
+        composeRule.setContent {
+            MaterialTheme {
+                AuroraSettingsModal(
+                    visible = true, isFullscreen = false, showControls = true, videoId = 1L,
+                    playbackSpeed = 1f, isTrashed = false, errorSequence = null,
+                    onDismiss = {}, onDirectionChange = {}, onSpeedChange = {},
+                    onToggleTrash = { false }, onTrashSucceeded = {},
+                )
+            }
+        }
+        composeRule.onNodeWithTag("player_aurora_recycle_action").performClick()
+        composeRule.onNodeWithTag("player_aurora_recycle_action").assertIsEnabled()
+    }
+
+    @Test
+    fun `old success cannot clear pending state or dismiss reopened settings`() {
+        val visible = mutableStateOf(true)
+        val callbacks = mutableListOf<(Long) -> Unit>()
+        var dismissals = 0
+        composeRule.setContent {
+            MaterialTheme {
+                AuroraSettingsModal(
+                    visible = visible.value, isFullscreen = false, showControls = true, videoId = 1L,
+                    playbackSpeed = 1f, isTrashed = false, errorSequence = null,
+                    onDismiss = { dismissals++ }, onDirectionChange = {}, onSpeedChange = {},
+                    onToggleTrash = { callbacks.add(it); true }, onTrashSucceeded = {},
+                )
+            }
+        }
+        val action = composeRule.onNodeWithTag("player_aurora_recycle_action")
+        action.performClick()
+        composeRule.runOnIdle { visible.value = false }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { visible.value = true }
+        composeRule.waitForIdle()
+        action.performClick()
+        composeRule.runOnIdle { callbacks.first()(1L) }
+        action.assertIsNotEnabled()
+        assertEquals(0, dismissals)
     }
 
     @Test

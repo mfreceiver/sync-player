@@ -132,7 +132,7 @@ internal fun PlayerSettingsModalHost(
     onDismiss: () -> Unit,
     onDirectionChange: (Boolean) -> Unit,
     onSpeedChange: (Float) -> Unit,
-    onToggleTrash: ((Long) -> Unit) -> Unit,
+    onToggleTrash: ((Long) -> Unit) -> Boolean,
     onTrashSucceeded: (Long) -> Unit,
 ) {
     AuroraSettingsModal(

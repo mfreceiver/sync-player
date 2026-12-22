@@ -7,12 +7,15 @@ import cn.vectory.syncplayer.data.repository.PlaybackRepository
 import cn.vectory.syncplayer.data.repository.UserPreferencesRepository
 import cn.vectory.syncplayer.data.repository.VideoRepository
 import cn.vectory.syncplayer.playback.queue.VideoQueue
+import cn.vectory.syncplayer.playback.actions.UndoResult
 import cn.vectory.syncplayer.playback.actions.PlaybackUndo
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,12 +23,15 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
 
@@ -178,6 +184,103 @@ class PlayerViewModelToggleTest {
             originalId,
             finalRecord?.videoItemId,
         )
+    }
+
+    @Test
+    fun `duplicate requests before completion invoke the toggle only once`() = runTest {
+        val vm = createVm()
+        coEvery { videoRepository.getById(100L) } returns videoEntity(100L)
+        coEvery { playbackRepository.getByVideoId(100L) } returns playbackRecord(100L, false)
+        vm.loadVideo(100L)
+        advanceUntilIdle()
+        assertTrue(vm.toggleTrashed())
+        assertFalse(vm.toggleTrashed())
+        advanceUntilIdle()
+        verify(exactly = 1) { playbackUndo.performTrashToggleNoGuard(100L, any(), any(), any()) }
+    }
+
+    @Test
+    fun `successful undo refreshes the current video record`() = runTest {
+        val vm = createVm()
+        coEvery { videoRepository.getById(100L) } returns videoEntity(100L)
+        coEvery { playbackRepository.getByVideoId(100L) } returns playbackRecord(100L, true)
+        coEvery { playbackUndo.undo(100L) } returns UndoResult.Success
+        vm.loadVideo(100L)
+        advanceUntilIdle()
+        coEvery { playbackRepository.getByVideoId(100L) } returns playbackRecord(100L, false)
+
+        assertEquals(UndoResult.Success, vm.undoDelete(100L))
+        advanceUntilIdle()
+        assertEquals(false, vm.uiState.value.playbackRecord?.isTrashed)
+    }
+
+    @Test
+    fun `undo refresh wins over an older delayed toggle refresh`() = runTest {
+        val vm = createVm()
+        coEvery { videoRepository.getById(100L) } returns videoEntity(100L)
+        coEvery { playbackRepository.getByVideoId(100L) } returns playbackRecord(100L, false)
+        vm.loadVideo(100L)
+        advanceUntilIdle()
+        val callback = slot<() -> Unit>()
+        every { playbackUndo.performTrashToggleNoGuard(any(), any(), any(), capture(callback)) } returns Unit
+        vm.toggleTrashed()
+        advanceUntilIdle()
+        val oldReadStarted = CompletableDeferred<Unit>()
+        val oldRead = CompletableDeferred<PlaybackRecordEntity>()
+        var reads = 0
+        coEvery { playbackRepository.getByVideoId(100L) } coAnswers {
+            if (reads++ == 0) {
+                oldReadStarted.complete(Unit)
+                oldRead.await()
+            } else playbackRecord(100L, false)
+        }
+        callback.captured()
+        runCurrent()
+        oldReadStarted.await()
+        coEvery { playbackUndo.undo(100L) } returns UndoResult.Success
+        assertEquals(UndoResult.Success, vm.undoDelete(100L))
+        oldRead.complete(playbackRecord(100L, true))
+        advanceUntilIdle()
+        assertEquals(false, vm.uiState.value.playbackRecord?.isTrashed)
+    }
+
+    @Test
+    fun `old refresh cannot overwrite reloaded same video`() = runTest {
+        val vm = createVm()
+        coEvery { videoRepository.getById(any()) } coAnswers { videoEntity(firstArg()) }
+        coEvery { playbackRepository.getByVideoId(any()) } coAnswers { playbackRecord(firstArg(), false) }
+        vm.loadVideo(100L)
+        advanceUntilIdle()
+        val callback = slot<() -> Unit>()
+        every { playbackUndo.performTrashToggleNoGuard(any(), any(), any(), capture(callback)) } returns Unit
+        vm.toggleTrashed()
+        advanceUntilIdle()
+        val oldRead = CompletableDeferred<PlaybackRecordEntity>()
+        var reads = 0
+        coEvery { playbackRepository.getByVideoId(100L) } coAnswers {
+            if (reads++ == 0) oldRead.await() else playbackRecord(100L, false)
+        }
+        callback.captured()
+        runCurrent()
+        vm.loadVideo(200L)
+        advanceUntilIdle()
+        vm.loadVideo(100L)
+        advanceUntilIdle()
+        oldRead.complete(playbackRecord(100L, true))
+        advanceUntilIdle()
+        assertEquals(false, vm.uiState.value.playbackRecord?.isTrashed)
+    }
+
+    @Test
+    fun `undo of previous video does not change current video record`() = runTest {
+        val vm = createVm()
+        coEvery { videoRepository.getById(any()) } coAnswers { videoEntity(firstArg()) }
+        coEvery { playbackRepository.getByVideoId(any()) } coAnswers { playbackRecord(firstArg(), false) }
+        coEvery { playbackUndo.undo(100L) } returns UndoResult.Success
+        vm.loadVideo(200L)
+        advanceUntilIdle()
+        vm.undoDelete(100L)
+        assertEquals(200L, vm.uiState.value.playbackRecord?.videoItemId)
     }
 
     @Test
