@@ -118,10 +118,9 @@
     <string name="sync_preview_completed">同步已完成</string>
     <string name="sync_preview_up_to_date">已同步，无需操作</string>
     <string name="sync_preview_rescan">重新扫描</string>
-    <string name="sync_preview_select_all">全选</string>
-    <string name="sync_preview_select_none">全不选</string>
-    <string name="sync_preview_nothing_selected">尚未勾选任何项</string>
-    <string name="sync_preview_no_executable_actions">勾选的项目已无可执行操作</string>
+    <string name="sync_preview_done">完成</string>
+    <string name="sync_plan_updated">计划已更新，请核对全部操作。新增 %1$d · 版本变化 %2$d · 已消失 %3$d</string>
+    <string name="sync_preview_no_executable_actions">重新扫描后已无待执行操作</string>
     <string name="sync_preview_delete_summary">将从本机和远端永久删除 %1$d 项 (%2$s)。</string>
     <string name="sync_preview_delete_warning">本机和远端的文件都会永久删除，无法撤销。</string>
     <string name="sync_preview_download_only_summary">将下载 %1$d 项 (%2$s)。</string>
@@ -551,8 +550,8 @@
     <string name="removal_folder_confirmation">将删除 %1$d 个本机文件（含子目录），此操作无法撤销。</string>
     <!-- P0-2 · 同步计划复核与运行结果 -->
     <string name="plan_review_required">计划已失效。请重新扫描并确认。</string>
-    <string name="plan_review_counts">下载 %1$d · 移除本机副本 %2$d · 双端永久删除 %3$d · 保留 %4$d</string>
-    <string name="plan_review_diff">新增 %1$d · 版本变化 %2$d · 已消失 %3$d · 保留原勾选 %4$d</string>
+    <string name="plan_review_counts">下载 %1$d · 移除本机副本 %2$d · 双端永久删除 %3$d</string>
+    <string name="plan_review_diff">新增 %1$d · 版本变化 %2$d · 已消失 %3$d · 未变化 %4$d</string>
     <string name="plan_row_changed">版本已变化 · %1$s</string>
     <string name="plan_delete_permanent">双端永久删除无法撤销。</string>
     <string name="run_partial_counts">完成 %1$d · 暂缓 %2$d · 失败 %3$d · 待核对 %4$d · 未开始 %5$d</string>

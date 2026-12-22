@@ -172,207 +172,150 @@ class SyncPreviewViewModelTest {
     }
 
     @Test
-    fun `batch selection updates counts and sizes and all selected with deletions rescans`() = runTest {
-        val downloads = listOf(downloadAction(), downloadAction("large").copy(fileSize = 300L))
-        val localCopy = deleteAction().copy(type = SyncActionType.DELETE_LOCAL)
-        coEvery { syncEngine.dryRunReview(1L) } returns DryRunResult(downloads, listOf(localCopy))
-        val vm = createVm()
-        vm.loadPreview()
-        val original = vm.state.value as SyncPreviewState.Ready
-
-        vm.setActionSelected(original.planId, downloads.last().selectionKey, false)
-        vm.setActionSelected(original.planId, localCopy.selectionKey, false)
-        assertEquals(PlanSummary(1, 100L, 0, 0L, retainedCount = 2), (vm.state.value as SyncPreviewState.Ready).summary)
-        assertEquals(setOf(downloads.last().selectionKey, localCopy.selectionKey), vm.excludedActions.value)
-        assertEquals(downloads, vm.toDownload.value)
-        assertEquals(listOf(localCopy), vm.toDelete.value)
-
-        vm.setAllActionsSelected(original.planId, false)
-        assertTrue((vm.state.value as SyncPreviewState.Ready).summary.isEmpty)
-        assertFalse(vm.requestExecute())
-        coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
-
-        vm.setAllActionsSelected(original.planId, true)
-        assertEquals(original, vm.state.value)
-        assertEquals(PlanSummary(2, 400L, 1, 10L), original.summary)
-        vm.requestExecute()
-        assertTrue(original.planId != vm.pendingExecuteConfirm.value)
-        assertTrue(vm.confirmExecute())
-        coVerify(exactly = 2) { syncEngine.dryRunReview(1L) }
-        coVerify(exactly = 1) {
-            syncEngine.setPendingTask(match { it.toDownload == downloads && it.toDelete == listOf(localCopy) })
-        }
-    }
-
-    @Test
-    fun `partial download carries only unchanged selected versions`() = runTest {
-        val retained = downloadAction()
-        val excluded = downloadAction("excluded")
-        val gone = downloadAction("gone")
-        val changed = downloadAction("changed")
-        val localCopy = deleteAction().copy(type = SyncActionType.DELETE_LOCAL)
-        val fresh = retained.copy()
+    fun `changed revalidation presents full plan before confirmation`() = runTest {
+        val old = deleteAction()
+        val added = deleteAction("new")
         coEvery { syncEngine.dryRunReview(1L) } returnsMany listOf(
-            DryRunResult(listOf(retained, excluded, gone, changed), listOf(localCopy)),
-            DryRunResult(listOf(fresh, excluded, changed.copy(fileSize = 525), downloadAction("new")), listOf(localCopy)),
+            DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(old)),
+            DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(old, added)),
         )
-
         val vm = createVm()
         vm.loadPreview()
         val oldId = (vm.state.value as SyncPreviewState.Ready).planId
-        vm.setActionSelected(oldId, excluded.selectionKey, false)
-        vm.setActionSelected(oldId, localCopy.selectionKey, false)
-
         assertFalse(vm.requestExecute())
         val ready = vm.state.value as SyncPreviewState.Ready
         assertTrue(ready.planId != oldId)
-        assertEquals(ready.planId, vm.pendingExecuteConfirm.value)
-        assertEquals(1, ready.summary.downloadCount)
-        assertEquals(4, ready.summary.retainedCount)
-        assertEquals(PlanDiff(1, 1, 1, 1), ready.summary.diff)
-        assertEquals(setOf(changed.selectionKey), vm.changedActions.value)
+        assertEquals(2, ready.summary.deleteCount)
+        assertEquals(PlanDiff(1, 0, 0, 1), ready.summary.diff)
+        assertNull(vm.pendingExecuteConfirm.value)
         assertFalse(vm.confirmExecute(oldId))
         coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
-
-        assertTrue(vm.confirmExecute(ready.planId))
-        coVerify(exactly = 2) { syncEngine.dryRunReview(1L) }
-        coVerify(exactly = 1) {
-            syncEngine.setPendingTask(match { it.toDownload == listOf(fresh) && it.toDelete.isEmpty() })
-        }
-    }
-
-    @Test
-    fun `partial permanent deletion revalidates and executes just the checked deletion`() = runTest {
-        val checked = deleteAction()
-        val unchecked = deleteAction("unchecked")
-        val fresh = checked.copy()
-        coEvery { syncEngine.dryRunReview(1L) } returnsMany listOf(
-            DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(checked, unchecked)),
-            DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(fresh, unchecked, deleteAction("new"))),
-        )
-        val vm = createVm()
-        vm.loadPreview()
-        val old = vm.state.value as SyncPreviewState.Ready
-        vm.setActionSelected(old.planId, unchecked.selectionKey, false)
-        assertEquals(1, (vm.state.value as SyncPreviewState.Ready).summary.deleteCount)
-        vm.requestExecute()
-
-        val ready = vm.state.value as SyncPreviewState.Ready
-        assertTrue(ready.planId != old.planId)
-        assertEquals(1, ready.summary.deleteCount)
-        assertEquals(2, ready.summary.retainedCount)
+        assertFalse(vm.requestExecute())
         assertEquals(ready.planId, vm.pendingExecuteConfirm.value)
-        coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
-
         assertTrue(vm.confirmExecute(ready.planId))
-        coVerify(exactly = 2) { syncEngine.dryRunReview(1L) }
-        coVerify(exactly = 1) {
-            syncEngine.setPendingTask(match {
-                it.toDownload.isEmpty() && it.toDelete.isEmpty() && it.toDeleteBoth.single() === fresh
-            })
-        }
-        io.mockk.verify(exactly = 1) { SyncService.start(any(), any()) }
+        coVerify(exactly = 1) { syncEngine.setPendingTask(match { it.toDeleteBoth.size == 2 }) }
     }
 
     @Test
-    fun `revalidation with only unselected actions shows empty and submits nothing`() = runTest {
-        val unchecked = downloadAction("unchecked")
-        coEvery { syncEngine.dryRunReview(1L) } returnsMany listOf(
-            DryRunResult(listOf(downloadAction(), unchecked), emptyList()),
-            DryRunResult(listOf(unchecked, downloadAction("new")), emptyList()),
-        )
+    fun `dismiss after deletion disappears requires another review`() = runTest {
+        val download = downloadAction()
+        val initial = DryRunResult(listOf(download), emptyList(), toDeleteBoth = listOf(deleteAction()))
+        val remaining = DryRunResult(listOf(download), emptyList())
+        coEvery { syncEngine.dryRunReview(1L) } returnsMany listOf(initial, remaining, remaining)
         val vm = createVm()
         vm.loadPreview()
-        vm.setActionSelected((vm.state.value as SyncPreviewState.Ready).planId, unchecked.selectionKey, false)
         vm.requestExecute()
-
-        assertEquals(SyncPreviewState.NoExecutableActions, vm.state.value)
-        assertNull(vm.pendingExecuteConfirm.value)
-        assertFalse(vm.confirmExecute())
-        coVerify(exactly = 2) { syncEngine.dryRunReview(1L) }
-        coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
-        coVerify(exactly = 0) { syncRelationRepository.updateLastSync(any(), any()) }
-    }
-
-    @Test
-    fun `revalidation failure clears selection and next scan starts fully checked`() = runTest {
-        val unchecked = downloadAction("unchecked")
-        val success = DryRunResult(listOf(downloadAction(), unchecked), emptyList())
-        coEvery { syncEngine.dryRunReview(1L) } returnsMany listOf(
-            success,
-            DryRunResult(emptyList(), emptyList(), SyncException(SyncErrorCode.PATH_NOT_FOUND, SyncOperation.SCAN)),
-            success,
-        )
-        val vm = createVm()
-        vm.loadPreview()
-        vm.setActionSelected((vm.state.value as SyncPreviewState.Ready).planId, unchecked.selectionKey, false)
         vm.requestExecute()
-
-        assertEquals(
-            SyncPreviewState.ScanFailed(SyncPreviewState.Issue(SyncPreviewIssue.PATH, SyncErrorCode.PATH_NOT_FOUND)),
-            vm.state.value,
-        )
-        assertTrue(vm.excludedActions.value.isEmpty())
-        assertNull(vm.pendingExecuteConfirm.value)
-        assertFalse(vm.confirmExecute())
-        coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
-
-        vm.loadPreview()
-        assertEquals(2, (vm.state.value as SyncPreviewState.Ready).summary.downloadCount)
-        assertTrue(vm.excludedActions.value.isEmpty())
-    }
-
-    @Test
-    fun `saved selection restores after recreation and manual rescan resets it`() = runTest {
-        val checked = deleteAction()
-        val unchecked = deleteAction("unchecked")
-        val added = deleteAction("new")
-        val saved = SavedStateHandle(mapOf("relationId" to 1L))
-        coEvery { syncEngine.dryRunReview(1L) } returnsMany listOf(
-            DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(checked, unchecked)),
-            DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(checked, unchecked, added)),
-        )
-        val vm = createVm(savedState = saved)
-        vm.loadPreview()
-        vm.setActionSelected((vm.state.value as SyncPreviewState.Ready).planId, unchecked.selectionKey, false)
-
-        val restored = createVm(savedState = SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
-        val ready = restored.state.value as SyncPreviewState.Ready
-        assertEquals(
-            PlanSummary(0, 0L, 1, 10L, retainedCount = 2, permanentCount = 1, permanentSize = 10L),
-            ready.summary
-        )
-        assertEquals(setOf(unchecked.selectionKey, added.selectionKey), restored.excludedActions.value)
-        assertNull(restored.pendingExecuteConfirm.value)
-
-        restored.loadPreview()
-        assertEquals(3, (restored.state.value as SyncPreviewState.Ready).summary.deleteCount)
-        assertTrue(restored.excludedActions.value.isEmpty())
+        assertTrue(vm.pendingExecuteConfirm.value != null)
+        vm.dismissExecuteConfirm()
+        assertFalse(vm.requestExecute())
         coVerify(exactly = 3) { syncEngine.dryRunReview(1L) }
+        assertTrue(vm.pendingExecuteConfirm.value != null)
         coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
     }
 
     @Test
-    fun `cancel during revalidation clears saved selection`() = runTest {
+    fun `expired confirmation rescans without submitting`() = runTest {
+        val action = deleteAction()
+        val evidence = mockk<PreviewPlanEvidence>(relaxed = true)
+        var fresh = true
+        every { evidence.isFresh() } answers { fresh }
+        coEvery { syncEngine.dryRunReview(1L) } returnsMany listOf(
+            DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(action)),
+            DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(action)).also { it.evidence = evidence },
+            DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(action)),
+        )
+        val vm = createVm()
+        vm.loadPreview()
+        vm.requestExecute()
+        vm.requestExecute()
+        val id = checkNotNull(vm.pendingExecuteConfirm.value)
+        fresh = false
+        assertFalse(vm.confirmExecute(id))
+        coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
+        coVerify(exactly = 3) { syncEngine.dryRunReview(1L) }
+    }
+
+    @Test
+    fun `empty revalidation keeps disappearance diff`() = runTest {
+        coEvery { syncEngine.dryRunReview(1L) } returnsMany listOf(
+            DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(deleteAction())),
+            DryRunResult(emptyList(), emptyList()),
+        )
+        val vm = createVm()
+        vm.loadPreview()
+        vm.requestExecute()
+        val state = vm.state.value as SyncPreviewState.NoExecutableActions
+        assertEquals(PlanDiff(0, 0, 1, 0), state.diff)
+        coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
+    }
+
+    @Test
+    fun `revalidation failure does not submit`() = runTest {
+        coEvery { syncEngine.dryRunReview(1L) } returnsMany listOf(
+            DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(deleteAction())),
+            DryRunResult(
+                emptyList(), emptyList(), error = SyncException(SyncErrorCode.SCAN_INCOMPLETE, SyncOperation.SCAN)
+            ),
+        )
+        val vm = createVm()
+        vm.loadPreview()
+        vm.requestExecute()
+        assertTrue(vm.state.value is SyncPreviewState.ScanFailed)
+        coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
+    }
+
+    @Test
+    fun `revalidation exposes changed version and disappeared action`() = runTest {
+        val old = deleteAction()
+        val gone = deleteAction("gone")
+        val updated = old.copy(fileSize = old.fileSize + 1)
+        coEvery { syncEngine.dryRunReview(1L) } returnsMany listOf(
+            DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(old, gone)),
+            DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(updated)),
+        )
+        val vm = createVm()
+        vm.loadPreview()
+        vm.requestExecute()
+        val ready = vm.state.value as SyncPreviewState.Ready
+        assertEquals(PlanDiff(0, 1, 1, 0), ready.summary.diff)
+        assertEquals(setOf(updated.selectionKey), vm.changedActions.value)
+        assertNull(vm.pendingExecuteConfirm.value)
+        coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
+    }
+
+    @Test
+    fun `recreation ignores legacy selection and shows full fresh plan`() = runTest {
+        val first = deleteAction()
+        val second = deleteAction("new")
+        val saved = SavedStateHandle(mapOf("relationId" to 1L, "previewReady" to true,
+            "previewSelection" to arrayListOf(first.selectionKey)))
+        coEvery { syncEngine.dryRunReview(1L) } returns
+            DryRunResult(emptyList(), emptyList(), toDeleteBoth = listOf(first, second))
+        val vm = createVm(savedState = saved)
+        assertEquals(2, (vm.state.value as SyncPreviewState.Ready).summary.deleteCount)
+        assertNull(saved.get<ArrayList<String>>("previewSelection"))
+    }
+
+    @Test
+    fun `cancel during revalidation clears saved preview`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val checked = downloadAction("checked")
-        val unchecked = downloadAction("unchecked")
+        val deletion = deleteAction()
         val dryRunGate = CompletableDeferred<Unit>()
         var calls = 0
         coEvery { syncEngine.dryRunReview(1L) } coAnswers {
             calls++
-            if (calls == 1) DryRunResult(listOf(checked, unchecked), emptyList())
+            if (calls == 1) DryRunResult(listOf(checked), emptyList(), toDeleteBoth = listOf(deletion))
             else {
                 dryRunGate.await()
-                DryRunResult(listOf(checked, unchecked), emptyList())
+                DryRunResult(listOf(checked), emptyList(), toDeleteBoth = listOf(deletion))
             }
         }
         val saved = SavedStateHandle(mapOf("relationId" to 1L))
         val vm = createVm(savedState = saved)
         vm.loadPreview()
         advanceUntilIdle()
-        val firstId = (vm.state.value as SyncPreviewState.Ready).planId
-        vm.setActionSelected(firstId, unchecked.selectionKey, false)
 
         vm.requestExecute()
         runCurrent()
@@ -389,59 +332,6 @@ class SyncPreviewViewModelTest {
         advanceUntilIdle()
         assertEquals(SyncPreviewState.Idle, recreated.state.value)
         coVerify(exactly = 2) { syncEngine.dryRunReview(1L) }
-    }
-
-    @Test
-    fun `revalidated plan still requires confirmation after select all`() = runTest {
-        val one = downloadAction("one")
-        val two = downloadAction("two")
-        coEvery { syncEngine.dryRunReview(1L) } returnsMany listOf(
-            DryRunResult(listOf(one, two), emptyList()),
-            DryRunResult(listOf(one, two), emptyList()),
-        )
-        val vm = createVm()
-        vm.loadPreview()
-        val firstId = (vm.state.value as SyncPreviewState.Ready).planId
-        vm.setActionSelected(firstId, two.selectionKey, false)
-
-        assertFalse(vm.requestExecute())
-        val ready = vm.state.value as SyncPreviewState.Ready
-        assertEquals(ready.planId, vm.pendingExecuteConfirm.value)
-
-        vm.setAllActionsSelected(ready.planId, true)
-        assertTrue(vm.excludedActions.value.isEmpty())
-        assertNull(vm.pendingExecuteConfirm.value)
-
-        assertFalse(vm.requestExecute())
-        assertTrue(ready.planId != vm.pendingExecuteConfirm.value)
-        assertFalse(vm.confirmExecute(ready.planId))
-        coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
-
-        assertTrue(vm.confirmExecute())
-        assertFalse(vm.confirmExecute())
-        coVerify(exactly = 1) { syncEngine.setPendingTask(any()) }
-    }
-
-    @Test
-    fun `large partial selection respects saved state budget`() = runTest {
-        val prefix = "d".repeat(200)
-        val actions = (1..201).map { i -> downloadAction("$prefix/$i.enc") }
-        coEvery { syncEngine.dryRunReview(1L) } returns DryRunResult(actions, emptyList())
-        val saved = SavedStateHandle(mapOf("relationId" to 1L))
-        val vm = createVm(savedState = saved)
-
-        vm.loadPreview()
-        val planId = (vm.state.value as SyncPreviewState.Ready).planId
-        vm.setActionSelected(planId, actions.last().selectionKey, false)
-
-        val ready = vm.state.value as SyncPreviewState.Ready
-        assertEquals(200, ready.summary.downloadCount)
-        assertNull(saved.get<Boolean>("previewReady"))
-        assertNull(saved.get<ArrayList<String>>("previewSelection"))
-
-        val recreated = createVm(savedState = SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
-        assertEquals(SyncPreviewState.Idle, recreated.state.value)
-        coVerify(exactly = 1) { syncEngine.dryRunReview(1L) }
     }
 
     @Test

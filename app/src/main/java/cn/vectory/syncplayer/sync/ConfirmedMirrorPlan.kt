@@ -149,7 +149,7 @@ internal class ConfirmedMirrorPlan(
     fun consume(actions: List<SyncAction>): Boolean {
         if (consumed) return false
         consumed = true
-        return preview.isFresh() && rows.size == actions.size &&
+        return preview.isFresh() && rows.size == preview.rows.size && rows.size == actions.size &&
             actions.map { it.selectionKey }.toSet().size == rows.size &&
             rows.map { it.action }.toSet() == actions.toSet()
     }

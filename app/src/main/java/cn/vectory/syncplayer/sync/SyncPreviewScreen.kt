@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -19,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
@@ -51,7 +49,7 @@ import java.util.Locale
  *  - 含删除项的计划先弹确认对话框，列明下载数/删除数。
  *
  * 合并计划（ADR-049）：不再区分下载/删除两个 Tab —— 一次扫描的三组动作
- * （两端永久删除 / 移除本机副本 / 下载）同列展示、一次勾选、一次确认提交，
+ * （两端永久删除 / 移除本机副本 / 下载）同列展示、整份提交，
  * 由引擎按「先删后传」的顺序在一个运行里执行。
  *
  *  - 仅状态驱动适配 + 确认对话框；复用既有组件与样式，不做视觉重设计。
@@ -83,10 +81,6 @@ fun SyncPreviewScreen(
     }
 
     val readyPlan = state as? SyncPreviewState.Ready
-    val isRunning = state is SyncPreviewState.Running || state is SyncPreviewState.Cancelling
-
-    // D3: Submitting 亦为忙态 —— 重新预览按钮禁用（VM 同步拒绝，双层守卫）。
-    val busy = isRunning || state is SyncPreviewState.Submitting
 
     // Keep system and app-bar back behavior identical. A running sync is stopped only by
     // the explicit Stop control so leaving this preview is never a destructive side effect.
@@ -160,77 +154,13 @@ fun SyncPreviewScreen(
             }
         },
         bottomBar = {
-            BottomAppBar(
-                containerColor = MaterialTheme.colorScheme.surface
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(
-                        onClick = {
-                            if (state is SyncPreviewState.Running) {
-                                viewModel.cancelSync()
-                            } else {
-                                onBack()
-                            }
-                        },
-                        enabled = state !is SyncPreviewState.Cancelling
-                    ) {
-                        Text(
-                            if (isRunning) stringResource(R.string.common_stop)
-                            else stringResource(R.string.common_cancel)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = { viewModel.loadPreview() },
-                        enabled = state !is SyncPreviewState.Scanning && !busy
-                    ) {
-                        if (state is SyncPreviewState.Scanning) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        } else {
-                            Text(stringResource(R.string.sync_preview_button))
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    // 计划含两端永久删除时用危险色，提示该操作不可撤销。
-                    val destructive = (readyPlan?.summary?.permanentCount ?: 0) > 0
-                    Button(
-                        onClick = {
-                            if (viewModel.requestExecute()) onBackgroundSyncRequested()
-                        },
-                        enabled = readyPlan?.summary?.isEmpty == false,
-                        colors = if (destructive) {
-                            ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.error
-                            )
-                        } else {
-                            ButtonDefaults.buttonColors()
-                        }
-                    ) {
-                        if (isRunning) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = if (destructive) {
-                                    MaterialTheme.colorScheme.onError
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                }
-                            )
-                        } else {
-                            Text(stringResource(executeLabel(readyPlan?.summary)))
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(16.dp))
-                }
-            }
+            SyncPreviewActions(
+                state = state,
+                onBack = navigateBack,
+                onScan = viewModel::loadPreview,
+                onStop = viewModel::cancelSync,
+                onExecute = { if (viewModel.requestExecute()) onBackgroundSyncRequested() },
+            )
         },
     ) { paddingValues ->
         when (val s = state) {
@@ -276,7 +206,7 @@ fun SyncPreviewScreen(
                     }
                 }
             }
-            SyncPreviewState.NoChanges, SyncPreviewState.NoExecutableActions, SyncPreviewState.ReviewRequired -> {
+            SyncPreviewState.NoChanges, is SyncPreviewState.NoExecutableActions, SyncPreviewState.ReviewRequired -> {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -285,6 +215,9 @@ fun SyncPreviewScreen(
                 ) {
                     val reviewRequired = s == SyncPreviewState.ReviewRequired
                     OutcomeCard(
+                        detail = (s as? SyncPreviewState.NoExecutableActions)?.diff?.let {
+                            stringResource(R.string.plan_review_diff, it.added, it.changed, it.gone, it.carried)
+                        },
                         containerColor = if (reviewRequired) MaterialTheme.colorScheme.errorContainer
                         else MaterialTheme.colorScheme.primaryContainer,
                         icon = if (reviewRequired) Icons.Default.Warning else Icons.Default.CheckCircle,
@@ -296,8 +229,6 @@ fun SyncPreviewScreen(
                                 else -> R.string.sync_preview_no_executable_actions
                             }
                         ),
-                        showRescan = true,
-                        onRescan = { viewModel.loadPreview() }
                     )
                 }
             }
@@ -331,8 +262,6 @@ fun SyncPreviewScreen(
                             icon = Icons.Default.CheckCircle,
                             iconTint = MaterialTheme.colorScheme.primary,
                             title = stringResource(R.string.sync_preview_completed),
-                            showRescan = true,
-                            onRescan = { viewModel.loadPreview() }
                         )
                         SyncRunOutcome.PARTIAL_FAILED -> OutcomeCard(
                             containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -350,8 +279,6 @@ fun SyncPreviewScreen(
                                     else -> null
                                 }
                             },
-                            showRescan = true,
-                            onRescan = { viewModel.loadPreview() }
                         )
                         SyncRunOutcome.FAILED -> OutcomeCard(
                             containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -362,8 +289,6 @@ fun SyncPreviewScreen(
                             title = s.result.errorCode?.takeIf { it != SyncErrorCode.UNKNOWN }
                                 ?.let { stringResource(syncPreviewErrorResource(it)) }
                                 ?: stringResource(R.string.sync_preview_result_failed),
-                            showRescan = true,
-                            onRescan = { viewModel.loadPreview() }
                         )
                         SyncRunOutcome.CANCELLED -> OutcomeCard(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -371,8 +296,6 @@ fun SyncPreviewScreen(
                             iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
                             title = stringResource(R.string.sync_preview_result_cancelled),
                             detail = s.result.counts?.takeIf { it.done > 0 || it.uncertain > 0 }?.summary(),
-                            showRescan = true,
-                            onRescan = { viewModel.loadPreview() }
                         )
                     }
                 }
@@ -434,6 +357,48 @@ private fun HostFingerprintCard(fingerprint: HostFingerprint, modifier: Modifier
     }
 }
 
+@Composable
+internal fun SyncPreviewActions(
+    state: SyncPreviewState,
+    onBack: () -> Unit,
+    onScan: () -> Unit,
+    onStop: () -> Unit,
+    onExecute: () -> Unit,
+) {
+    // 扫描失败时正文已有重试入口；提交与停止期间不可再发起操作。
+    if (state is SyncPreviewState.ScanFailed || state is SyncPreviewState.Submitting ||
+        state is SyncPreviewState.Cancelling
+    ) return
+    BottomAppBar(containerColor = MaterialTheme.colorScheme.surface) {
+        Spacer(Modifier.weight(1f))
+        when (state) {
+            is SyncPreviewState.Running, is SyncPreviewState.Scanning -> {
+                Button(onClick = onStop) { Text(stringResource(R.string.common_stop)) }
+            }
+            is SyncPreviewState.Ready -> {
+                TextButton(onClick = onScan) { Text(stringResource(R.string.sync_preview_rescan)) }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = onExecute,
+                    enabled = !state.summary.isEmpty,
+                    colors = if (state.summary.permanentCount > 0) {
+                        ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    } else {
+                        ButtonDefaults.buttonColors()
+                    },
+                ) { Text(stringResource(executeLabel(state.summary))) }
+            }
+            SyncPreviewState.Idle -> Button(onClick = onScan) { Text(stringResource(R.string.sync_preview_button)) }
+            else -> {
+                TextButton(onClick = onBack) { Text(stringResource(R.string.sync_preview_done)) }
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = onScan) { Text(stringResource(R.string.sync_preview_rescan)) }
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+    }
+}
+
 internal val PlanReviewSummaryKey = SemanticsPropertyKey<PlanSummary>("SyncPlanReviewSummary")
 
 @Composable
@@ -457,7 +422,7 @@ internal fun SyncPlanReviewDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(stringResource(
-                    R.string.plan_review_counts, summary.downloadCount, mirror, permanent, summary.retainedCount,
+                    R.string.plan_review_counts, summary.downloadCount, mirror, permanent,
                 ))
                 summary.diff?.let { diff ->
                     Text(stringResource(R.string.plan_review_diff, diff.added, diff.changed, diff.gone, diff.carried))
@@ -551,8 +516,6 @@ private fun OutcomeCard(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     iconTint: Color,
     title: String,
-    showRescan: Boolean,
-    onRescan: () -> Unit,
     detail: String? = null,
 ) {
     Card(
@@ -583,12 +546,7 @@ private fun OutcomeCard(
                 Spacer(Modifier.height(8.dp))
                 Text(detail)
             }
-            if (showRescan) {
-                Spacer(Modifier.height(16.dp))
-                Button(onClick = onRescan) {
-                    Text(stringResource(R.string.sync_preview_rescan))
-                }
-            }
+
         }
     }
 }
@@ -618,7 +576,7 @@ private fun SyncPlanSummaryCard(summary: String) {
  */
 @Composable
 private fun planSummaryText(summary: PlanSummary): String = when {
-    summary.isEmpty -> stringResource(R.string.sync_preview_nothing_selected)
+    summary.isEmpty -> stringResource(R.string.sync_preview_no_executable_actions)
     else -> buildList {
         if (summary.permanentCount > 0) {
             add(
@@ -721,7 +679,7 @@ private fun SyncDeleteWarningCard(summary: PlanSummary) {
 
 /**
  * 合并动作列表：按引擎执行顺序分段（两端永久删除 → 移除本机副本 → 下载），
- * 每段一个小标题，行可逐个勾选；全选/全不选作用于整份计划。
+ * 只读展示，所有分组随同一份计划提交。
  */
 @Composable
 private fun SyncActionList(
@@ -732,11 +690,7 @@ private fun SyncActionList(
     deletions: List<SyncAction>,
     modifier: Modifier = Modifier,
 ) {
-    val excluded = viewModel.excludedActions.collectAsStateWithLifecycle()
     val changed = viewModel.changedActions.collectAsStateWithLifecycle()
-    val onSelectionChange = remember(viewModel, planId) {
-        { key: String, selected: Boolean -> viewModel.setActionSelected(planId, key, selected) }
-    }
     val permanent = deletions.filter { it.type == SyncActionType.DELETE_BOTH }
     val mirror = deletions.filter { it.type == SyncActionType.DELETE_LOCAL }
     LazyColumn(
@@ -746,36 +700,29 @@ private fun SyncActionList(
         item(key = "summary") {
             val ready = previewState.value as? SyncPreviewState.Ready
             if (ready?.planId == planId) {
-                SyncPlanSummaryCard(planSummaryText(ready.summary))
+                val diff = ready.summary.diff
+                val summary = planSummaryText(ready.summary)
+                if (diff?.hasChanges == true) {
+                    SyncPlanSummaryCard(
+                        stringResource(R.string.sync_plan_updated, diff.added, diff.changed, diff.gone) + "\n" + summary
+                    )
+                } else {
+                    SyncPlanSummaryCard(summary)
+                }
                 if (ready.summary.deleteCount > 0) {
                     SyncDeleteWarningCard(ready.summary)
                 }
             }
         }
-        item(key = "selection-controls") {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                TextButton(onClick = { viewModel.setAllActionsSelected(planId, true) }) {
-                    Text(stringResource(R.string.sync_preview_select_all))
-                }
-                TextButton(onClick = { viewModel.setAllActionsSelected(planId, false) }) {
-                    Text(stringResource(R.string.sync_preview_select_none))
-                }
-            }
-        }
-        actionSection(R.string.sync_preview_section_permanent, permanent, excluded, onSelectionChange, changed)
-        actionSection(R.string.sync_preview_section_local, mirror, excluded, onSelectionChange, changed)
-        actionSection(R.string.sync_preview_section_download, downloads, excluded, onSelectionChange, changed)
+        actionSection(R.string.sync_preview_section_permanent, permanent, changed)
+        actionSection(R.string.sync_preview_section_local, mirror, changed)
+        actionSection(R.string.sync_preview_section_download, downloads, changed)
     }
 }
 
 private fun LazyListScope.actionSection(
     titleRes: Int,
     actions: List<SyncAction>,
-    excluded: State<Set<String>>,
-    onSelectionChange: (String, Boolean) -> Unit,
     changed: State<Set<String>>,
 ) {
     if (actions.isEmpty()) return
@@ -788,28 +735,20 @@ private fun LazyListScope.actionSection(
         )
     }
     items(actions, key = { it.selectionKey }) { action ->
-        SyncActionItem(action, excluded, onSelectionChange, changed = action.selectionKey in changed.value)
+        SyncActionItem(action, changed = action.selectionKey in changed.value)
     }
 }
 
 @Composable
-private fun SyncActionItem(
+internal fun SyncActionItem(
     action: SyncAction,
-    excluded: State<Set<String>>,
-    onSelectionChange: (String, Boolean) -> Unit,
     changed: Boolean = false,
 ) {
-    val key = action.selectionKey
-    val checked by remember(excluded, key) {
-        derivedStateOf(structuralEqualityPolicy()) { key !in excluded.value }
-    }
     val isDownload = action.type == SyncActionType.DOWNLOAD
     // 移除本机副本 = 保留远端；两端永久删除 = 本机与远端都删，用不同图标提示不可撤销。
     val isPermanent = action.type == SyncActionType.DELETE_BOTH
     ListItem(
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .toggleable(value = checked, role = Role.Checkbox) { onSelectionChange(key, it) },
+        modifier = Modifier.heightIn(min = 48.dp),
         headlineContent = {
             Text(
                 text = action.relativePath.substringAfterLast('/'),
@@ -828,25 +767,21 @@ private fun SyncActionItem(
             )
         },
         leadingContent = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = checked, onCheckedChange = null)
-                Spacer(Modifier.width(8.dp))
-                Icon(
-                    imageVector = when {
-                        isDownload -> Icons.Default.Download
-                        isPermanent -> Icons.Default.DeleteForever
-                        else -> Icons.Default.Delete
-                    },
-                    contentDescription = stringResource(
-                        when {
-                            isDownload -> R.string.sync_preview_content_desc_download
-                            isPermanent -> R.string.sync_preview_content_desc_delete_both
-                            else -> R.string.sync_preview_content_desc_delete
-                        }
-                    ),
-                    tint = if (isDownload) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                )
-            }
+            Icon(
+                imageVector = when {
+                    isDownload -> Icons.Default.Download
+                    isPermanent -> Icons.Default.DeleteForever
+                    else -> Icons.Default.Delete
+                },
+                contentDescription = stringResource(
+                    when {
+                        isDownload -> R.string.sync_preview_content_desc_download
+                        isPermanent -> R.string.sync_preview_content_desc_delete_both
+                        else -> R.string.sync_preview_content_desc_delete
+                    }
+                ),
+                tint = if (isDownload) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+            )
         },
         trailingContent = {
             Text(

@@ -28,8 +28,7 @@ consumeAndExecute(key: RunKey) 的统一管线执行路径
   → 管线结果交付 → 世代清扫（StaleGenerationSweeper.sweep）
   → RunKey 正常结清与回执交付；异常出口见下方“待执行行的终态”
 
-预览批次勾选（SyncPreviewViewModel）：每行可排除；有排除项时提交前重跑 dryRun 并按
-selectionKey(TYPE:relativePath) 剔除 → 新 planId → 确认框绑定新 id；新计划为空 → 空态，不执行。
+预览始终展示并执行完整计划；selectionKey(TYPE:relativePath) 仅标识动作。删除或证据过期时提交前重跑 dryRun，生成新 planId；计划有变化时停留预览并展示差异，用户再次点击后才显示绑定新 ID 的确认框。新计划为空时不执行。重建时忽略旧版保存的选择；执行层拒绝计划子集。
 ```
 
 普通干跑见[扫描器接线](#扫描器接线)。生产服务接 RunKey，legacy relation-only drain 未接线，两入口见[待执行行的终态](#待执行行的终态runkey-运行)。

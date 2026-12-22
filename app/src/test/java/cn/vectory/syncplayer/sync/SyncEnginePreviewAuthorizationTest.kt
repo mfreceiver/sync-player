@@ -26,6 +26,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -275,6 +276,9 @@ class SyncEnginePreviewAuthorizationTest {
         task1.confirmedPlan = ConfirmedMirrorPlan(1L, 1L, checkNotNull(first.evidence), first.toDownload)
         engine.setPendingTask(task1)
 
+        coEvery { client.listFiles("/r1") } returns listOf(
+            RemoteFile("a.mp4", "a.mp4", false, 10L, 5_000L),
+        )
         val newer = engine.dryRunReview(1L)
         val newerPlan = ConfirmedMirrorPlan(1L, 1L, checkNotNull(newer.evidence), newer.toDeleteBoth)
         engine.abandonPendingRun(key1)
@@ -304,10 +308,19 @@ class SyncEnginePreviewAuthorizationTest {
         val review = engine.dryRunReview(1L)
         val allActions = review.toDownload + review.toDelete + review.toDeleteBoth
         val plan = ConfirmedMirrorPlan(1L, 1L, checkNotNull(review.evidence), allActions)
+        val subset = allActions.dropLast(1)
+        val partial = ConfirmedMirrorPlan(2L, 1L, checkNotNull(review.evidence), subset)
+        assertFalse(partial.consume(subset))
 
         assertEquals(setOf("videos/A.mp4"), plan.bothEndsRemovals.keys)
         assertEquals(setOf("videos/B.mp4"), plan.localMirrorRemovals.keys)
         assertEquals(setOf<SyncAction>(review.toDeleteBoth.single()), plan.deleteAuthorizationsMap().keys)
+        val deleteOnly = review.toDeleteBoth
+        val rejected = ConfirmedMirrorPlan(3L, 1L, checkNotNull(review.evidence), deleteOnly)
+        val receipt = executeDeleteBoth(1L, deleteOnly, rejected)
+        assertEquals(SyncRunOutcome.FAILED, receipt.outcome)
+        assertTrue(receipt.reviewRequired)
+        verifyZeroDestructiveCalls()
     }
 
     @Test

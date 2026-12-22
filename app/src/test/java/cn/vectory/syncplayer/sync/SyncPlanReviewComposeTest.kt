@@ -19,9 +19,9 @@ class SyncPlanReviewComposeTest {
     @get:Rule val composeRule = createComposeRule()
 
     @Test
-    fun reviewUsesSelectedCountsAndDisappearsWhenItsPlanChanges() {
+    fun reviewUsesFullCountsAndDisappearsWhenItsPlanChanges() {
         // 合并计划：删除类合计 3（本机副本 2 + 两端永久 1），永久删除是其中的子集。
-        val summary = PlanSummary(2, 20, 3, 30, 4, PlanDiff(1, 2, 1, 3), permanentCount = 1)
+        val summary = PlanSummary(2, 20, 3, 30, PlanDiff(1, 2, 1, 3), permanentCount = 1)
         val ready = mutableStateOf(SyncPreviewState.Ready(1, summary))
         val review = mutableStateOf<Long?>(1L)
         var confirmations = 0

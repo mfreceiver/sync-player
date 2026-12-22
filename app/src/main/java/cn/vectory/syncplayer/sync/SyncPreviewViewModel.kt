@@ -65,7 +65,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** 扫描失败的类型化问题（Screen 按 kind 映射文案，绝不透出底层 message）。 */
 enum class SyncPreviewIssue { AUTH, PATH, NETWORK, SCAN_INCOMPLETE, STORAGE, UNKNOWN }
 
-data class PlanDiff(val added: Int, val changed: Int, val gone: Int, val carried: Int)
+data class PlanDiff(val added: Int, val changed: Int, val gone: Int, val carried: Int) {
+    val hasChanges: Boolean get() = added != 0 || changed != 0 || gone != 0
+}
 
 /**
  * 合并计划的计数。[deleteCount]/[deleteSize] 是全部删除类动作（移除本机副本 +
@@ -76,7 +78,6 @@ data class PlanSummary(
     val downloadSize: Long,
     val deleteCount: Int,
     val deleteSize: Long,
-    val retainedCount: Int = 0,
     val diff: PlanDiff? = null,
     val permanentCount: Int = 0,
     val permanentSize: Long = 0L,
@@ -107,7 +108,7 @@ sealed interface SyncPreviewState {
     data class ScanFailed(val issue: Issue) : SyncPreviewState
     data class Ready(val planId: Long, val summary: PlanSummary) : SyncPreviewState
     data object NoChanges : SyncPreviewState
-    data object NoExecutableActions : SyncPreviewState
+    data class NoExecutableActions(val diff: PlanDiff) : SyncPreviewState
     data object ReviewRequired : SyncPreviewState
     data class Submitting(val planId: Long) : SyncPreviewState
     data class Running(val runId: Long) : SyncPreviewState
@@ -142,7 +143,7 @@ class SyncPreviewViewModel @Inject constructor(
     val error = _error.asStateFlow()
 
     /**
-     * 含删除项或经勾选重校验的计划的执行确认门。
+     * 含删除项或经重校验的计划的执行确认门。
      * 保存待确认的 planId —— 确认时要求仍与当前 Ready.planId 一致；
      * 扫描/计划消费/进入终态时清空，旧确认不可能落到新计划上。
      */
@@ -163,7 +164,7 @@ class SyncPreviewViewModel @Inject constructor(
     private var scanJob: Job? = null
     private var activeRunId: Long = 0L
     private var activeRunKey: RunKey? = null
-    private var selectionRevision = 0L
+    private var planRevision = 0L
 
     /** 高频进度：独立 StateFlow 透传，绝不并入 [_state]。 */
     val progress: StateFlow<SyncProgress> get() = syncEngine.progress
@@ -175,9 +176,6 @@ class SyncPreviewViewModel @Inject constructor(
     // ------------------------------------------------------------------
 
     private var currentPlan: Plan? = null
-    private var selectedPlan: Plan? = null
-    private val _excludedActions = MutableStateFlow<Set<String>>(emptySet())
-    internal val excludedActions = _excludedActions.asStateFlow()
     private val _changedActions = MutableStateFlow<Set<String>>(emptySet())
     internal val changedActions = _changedActions.asStateFlow()
 
@@ -190,25 +188,11 @@ class SyncPreviewViewModel @Inject constructor(
         val downloads: List<SyncAction>,
         val deletions: List<SyncAction>,
         val revalidated: Boolean = false,
-        val selectionChanged: Boolean = false,
+        val needsRecheck: Boolean = false,
         val evidence: PreviewPlanEvidence? = null,
-        val retainedCount: Int = 0,
         val diff: PlanDiff? = null,
         val visibleKeys: Set<String> = (downloads + deletions).mapTo(hashSetOf()) { it.selectionKey },
     ) {
-        val actionKeys: Set<String> by lazy {
-            buildSet {
-                downloads.forEach { add(it.selectionKey) }
-                deletions.forEach { add(it.selectionKey) }
-            }
-        }
-
-        fun excluding(keys: Set<String>): Plan = if (keys.isEmpty()) this else copy(
-            downloads = downloads.filterNot { it.selectionKey in keys },
-            deletions = deletions.filterNot { it.selectionKey in keys },
-            retainedCount = keys.size,
-        )
-
         private val permanent get() = deletions.filter { it.type == SyncActionType.DELETE_BOTH }
 
         val summary = PlanSummary(
@@ -216,7 +200,6 @@ class SyncPreviewViewModel @Inject constructor(
             downloadSize = downloads.sumOf { it.fileSize },
             deleteCount = deletions.size,
             deleteSize = deletions.sumOf { it.fileSize },
-            retainedCount = retainedCount,
             diff = diff,
             permanentCount = permanent.size,
             permanentSize = permanent.sumOf { it.fileSize },
@@ -283,7 +266,7 @@ class SyncPreviewViewModel @Inject constructor(
             // 页面重建：按新 runId 重新连接当前统一运行（进程重启无法核实 → 用户重新扫描）。
             activeRunning -> reconnectActiveRun(currentProgress, activeKey)
             savedStateHandle.get<Boolean>("previewReady") == true -> {
-                scanPreview(allowedActions = savedStateHandle.get<ArrayList<String>>("previewSelection")?.toSet())
+                scanPreview()
             }
         }
         viewModelScope.launch {
@@ -313,7 +296,7 @@ class SyncPreviewViewModel @Inject constructor(
                     val relation = relations.firstOrNull { it.id == relationId }
                     if (relation == null || !scope.matchesRelation(relation)) {
                         invalidateInFlight()
-                        clearSavedSelection()
+                        clearSavedPreview()
                         _state.value = SyncPreviewState.ReviewRequired
                     }
                 }
@@ -334,10 +317,8 @@ class SyncPreviewViewModel @Inject constructor(
         scanJob = null
         activeRunId = 0L
         activeRunKey = null
-        selectionRevision++
+        planRevision++
         currentPlan = null
-        selectedPlan = null
-        _excludedActions.value = emptySet()
         _changedActions.value = emptySet()
         _pendingExecuteConfirm.value = null
     }
@@ -350,7 +331,7 @@ class SyncPreviewViewModel @Inject constructor(
         scanPreview()
     }
 
-    private fun scanPreview(allowedActions: Set<String>? = null, recheck: Plan? = null) {
+    private fun scanPreview(recheck: Plan? = null) {
         val s = _state.value
         if (s is SyncPreviewState.Scanning || s is SyncPreviewState.Submitting ||
             s is SyncPreviewState.Running || s is SyncPreviewState.Cancelling
@@ -358,12 +339,12 @@ class SyncPreviewViewModel @Inject constructor(
         // AND-083：dryRun/setPendingTask 在运行中的同步持锁期间会无限 park，
         // 且 resetProgress 会破坏运行中任务的进度——忙时直接拒绝预览。
         if (syncEngine.progress.value.isRunning || syncEngine.activeRunKey(relationId) != null) {
-            // 重建恢复扫描撞上运行中的同步：没有可恢复的计划，旧勾选一并作废。
-            if (allowedActions != null || recheck != null) clearSavedSelection()
+            // 重建恢复扫描撞上运行中的同步：没有可恢复的计划。
+            if (recheck != null) clearSavedPreview()
             _error.value = SyncPreviewError.Busy
             return
         }
-        if (allowedActions == null) clearSavedSelection()
+        clearSavedPreview()
         invalidateInFlight()
         val requestId = requestIdSeq.incrementAndGet()
         val gen = generation.get()
@@ -413,13 +394,10 @@ class SyncPreviewViewModel @Inject constructor(
                     planIdSeq.incrementAndGet(), planDownloads, planDeletions,
                     revalidated = recheck != null, evidence = result.evidence, diff = diff,
                 )
-                val useKeys = carried ?: allowedActions
-                val excluded = useKeys?.let { plan.actionKeys - it }.orEmpty()
-                val selected = plan.excluding(excluded)
                 when {
-                    recheck != null && selected.summary.isEmpty && changed.isEmpty() -> {
-                        clearSavedSelection()
-                        _state.value = SyncPreviewState.NoExecutableActions
+                    recheck != null && plan.summary.isEmpty -> {
+                        clearSavedPreview()
+                        _state.value = SyncPreviewState.NoExecutableActions(checkNotNull(diff))
                     }
                     plan.summary.isEmpty -> {
                         // 仅合并扫描三组均为空时更新同步成功快照。挂起返回后再次检查代次。
@@ -435,14 +413,16 @@ class SyncPreviewViewModel @Inject constructor(
                             DebugLogger.w(TAG, SyncSafeLog.failure(LASTSYNC_BOOKKEEPING, e))
                         }
                         if (!isScanCurrent(requestId, gen)) return@launch
-                        clearSavedSelection()
+                        clearSavedPreview()
                         _state.value = SyncPreviewState.NoChanges
                     }
                     else -> {
                         currentPlan = plan
                         _changedActions.value = changed
-                        publishSelection(selected, excluded)
-                        if (recheck != null && !selected.summary.isEmpty) _pendingExecuteConfirm.value = plan.id
+                        publishPlan(plan)
+                        if (diff?.hasChanges == false) {
+                            _pendingExecuteConfirm.value = plan.id
+                        }
                     }
                 }
             } catch (e: CancellationException) {
@@ -451,8 +431,8 @@ class SyncPreviewViewModel @Inject constructor(
                 if (_state.value is SyncPreviewState.Scanning &&
                     (_state.value as SyncPreviewState.Scanning).requestId == requestId
                 ) {
-                    // 被取消的重校验扫描没有产出计划：旧勾选不得在进程重建时自动重扫。
-                    clearSavedSelection()
+                    // 被取消的重校验扫描没有产出计划，不在重建时自动重扫。
+                    clearSavedPreview()
                     _state.value = SyncPreviewState.Idle
                 }
                 throw e
@@ -487,61 +467,19 @@ class SyncPreviewViewModel @Inject constructor(
     }
 
     private fun failScan(issue: SyncPreviewState.Issue) {
-        clearSavedSelection()
+        clearSavedPreview()
         _state.value = SyncPreviewState.ScanFailed(issue)
     }
 
-    private fun clearSavedSelection() {
+    private fun clearSavedPreview() {
         savedStateHandle.remove<Boolean>("previewReady")
         savedStateHandle.remove<ArrayList<String>>("previewSelection")
     }
 
-    private fun publishSelection(selected: Plan, excluded: Set<String>) {
-        selectedPlan = selected
+    private fun publishPlan(plan: Plan) {
         savedStateHandle["previewReady"] = true
-        if (excluded.isEmpty() && !selected.revalidated) {
-            savedStateHandle.remove<ArrayList<String>>("previewSelection")
-        } else {
-            // 保存已选键，恢复进程时的新扫描不会自动纳入新增动作。
-            val keys = ArrayList(selected.actionKeys)
-            if (savedStateChars(keys) > SAVED_SELECTION_MAX_CHARS) {
-                // 超出 Binder 事务预算（SavedStateHandle 随 Bundle 进程共享，过大触发
-                // TransactionTooLargeException）：放弃跨进程恢复，重建安全退回 Idle。
-                clearSavedSelection()
-            } else {
-                savedStateHandle["previewSelection"] = keys
-            }
-        }
-        _excludedActions.value = excluded
-        _state.value = SyncPreviewState.Ready(selected.id, selected.summary)
-    }
-
-    private fun savedStateChars(keys: List<String>): Int = keys.sumOf { it.length + 16 }
-
-    internal fun setActionSelected(planId: Long, key: String, selected: Boolean) {
-        val plan = currentPlan?.takeIf { it.id == planId } ?: return
-        if (key !in plan.actionKeys) return
-        val excluded = _excludedActions.value
-        updateSelection(plan, if (selected) excluded - key else excluded + key)
-    }
-
-    internal fun setAllActionsSelected(planId: Long, selected: Boolean) {
-        val plan = currentPlan?.takeIf { it.id == planId } ?: return
-        updateSelection(plan, if (selected) emptySet() else plan.actionKeys)
-    }
-
-    private fun updateSelection(plan: Plan, excluded: Set<String>) {
-        if (excluded == _excludedActions.value) return
-        val hadReview = _pendingExecuteConfirm.value != null
-        _pendingExecuteConfirm.value = null
-        selectionRevision++
-        val updated = plan.copy(
-            id = if (hadReview) planIdSeq.incrementAndGet() else plan.id,
-            revalidated = false,
-            selectionChanged = true,
-        )
-        currentPlan = updated
-        publishSelection(updated.excluding(excluded), excluded)
+        savedStateHandle.remove<ArrayList<String>>("previewSelection")
+        _state.value = SyncPreviewState.Ready(plan.id, plan.summary)
     }
 
     /** 本扫描仍是当前有效工作：requestId 命中当前状态、代次未变。 */
@@ -557,7 +495,7 @@ class SyncPreviewViewModel @Inject constructor(
      */
     private fun consumeReadyPlan(): Plan? {
         val s = _state.value as? SyncPreviewState.Ready ?: return null
-        val plan = selectedPlan?.takeIf { it.id == s.planId && !it.summary.isEmpty } ?: return null
+        val plan = currentPlan?.takeIf { it.id == s.planId && !it.summary.isEmpty } ?: return null
         // D1 运行归属守卫：引擎全局任务非本页面可寻址（本地 runId 仅为页面 token），
         // 有其它任务在跑时拒绝提交而不是带病进入 Running。
         val p = syncEngine.progress.value
@@ -567,27 +505,24 @@ class SyncPreviewViewModel @Inject constructor(
             return null
         }
         currentPlan = null
-        selectedPlan = null
-        _excludedActions.value = emptySet()
         _pendingExecuteConfirm.value = null
-        clearSavedSelection()
+        clearSavedPreview()
         _state.value = SyncPreviewState.Submitting(plan.id)
         return plan
     }
 
     /**
-     * 执行入口。部分勾选先重扫，并只保留用户勾选过的动作；
-     * 含删除项和重校验的计划必须确认。全选且仅下载时直通执行。
+     * 执行入口。含删除项或证据过期时先重扫完整计划；
+     * 重校验的计划必须确认。新鲜的纯下载计划直通执行。
      *
      * @return 是否已直接提交执行（false = 进了确认门 / 重扫 / 无可执行计划）。
      */
     fun requestExecute(): Boolean {
         val s = _state.value as? SyncPreviewState.Ready ?: return false
-        val plan = selectedPlan?.takeIf { it.id == s.planId && !it.summary.isEmpty } ?: return false
+        val plan = currentPlan?.takeIf { it.id == s.planId && !it.summary.isEmpty } ?: return false
         if (_pendingExecuteConfirm.value == plan.id) return false
-        if (!plan.revalidated && (_excludedActions.value.isNotEmpty() || plan.selectionChanged ||
-                plan.summary.deleteCount > 0 || plan.evidence?.isFresh() == false)
-        ) {
+        val unverifiedDeletes = !plan.revalidated && plan.summary.deleteCount > 0
+        if (plan.needsRecheck || plan.evidence?.isFresh() == false || unverifiedDeletes) {
             scanPreview(recheck = plan)
             return false
         }
@@ -603,6 +538,12 @@ class SyncPreviewViewModel @Inject constructor(
         if (planId == null || planId != _pendingExecuteConfirm.value) return false
         val s = _state.value as? SyncPreviewState.Ready ?: return false
         if (s.planId != planId) return false
+        val plan = currentPlan?.takeIf { it.id == planId } ?: return false
+        if (plan.evidence?.isFresh() == false) {
+            _pendingExecuteConfirm.value = null
+            scanPreview(recheck = plan)
+            return false
+        }
         _pendingExecuteConfirm.value = null
         return performExecute()
     }
@@ -611,10 +552,10 @@ class SyncPreviewViewModel @Inject constructor(
         if (planId == null || planId != _pendingExecuteConfirm.value) return
         val plan = currentPlan?.takeIf { it.id == planId } ?: return
         _pendingExecuteConfirm.value = null
-        selectionRevision++
-        val updated = plan.copy(id = planIdSeq.incrementAndGet(), revalidated = false, selectionChanged = true)
+        planRevision++
+        val updated = plan.copy(id = planIdSeq.incrementAndGet(), revalidated = false, needsRecheck = true)
         currentPlan = updated
-        publishSelection(updated.excluding(_excludedActions.value), _excludedActions.value)
+        publishPlan(updated)
     }
 
     /**
@@ -682,7 +623,7 @@ class SyncPreviewViewModel @Inject constructor(
                     toDeleteBoth = bothEndsDeletions,
                 ).also {
                     it.runKey = key
-                    it.confirmedPlan = plan.confirm(selectionRevision)
+                    it.confirmedPlan = plan.confirm(planRevision)
                 })
                 pendingWritten = true
                 activeRunId = runId
@@ -844,8 +785,8 @@ class SyncPreviewViewModel @Inject constructor(
                 generation.incrementAndGet()
                 scanJob?.cancel()
                 scanJob = null
-                // 取消的扫描（含重校验）没有产出计划，旧勾选不得在重建时自动重扫。
-                clearSavedSelection()
+                // 取消的扫描（含重校验）没有产出计划，不在重建时自动重扫。
+                clearSavedPreview()
                 _state.value = SyncPreviewState.Idle
             }
             s is SyncPreviewState.Running -> {
@@ -887,8 +828,6 @@ class SyncPreviewViewModel @Inject constructor(
         /** Upper bound for waiting on the engine mutex to read a persisted error code. */
         const val RUN_ERROR_CODE_WAIT_MS = 1_500L
 
-        /** 勾选键总量上限（字符数，含每项序列化开销）；超过则不持久化勾选。 */
-        const val SAVED_SELECTION_MAX_CHARS = 32 * 1024
     }
 }
 

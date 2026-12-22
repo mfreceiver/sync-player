@@ -1240,3 +1240,9 @@
   - 代价：远端真的被清空（或共享根填错）时，本地副本不再自动清理，整次扫描报 `SCAN_INCOMPLETE`——需要在远端恢复后重新扫描；符号链接、媒体同名目录之下的本地行永远不会被判缺席（保留，需手动处理）；每个目录多一次枚举，目录列表往返约翻倍（内存不变）。
   - 需要守住的不变量：E8（空列表保护并入其下）；删除 fail-closed；CE 先传播；两阶段提交不涉及。
 - **影响文件**：`sync/RemoteFile.kt`（`blockedSubtree`）、`sync/RemoteFileClient.kt`、`sync/SyncRemoteScanner.kt`（`CompleteRemoteRoot`、`readCompleteScan` 及拆出的 `appendStagedEntries` / `markStagingFailed`）、`sync/SyncEngine.kt`（`removeMirrorCopies`）、`sync/sftp/SftpFileClient.kt`、`sync/smb/SmbFileClient.kt` 与拆出的 `sync/smb/SmbRecursiveListing.kt`（`listSmbTree`，原 `listFilesRecursive`），及 `CompleteRemoteRootPresenceTest`、测试支撑 `CompleteScanTestSupport.kt` 与引擎 / 取消 / 自愈回归用例；`docs/specs/sync.md`、`ARCHITECTURE.md`
+
+## ADR-053 同步只接受整份计划，文件管理独立多选
+
+- **背景**：同一同步关系以各端收敛为目标。保留部分动作会使预览、待执行行和实际收敛范围不同。
+- **决定**：预览只读，确认与执行绑定同一轮完整证据。含删除或证据过期时重扫，出现差异先回到完整预览，用户再次提交时才确认。关闭确认后再次执行必须重验。消费时校验动作集与证据行完全一致。重建不恢复旧版排除项。
+- **取舍**：用户可取消、修改源数据后重扫，无法仅执行某个分组。运行中的取消、失败、暂缓和逐文件保护仍可能留下未完成项，下一次完整扫描负责收敛。文件浏览及搜索的多选只作用于日常管理，不向同步传递选择集合。
