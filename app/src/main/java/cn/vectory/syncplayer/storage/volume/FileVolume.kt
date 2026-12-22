@@ -120,6 +120,12 @@ class FileVolume(
         null
     }
 
+    override fun totalSpace(): Long = try {
+        rootDir.totalSpace
+    } catch (_: Exception) {
+        -1L
+    }
+
     override fun usableSpace(): Long = try {
         rootDir.usableSpace
     } catch (_: Exception) {

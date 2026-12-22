@@ -1,0 +1,9 @@
+<resources>
+    <string name="storage_encrypted">加密存储</string>
+    <string name="storage_unencrypted">未加密</string>
+    <string name="storage_capacity">可用 %1$s / 总量 %2$s</string>
+    <string name="storage_capacity_unknown">容量不可用</string>
+    <string name="storage_app_usage">媒体占用 %1$s · 文件数 %2$s</string>
+    <string name="storage_danger_reset">危险操作：重置存储</string>
+    <string name="storage_danger_unregister">危险操作：解除登记</string>
+</resources>

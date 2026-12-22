@@ -85,6 +85,7 @@ data class SyncVolumeInfo(
     val usableBytes: Long? = null,
     val ownsRows: Boolean = false,
     val isDefault: Boolean = false,
+    val totalBytes: Long? = null,
 )
 
 /** volumeId is for routing operations. Only label is user-facing. */

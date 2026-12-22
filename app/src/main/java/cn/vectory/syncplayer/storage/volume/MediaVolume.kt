@@ -41,6 +41,9 @@ interface MediaVolume {
     /** 列目录条目名；listFiles=null（不可信查询）返回 null，绝不返回空列表冒充。 */
     fun listOwned(dirRelPath: String): List<String>?
 
+    /** 本卷总容量（字节），不可查询返回 -1。 */
+    fun totalSpace(): Long = -1L
+
     /** 本卷可用空间（字节）。不可查询返回 -1（上层转 SpaceResult.Unavailable）。 */
     fun usableSpace(): Long
 }

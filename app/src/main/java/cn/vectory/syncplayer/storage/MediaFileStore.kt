@@ -604,6 +604,16 @@ class MediaFileStore @Inject constructor(
         else SpaceResult.Unavailable(SpaceResult.Unavailable.Reason.IO_ERROR)
     }
 
+    suspend fun totalSpace(target: VolumeTarget): Long? = withContext(ioDispatcher) {
+        try {
+            resolver().resolve(target.volumeId)?.totalSpace()?.takeIf { it > 0L }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     // ---- 清扫（重置存储） ----
 
     /**

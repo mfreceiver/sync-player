@@ -74,6 +74,7 @@ databases/
   超过 100,000 → **整卷跳过**；回收中断下载遗留的未引用 `.tmp`（仅删不匹配任何 DB 行
   final 名的 tmp，在途下载保留）；每删一个前复核卷根与目录均为真实目录
   （`NOFOLLOW_LINKS`）。
+- **存储管理**：每个已登记卷显示可用/总容量、容量使用比例、默认位置和加密状态。媒体占用及文件数按 `ready_media` 的卷统计，不包含缩略图或临时文件；查询失败显示未知。卷列表查询失败时显示容量不可用、清除旧卡片和待确认的解除登记，并禁用重置。默认卷不可用时不以内部空间冒充。重置与解除登记分别确认。
 - **重置存储**（存储管理页，外部 SD v2）：`SyncStoragePort.removeOwned(volumeId, datasetId)`
   返回 `OwnedRemovalResult`——`Complete` / `VolumeUnavailable` / `DatasetMissing` / `Partial`；
   **只有所有持有数据的卷都 `Complete`** 才在单个 Room 事务（`clearMediaForStorageReset`）

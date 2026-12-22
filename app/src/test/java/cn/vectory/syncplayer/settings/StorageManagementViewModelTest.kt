@@ -15,13 +15,10 @@ import cn.vectory.syncplayer.domain.sync.SyncErrorCode
 import cn.vectory.syncplayer.domain.sync.SyncException
 import cn.vectory.syncplayer.sync.SyncExternalCandidate
 import cn.vectory.syncplayer.domain.sync.SyncOperation
-import cn.vectory.syncplayer.sync.SyncSpaceOutcome
 import cn.vectory.syncplayer.sync.SyncStoragePort
 import cn.vectory.syncplayer.sync.SyncVolumeInfo
-import cn.vectory.syncplayer.sync.SyncVolumeTarget
 import cn.vectory.syncplayer.sync.VOLUME_ID_INTERNAL
 import cn.vectory.syncplayer.sync.syncErrorResources
-import cn.vectory.syncplayer.ui.util.formatFileSize
 import dagger.Lazy
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -29,7 +26,6 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
-import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -98,6 +94,7 @@ class StorageManagementViewModelTest {
     private fun setUpMocks() {
         every { syncEngine.progress } returns MutableStateFlow(SyncProgress(isRunning = false))
         coEvery { videoItemDao.getTotalItemCount() } returns 1
+        coEvery { videoItemDao.getVolumeUsage() } returns emptyList()
         coEvery { database.clearMediaForStorageReset() } returns Unit
         every { mediaFileStore.usableSpace() } returns 1_000_000L
         coEvery { mediaFileStore.deleteAllMedia() } returns (0 to 0)
@@ -205,8 +202,7 @@ class StorageManagementViewModelTest {
     @Test
     fun `refresh db count failure degrades to fail-closed has-files semantics without crashing`() = runTest(testDispatcher) {
         // DAO count failure must degrade to "unknown → treat as has files" (fail-closed,
-        // matching the historical contract), surface the placeholder space label, and not
-        // crash the process.
+        // matching the historical contract) without crashing the process.
         setUpMocks()
         coEvery { videoItemDao.getTotalItemCount() } throws IOException("disk")
 
@@ -216,56 +212,69 @@ class StorageManagementViewModelTest {
         val state = testVm.state.value
         assertTrue("unknown count must degrade to has-files (canReset stays available)", state.canReset)
         assertTrue("unknown count must degrade to MAX (has-files)", state.mediaFileCount > 0)
-        assertTrue(
-            "usable space label must be populated from the (still readable) store",
-            state.usableSpaceLabel.isNotBlank() && state.usableSpaceLabel != "—"
-        )
         assertFalse("reset must not be left in-progress", state.isResetting)
     }
 
-    // ------------------------------------------------ 可用空间经存储端口读取（端口是唯一数据源）
-
-    /** 端口与 store 给出不同读数时，标签必须来自端口——store 不再是设置页的数据源。 */
     @Test
-    fun `usable space label comes from the storage port, not from the store`() = runTest(testDispatcher) {
-        setUpMocks() // store 侧仍是 1_000_000L（→ "976.6 KB"），与端口读数不同
-        val port = mockk<SyncStoragePort>(relaxed = true)
-        coEvery { port.usableSpace(SyncVolumeTarget.INTERNAL) } returns SyncSpaceOutcome.Available(2_000_000L)
-
-        val testVm = createVm(port = port)
+    fun `failed volume listing disables reset even when ownership subsequently succeeds`() = runTest(testDispatcher) {
+        setUpMocks()
+        coEvery { storagePort.listVolumes() } throws IOException()
+        coEvery { storagePort.ownedVolumeIds() } returns setOf(VOLUME_ID_INTERNAL)
+        every { storagePort.isVolumeAvailable(VOLUME_ID_INTERNAL) } returns true
+        val vm = createVm(storagePort)
         advanceUntilIdle()
 
-        assertEquals(formatFileSize(2_000_000L), testVm.state.value.usableSpaceLabel)
-        coVerify(exactly = 1) { port.usableSpace(SyncVolumeTarget.INTERNAL) }
-        verify(exactly = 0) { mediaFileStore.usableSpace() }
+        assertFalse(vm.state.value.canReset)
+        assertTrue(vm.state.value.volumeListUnavailable)
+        assertTrue(vm.state.value.volumes.isEmpty())
     }
 
     @Test
-    fun `usable space label is the placeholder when the port reports the volume unavailable`() =
-        runTest(testDispatcher) {
-            setUpMocks()
-            val port = mockk<SyncStoragePort>(relaxed = true)
-            coEvery { port.usableSpace(SyncVolumeTarget.INTERNAL) } returns
-                SyncSpaceOutcome.Unavailable(SyncErrorCode.STORAGE_UNAVAILABLE)
+    fun `volume cards receive per volume capacity and usage without a second space query`() = runTest(testDispatcher) {
+        setUpMocks()
+        val internal = internalVolume.copy(usableBytes = 200L, totalBytes = 1000L, isDefault = false)
+        val external = firstVolume.copy(usableBytes = 50L, totalBytes = 500L, isDefault = true)
+        val usage = VideoItemDao.VolumeUsage(external.volumeId, 3, 120L)
+        coEvery { storagePort.listVolumes() } returns listOf(internal, external)
+        coEvery { videoItemDao.getVolumeUsage() } returns listOf(usage)
+        val vm = createVm(storagePort)
+        advanceUntilIdle()
 
-            val testVm = createVm(port = port)
-            advanceUntilIdle()
-
-            assertEquals("—", testVm.state.value.usableSpaceLabel)
-        }
+        assertFalse(vm.state.value.volumeListUnavailable)
+        assertEquals(listOf(internal, external), vm.state.value.volumes)
+        assertEquals(usage, vm.state.value.volumeUsage?.get(external.volumeId))
+        coVerify(exactly = 0) { storagePort.usableSpace(any()) }
+    }
 
     @Test
-    fun `usable space label is the placeholder when the port reports zero usable bytes`() =
-        runTest(testDispatcher) {
-            setUpMocks()
-            val port = mockk<SyncStoragePort>(relaxed = true)
-            coEvery { port.usableSpace(SyncVolumeTarget.INTERNAL) } returns SyncSpaceOutcome.Available(0L)
+    fun `failed refresh clears previous cards and unregister confirmation`() = runTest(testDispatcher) {
+        setUpMocks()
+        coEvery { storagePort.listVolumes() } returns listOf(internalVolume, firstVolume)
+        val vm = createVm(storagePort)
+        advanceUntilIdle()
+        vm.requestUnregister(firstVolume.volumeId)
+        coEvery { storagePort.listVolumes() } throws IOException()
 
-            val testVm = createVm(port = port)
-            advanceUntilIdle()
+        vm.refresh()
+        advanceUntilIdle()
+        vm.confirmUnregister(firstVolume.volumeId)
+        advanceUntilIdle()
 
-            assertEquals("—", testVm.state.value.usableSpaceLabel)
-        }
+        assertTrue(vm.state.value.volumeListUnavailable)
+        assertTrue(vm.state.value.volumes.isEmpty())
+        assertNull(vm.state.value.pendingUnregisterVolumeId)
+        assertFalse(vm.state.value.canReset)
+        coVerify(exactly = 0) { storagePort.unregisterExternalVolume(any()) }
+    }
+
+    @Test
+    fun `usage query failure remains unknown`() = runTest(testDispatcher) {
+        setUpMocks()
+        coEvery { videoItemDao.getVolumeUsage() } throws IOException()
+        val testVm = createVm()
+        advanceUntilIdle()
+        assertNull(testVm.state.value.volumeUsage)
+    }
 
     @Test
     fun `stale successful refresh cannot overwrite newer refresh result`() = runTest(testDispatcher) {

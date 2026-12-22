@@ -66,7 +66,11 @@ class ResetRemovalContractTest {
         every { registry.isAvailable(externalId) } answers { mounted }
         coEvery { datasets.get() } returns mockk { every { datasetId } returns "dataset" }
         coEvery { store.deleteAllMedia() } returns (2 to 0)
-        // 设置页可用空间现在经端口读取（store.space），给出确定读数而非依赖未打桩异常。
+        // 本组测试模拟预检时两卷均已登记，卸载仅发生在实际清理阶段。
+        every { registry.defaultWriteTarget() } returns VolumeTarget(VOLUME_ID_INTERNAL)
+        every { registry.registeredVolumeIds() } returns listOf(VOLUME_ID_INTERNAL, externalId)
+        coEvery { store.totalSpace(any()) } returns 2_000_000L
+        coEvery { store.space(VolumeTarget(externalId)) } returns SpaceResult.Available(1_000_000L)
         coEvery { store.space(VolumeTarget(VOLUME_ID_INTERNAL)) } returns SpaceResult.Available(1_000_000L)
     }
 
@@ -105,6 +109,7 @@ class ResetRemovalContractTest {
     fun unplugAfterPreflightKeepsTables() = runTest(dispatcher) {
         val vm = vm()
         advanceUntilIdle()
+        assertTrue(vm.state.value.volumes.size == 2)
         assertTrue(vm.state.value.canReset)
         coEvery { store.deleteAllMedia() } coAnswers {
             mounted = false

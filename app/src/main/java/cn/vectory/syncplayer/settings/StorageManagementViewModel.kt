@@ -15,13 +15,10 @@ import cn.vectory.syncplayer.sync.SyncEngine
 import cn.vectory.syncplayer.domain.sync.SyncErrorCode
 import cn.vectory.syncplayer.domain.sync.SyncException
 import cn.vectory.syncplayer.sync.SyncExternalCandidate
-import cn.vectory.syncplayer.sync.SyncSpaceOutcome
 import cn.vectory.syncplayer.sync.VOLUME_ID_INTERNAL
 import cn.vectory.syncplayer.sync.SyncStoragePort
 import cn.vectory.syncplayer.sync.SyncVolumeInfo
-import cn.vectory.syncplayer.sync.SyncVolumeTarget
 import cn.vectory.syncplayer.sync.toSyncErrorCode
-import cn.vectory.syncplayer.ui.util.formatFileSize
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -42,13 +39,14 @@ enum class VolumeOperation { SET_DEFAULT, REGISTER, UNREGISTER }
 data class VolumeOperationError(val seq: Long, val operation: VolumeOperation, val code: SyncErrorCode?)
 
 data class StorageState(
-    val usableSpaceLabel: String = "—",
     val mediaFileCount: Int = 0,
     val canReset: Boolean = false,
     val isResetting: Boolean = false,
     val resetWarning: String? = null,
     // 外部 SD v2：卷列表（默认存储位置区）与重置可用性（任一有数据的卷不可达 → 禁止全库重置）。
     val volumes: List<SyncVolumeInfo> = emptyList(),
+    val volumeListUnavailable: Boolean = false,
+    val volumeUsage: Map<String, VideoItemDao.VolumeUsage>? = null,
     val externalCandidates: List<SyncExternalCandidate> = emptyList(),
     val pendingUnregisterVolumeId: String? = null,
     val volumeOperationError: VolumeOperationError? = null,
@@ -109,28 +107,18 @@ class StorageManagementViewModel @Inject constructor(
                     Int.MAX_VALUE  // fail-closed: unknown → treat as "has files" → can reset only
                 }
             }
-            // 可用空间经存储端口读取（单卷 / 双卷端口同一入口）。端口给出 Unavailable
-            // （卷解析失败 / stat 非法 / StorageAccessFailure）或 0 字节时显示 "—"。
-            val usableSpaceLabel = withContext(ioDispatcher) {
-                try {
-                    when (val space = storagePort.usableSpace(SyncVolumeTarget.INTERNAL)) {
-                        is SyncSpaceOutcome.Available ->
-                            space.usableBytes.takeIf { it > 0L }?.let(::formatFileSize) ?: "—"
-                        is SyncSpaceOutcome.Unavailable -> "—"
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) { "—" }
-            }
             val syncRunning = syncEngine.progress.value.isRunning
-            // 外部 SD v2：卷列表 + 全部有数据的卷必须可达才允许重置（fail-closed：
-            // 任一卷不可达 → canReset=false；绝不基于「可达卷」做部分重置）。
             val volumes = withContext(ioDispatcher) {
                 try {
                     storagePort.listVolumes()
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) { emptyList() }
+                } catch (_: Exception) { null }
+            }
+            val usage = withContext(ioDispatcher) {
+                try { videoItemDao.getVolumeUsage().associateBy { it.volumeId } }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { null }
             }
             val candidates = withContext(ioDispatcher) {
                 try {
@@ -151,13 +139,14 @@ class StorageManagementViewModel @Inject constructor(
             if (refreshEpoch.get() != epoch) return   // 乱序守卫：发布前自检代次
             _state.update { current ->
                 current.copy(
-                    usableSpaceLabel = usableSpaceLabel,
                     mediaFileCount = count,
-                    canReset = count > 0 && !syncRunning && allOwnedReachable,
-                    volumes = volumes,
+                    canReset = count > 0 && !syncRunning && allOwnedReachable && volumes != null,
+                    volumes = volumes.orEmpty(),
+                    volumeListUnavailable = volumes == null,
+                    volumeUsage = usage,
                     externalCandidates = candidates,
                     pendingUnregisterVolumeId = current.pendingUnregisterVolumeId?.takeIf { id ->
-                        volumes.any { it.volumeId == id && it.isExternal }
+                        volumes?.any { it.volumeId == id && it.isExternal } == true
                     },
                 )
             }
@@ -166,10 +155,11 @@ class StorageManagementViewModel @Inject constructor(
         } catch (_: Exception) {
             Log.w(TAG, "Storage refresh failed: code=STORAGE_ERROR")
             if (refreshEpoch.get() != epoch) return   // 旧失败不得覆盖新成功
-            // 降级：状态不可知 → 禁用重置（fail-closed）；空间显示 "—"。
+            // 降级：状态不可知 → 清除旧卷列表，显示未知并禁用重置（fail-closed）。
             _state.update {
                 it.copy(
-                    usableSpaceLabel = "—",
+                    volumes = emptyList(),
+                    volumeListUnavailable = true,
                     canReset = false,
                     externalCandidates = emptyList(),
                     pendingUnregisterVolumeId = null,

@@ -227,6 +227,14 @@ interface VideoItemDao {
     fun getParentPathsInFolder(folder: String): Flow<List<String>>
 
     // Recursive folder statistics for requirement 1 (all files under a folder path)
+    data class VolumeUsage(val volumeId: String, val fileCount: Int, val totalBytes: Long)
+
+    @Query("""
+        SELECT volumeId, COUNT(*) AS fileCount, COALESCE(SUM(fileSize), 0) AS totalBytes
+        FROM ready_media GROUP BY volumeId
+    """)
+    suspend fun getVolumeUsage(): List<VolumeUsage>
+
     data class RecursiveFolderStat(
         val totalFileCount: Int,
         val totalVideoCount: Int,

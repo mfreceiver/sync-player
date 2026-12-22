@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -74,55 +75,75 @@ fun StorageManagementScreen(
                 modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)
             )
 
+            if (state.volumeListUnavailable) {
+                Text(
+                    stringResource(R.string.storage_capacity_unknown),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        .testTag("storage_volume_list_unavailable"),
+                )
+            }
+
             state.volumes.forEach { volume ->
                 val card = state.externalCandidates.find { it.volumeId == volume.volumeId }
-                ListItem(
-                    headlineContent = {
+                val usage = state.volumeUsage?.get(volume.volumeId)
+                val usageKnown = state.volumeUsage != null
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            val labelResource = if (volume.isExternal) {
+                                R.string.storage_volume_external
+                            } else {
+                                R.string.storage_volume_internal
+                            }
+                            Text(
+                                card?.label ?: stringResource(labelResource),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            if (volume.isDefault) Text(stringResource(R.string.storage_volume_current_default))
+                        }
+                        val encryptionResource = if (volume.isExternal) {
+                            R.string.storage_encrypted
+                        } else {
+                            R.string.storage_unencrypted
+                        }
+                        Text(stringResource(encryptionResource))
+                        val total = volume.totalBytes
+                        val free = volume.usableBytes
+                        if (volume.isAvailable && total != null && free != null) {
+                            if (total > 0 && free in 0..total) {
+                                LinearProgressIndicator(
+                                    progress = { (total - free).toFloat() / total.toFloat() },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Text(stringResource(R.string.storage_capacity, formatSize(free), formatSize(total)))
+                            } else {
+                                Text(stringResource(R.string.storage_capacity_unknown))
+                            }
+                        } else {
+                            val capacityResource = if (volume.isAvailable) {
+                                R.string.storage_capacity_unknown
+                            } else {
+                                R.string.storage_volume_unavailable
+                            }
+                            Text(stringResource(capacityResource))
+                        }
                         Text(
-                            card?.label ?: stringResource(
-                                if (volume.isExternal) R.string.storage_volume_external
-                                else R.string.storage_volume_internal
+                            stringResource(
+                                R.string.storage_app_usage,
+                                if (usageKnown) formatSize(usage?.totalBytes ?: 0L) else "—",
+                                if (usageKnown) (usage?.fileCount ?: 0).toString() else "—",
                             )
                         )
-                    },
-                    supportingContent = {
-                        val label = buildString {
-                            if (!volume.isAvailable) {
-                                append(stringResource(R.string.storage_volume_unavailable))
-                            } else {
-                                volume.usableBytes?.let {
-                                    append(stringResource(R.string.storage_volume_free_space, formatSize(it)))
-                                }
-                            }
-                        }
-                        if (label.isNotBlank()) Text(label)
-                    },
-                    trailingContent = {
-                        Row {
-                            if (volume.isDefault) {
-                                Text(
-                                    stringResource(R.string.storage_volume_current_default),
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                            } else if (volume.isAvailable) {
-                                TextButton(
-                                    onClick = { viewModel.setDefaultVolume(volume.volumeId) },
-                                    enabled = volumeOperationsEnabled
-                                ) {
-                                    Text(stringResource(R.string.storage_volume_set_default))
-                                }
-                            }
-                            if (volume.isExternal) {
-                                TextButton(
-                                    onClick = { viewModel.requestUnregister(volume.volumeId) },
-                                    enabled = volumeOperationsEnabled,
-                                ) {
-                                    Text(stringResource(R.string.storage_volume_unregister))
-                                }
+                        if (!volume.isDefault && volume.isAvailable) {
+                            TextButton(
+                                onClick = { viewModel.setDefaultVolume(volume.volumeId) },
+                                enabled = volumeOperationsEnabled,
+                            ) {
+                                Text(stringResource(R.string.storage_volume_set_default))
                             }
                         }
                     }
-                )
+                }
             }
 
             OutlinedButton(
@@ -144,16 +165,10 @@ fun StorageManagementScreen(
                 modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp)
             )
 
-            ListItem(
-                headlineContent = {
-                    Text(stringResource(R.string.storage_usable_space, state.usableSpaceLabel))
-                }
-            )
-
-            ListItem(
-                headlineContent = {
-                    Text(stringResource(R.string.storage_file_count, state.mediaFileCount))
-                }
+            Text(
+                stringResource(R.string.storage_danger_reset),
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
 
             if (state.isResetting) {
@@ -187,6 +202,28 @@ fun StorageManagementScreen(
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
+            val externalVolumes = state.volumes.filter { it.isExternal }
+            if (externalVolumes.isNotEmpty()) Text(
+                stringResource(R.string.storage_danger_unregister),
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            externalVolumes.forEach { volume ->
+                val label = state.externalCandidates.find { it.volumeId == volume.volumeId }?.label
+                    ?: stringResource(R.string.storage_volume_external)
+                ListItem(headlineContent = { Text(label) }, trailingContent = {
+                    TextButton(
+                        onClick = { viewModel.requestUnregister(volume.volumeId) },
+                        enabled = volumeOperationsEnabled,
+                    ) {
+                        Text(
+                            stringResource(R.string.storage_volume_unregister),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                })
+            }
+
         }
     }
 

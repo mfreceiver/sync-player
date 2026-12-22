@@ -211,6 +211,7 @@ internal class DualVolumeSyncStoragePort(
                 isExternal = VolumeIds.isExternal(volumeId),
                 isAvailable = registry.isAvailable(volumeId),
                 usableBytes = space,
+                totalBytes = if (space != null) store.totalSpace(VolumeTarget(volumeId)) else null,
                 ownsRows = volumeId in owned,
                 isDefault = volumeId == defaultVolumeId,
             )
