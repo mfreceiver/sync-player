@@ -80,6 +80,40 @@ class PlaybackRepositoryMarkFolderCompletedTest {
         return Triple(targetId, dashTwinId, caseTwinId)
     }
 
+    @Test
+    fun `progress save preserves concurrent trash and restore changes`() = runBlocking {
+        for (trashed in listOf(true, false)) {
+            val id = insertVideo("race/$trashed.mp4", "race")
+            insertRecord(id)
+            playbackDao.updateTrashed(id, !trashed)
+            val interleavedDao = object : PlaybackRecordDao by playbackDao {
+                override suspend fun getByVideoId(videoItemId: Long): PlaybackRecordEntity? {
+                    playbackDao.updateTrashed(videoItemId, !trashed)
+                    val stale = playbackDao.getByVideoId(videoItemId)
+                    playbackDao.updateTrashed(videoItemId, trashed)
+                    return stale
+                }
+            }
+            val racingRepository = PlaybackRepository(interleavedDao, db)
+            // If a read occurs, insert the competing write before it returns. Otherwise
+            // the atomic progress write follows an already completed trash change.
+            playbackDao.updateTrashed(id, trashed)
+            racingRepository.saveProgress(id, 50, 100)
+            assertEquals(trashed, playbackDao.getByVideoId(id)!!.isTrashed)
+            assertEquals(50L, playbackDao.getByVideoId(id)!!.position)
+        }
+    }
+
+    @Test
+    fun `progress save creates missing record`() = runBlocking {
+        val id = insertVideo("race/new.mp4", "race")
+        repository.saveProgress(id, 96, 100)
+        val record = playbackDao.getByVideoId(id)!!
+        assertEquals(96L, record.position)
+        assertTrue(record.isCompleted)
+        assertFalse(record.isTrashed)
+    }
+
     // ----------------------------------------------------------------- BUG-012
 
     @Test

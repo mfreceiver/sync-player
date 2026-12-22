@@ -21,6 +21,28 @@ interface PlaybackRecordDao {
     @Query("SELECT * FROM playback_record WHERE isTrashed = 1")
     suspend fun getTrashed(): List<PlaybackRecordEntity>
 
+    @Query("""
+        UPDATE playback_record SET position = :position, duration = :duration,
+            lastPlayedTime = :lastPlayedTime, isCompleted = :isCompleted
+        WHERE videoItemId = :videoItemId
+    """)
+    suspend fun updateProgress(
+        videoItemId: Long, position: Long, duration: Long, lastPlayedTime: Long, isCompleted: Boolean
+    ): Int
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertProgressRecord(record: PlaybackRecordEntity)
+
+    @Transaction
+    suspend fun saveProgress(record: PlaybackRecordEntity) {
+        val updated = updateProgress(
+            record.videoItemId, record.position, record.duration, record.lastPlayedTime, record.isCompleted
+        )
+        if (updated == 0) {
+            insertProgressRecord(record)
+        }
+    }
+
     @Upsert
     suspend fun upsert(record: PlaybackRecordEntity)
 
@@ -42,7 +64,7 @@ interface PlaybackRecordDao {
         SET isTrashed = :trashed
         WHERE videoItemId = :videoItemId
     """)
-    suspend fun updateTrashed(videoItemId: Long, trashed: Boolean)
+    suspend fun updateTrashed(videoItemId: Long, trashed: Boolean): Int
 
     @Query("UPDATE playback_record SET isTrashed = NOT isTrashed WHERE videoItemId = :videoItemId")
     suspend fun toggleTrashed(videoItemId: Long): Int

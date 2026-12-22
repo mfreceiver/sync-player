@@ -31,30 +31,15 @@ class PlaybackRepository @Inject constructor(
     suspend fun upsert(record: PlaybackRecordEntity) = playbackRecordDao.upsert(record)
 
     suspend fun saveProgress(videoItemId: Long, position: Long, duration: Long) {
-        val existing = playbackRecordDao.getByVideoId(videoItemId)
-        val isCompleted = duration > 0 && position >= (duration * 0.95)
-        val now = System.currentTimeMillis()
-        if (existing != null) {
-            playbackRecordDao.upsert(
-                existing.copy(
-                    position = position,
-                    duration = duration,
-                    lastPlayedTime = now,
-                    isCompleted = isCompleted
-                )
+        playbackRecordDao.saveProgress(
+            PlaybackRecordEntity(
+                videoItemId = videoItemId,
+                position = position,
+                duration = duration,
+                lastPlayedTime = System.currentTimeMillis(),
+                isCompleted = duration > 0 && position >= (duration * 0.95)
             )
-        } else {
-            playbackRecordDao.upsert(
-                PlaybackRecordEntity(
-                    videoItemId = videoItemId,
-                    position = position,
-                    duration = duration,
-                    lastPlayedTime = now,
-                    isCompleted = isCompleted,
-                    isTrashed = false
-                )
-            )
-        }
+        )
     }
 
     suspend fun toggleTrashed(videoItemId: Long) {
