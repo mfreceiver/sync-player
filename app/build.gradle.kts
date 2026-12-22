@@ -183,6 +183,14 @@ android {
     }
 }
 
+// Only release APKs trade a little install-time work for smaller DEX entries.
+// Keep debug packaging unchanged; the release keep check extracts DEX before inspection.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.packaging.dex.useLegacyPackaging.set(true)
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)

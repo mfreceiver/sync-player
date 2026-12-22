@@ -136,6 +136,7 @@ export ANDROID_HOME=<Android SDK 目录>          # 非 shell 登录环境不会
    到达的 BouncyCastle 等入口点在 R8 之后仍然存在（单测跑在未混淆的类上，覆盖不到「keep 规则失效
    → 反射实例化崩溃」这类回归）；任一入口缺失即非零退出；无法检查时同样非零退出（缺 dexdump /
    APK 里没有 dex / 入口点清单为空 / 任一 dex dump 失败——失败原因报告到 stderr，绝不当作通过）。
+   release APK 的 DEX 使用压缩存储，检查脚本先解压再运行 dexdump；debug 的 DEX 打包不变。
    失效路径的自测：`./scripts/release_keep_check_test.sh`（桩 dexdump + 假 APK，不构建）。
    → 复制 `app-release.apk` 到
    `dist/sync-player-<version>-<shortsha>.apk`，同目录生成 `SHA256SUMS`（`dist/` 已 gitignore）。
