@@ -130,6 +130,12 @@ class BrowserViewModel @Inject constructor(
 
     private val _scrollPositions = LinkedHashMap<String, Pair<Int, Int>>()
 
+    private var preLaunchList: BrowserContentCoordinator.BrowseItemsSnapshot? = null
+
+    // Reuse the immutable list for drawing only. The live pipeline still stops off-screen.
+    internal fun displaySnapshot(live: BrowserContentCoordinator.BrowseItemsSnapshot) =
+        if (live.ready) live else preLaunchList ?: live
+
     private var preLaunchMediaSnapshot: Map<Long, BrowseItem> = emptyMap()
 
     init {
@@ -156,6 +162,7 @@ class BrowserViewModel @Inject constructor(
         val generation = ++launchGeneration
         val prepared = withContext(defaultDispatcher) { buildMediaLaunch(rendered.items, video, true) }
         if (generation != launchGeneration || !acceptsInteraction(rendered)) return null
+        preLaunchList = rendered
         preLaunchMediaSnapshot = prepared.itemsById
         return prepared.ids
     }
@@ -171,6 +178,7 @@ class BrowserViewModel @Inject constructor(
 
     fun clearMediaLaunchSnapshot() {
         launchGeneration++
+        preLaunchList = null
         preLaunchMediaSnapshot = emptyMap()
     }
 

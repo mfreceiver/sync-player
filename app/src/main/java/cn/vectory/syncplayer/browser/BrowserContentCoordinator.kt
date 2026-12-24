@@ -180,7 +180,10 @@ internal class BrowserContentCoordinator(
         _sortMode, _filter, _starFilterMode, _starFilterValue
     ) { mode, filterVal, starMode, starValue ->
         FilterBundle(mode, filterVal, starMode, starValue)
-    }.debounce(300)
+    }.withIndex()
+        // Each subscription starts with known filters, including on return from media.
+        .debounce { if (it.index == 0) 0L else 300L }
+        .map { it.value }
 
     // flatMapLatest ties records+relations to each folder emission, preventing the
     // "new folder + stale records" race that used to trigger two builds per switch.

@@ -74,7 +74,8 @@ fun BrowserScreen(
     onNavigateToCreateSyncSource: () -> Unit,
     onNavigateToCreateSyncRelation: () -> Unit,
 ) {
-    val browseSnapshot by viewModel.browseItemsSnapshot.collectAsStateWithLifecycle()
+    val liveSnapshot by viewModel.browseItemsSnapshot.collectAsStateWithLifecycle()
+    val browseSnapshot = viewModel.displaySnapshot(liveSnapshot)
     val browseItems = browseSnapshot.items
     val browseItemsFolder = browseSnapshot.folder
     val hiddenByFilterCount by viewModel.hiddenByFilterCount.collectAsStateWithLifecycle()
@@ -181,10 +182,11 @@ fun BrowserScreen(
     val scrollPrefix = "${browseMode.name}:${viewMode.name}\u0000"
     val filters = BrowserContentCoordinator.FilterBundle(sortMode, filter, starFilterMode, starFilterValue)
     val isCurrent = browseSnapshot.matches(folder, browseMode, filters)
-    val stillCurrent = { viewModel.acceptsInteraction(browseSnapshot) }
+    val interactive = isCurrent && liveSnapshot.ready
+    val stillCurrent = { interactive && viewModel.acceptsInteraction(browseSnapshot) }
     val filtering = filter != BrowserViewModel.BrowseFilter.ALL || starFilterMode != BrowserViewModel.StarFilterMode.OFF
     val selection = rememberFileSelection(
-        if (isCurrent) browseItems else emptyList(), isCurrent, folder, browseMode, filters
+        if (interactive) browseItems else emptyList(), interactive, folder, browseMode, filters
     )
     BackHandler(enabled = selection.active) { selection.clear() }
     var barsVisible by remember(folder) { mutableStateOf(true) }
@@ -318,7 +320,7 @@ fun BrowserScreen(
                             viewModel.saveScrollPosition(scrollPrefix + path, index, offset)
                         },
                         onGetScrollPosition = { path -> viewModel.getScrollPosition(scrollPrefix + path) },
-                        pendingReturnFocus = pendingReturnFocus,
+                        pendingReturnFocus = pendingReturnFocus.takeIf { liveSnapshot.ready },
                         onResolveReturnFocusIndex = { items, target ->
                             viewModel.resolveReturnFocusIndex(items, target, browseSnapshot.sortMode)
                         },

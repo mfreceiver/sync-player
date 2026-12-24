@@ -37,7 +37,11 @@ class BrowserChromeResetTest {
     private val searchDescription
         get() = ApplicationProvider.getApplicationContext<Context>().getString(R.string.browser_search)
 
-    private fun showScreen() {
+    private fun showScreen(preview: BrowserContentCoordinator.BrowseItemsSnapshot? = null) {
+        every { model.displaySnapshot(any()) } answers {
+            val live = firstArg<BrowserContentCoordinator.BrowseItemsSnapshot>()
+            if (live.ready) live else preview ?: live
+        }
         every { model.browseItemsSnapshot } returns snapshot
         every { model.contentSubscriptionFailed } returns failed
         every { model.startupState } returns MutableStateFlow(
@@ -77,6 +81,16 @@ class BrowserChromeResetTest {
     private fun assertSearchWorks() {
         compose.onNodeWithContentDescription(searchDescription).assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, searches) }
+    }
+
+    @Test fun mediaReturnShowsScrollablePreviewUntilFreshEmptyResult() {
+        val preview = snapshot.value
+        snapshot.value = BrowserContentCoordinator.BrowseItemsSnapshot()
+        showScreen(preview)
+        compose.onNode(hasScrollAction()).assertIsDisplayed()
+        compose.runOnIdle { snapshot.value = preview.copy(items = emptyList()) }
+        compose.onNode(hasScrollAction()).assertDoesNotExist()
+        assertSearchWorks()
     }
 
     @Test fun emptySameFolderRestoresSearch() {

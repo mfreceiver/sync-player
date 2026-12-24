@@ -212,6 +212,35 @@ class BrowseReturnFocusBundleAndViewModelTest {
     }
 
     @Test
+    fun mediaReturnDrawsPreviousListUntilLiveRowsReplaceIt() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        stubMoviesFolder(VideoItemEntity(id = 1L, relativePath = "movies/a.mp4", fileName = "a.mp4", fileSize = 1L))
+        val vm = createVm()
+        vm.setFolder("movies")
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.browseItemsSnapshot.collect {}
+        }
+        runCurrent()
+        waitUntil { vm.browseItemsSnapshot.value.items.size == 1 }
+        val original = vm.browseItemsSnapshot.value
+        assertEquals(listOf(1L), vm.prepareMediaLaunch(original, video = true))
+        collector.cancel()
+        advanceTimeBy(60_000)
+        val inactive = vm.browseItemsSnapshot.value
+        assertEquals(false, inactive.ready)
+        assertEquals(original, vm.displaySnapshot(inactive))
+        assertEquals(false, vm.acceptsInteraction(original))
+
+        stubMoviesFolder()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.browseItemsSnapshot.collect {} }
+        runCurrent()
+        waitUntil { vm.browseItemsSnapshot.value.ready }
+        assertEquals(0, vm.displaySnapshot(vm.browseItemsSnapshot.value).items.size)
+        vm.clearMediaLaunchSnapshot()
+        assertEquals(inactive, vm.displaySnapshot(inactive))
+    }
+
+    @Test
     fun `captureMediaLaunchSnapshot enables Tier 2 interpolation until cleared`() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         stubMoviesFolder(

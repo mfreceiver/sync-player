@@ -280,6 +280,26 @@ class BrowserContentCoordinatorTest {
     }
 
     @Test
+    fun resubscriptionStartsImmediatelyButFilterChangesStillDebounce() = runTest {
+        stubQueries()
+        val sut = sut()
+        val first = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { sut.browseItems.collect {} }
+        advanceTimeBy(301)
+        first.cancel()
+        advanceTimeBy(60_000)
+        collectEagerly(sut)
+        advanceTimeBy(1)
+        assertTrue(sut.browseItemsSnapshot.value.ready)
+        sut.setFilter(BrowseFilter.ALL)
+        advanceTimeBy(200)
+        sut.setFilter(BrowseFilter.UNWATCHED)
+        advanceTimeBy(299)
+        assertEquals(BrowseFilter.MEDIA_ONLY, sut.browseItemsSnapshot.value.filter)
+        advanceTimeBy(2)
+        assertEquals(BrowseFilter.UNWATCHED, sut.browseItemsSnapshot.value.filter)
+    }
+
+    @Test
     fun contentBuildStopsWithoutSubscribersAndRestarts() = runTest {
         stubQueries()
         coEvery { userPrefs.getBrowseMode() } returns "DIRECTORY"
