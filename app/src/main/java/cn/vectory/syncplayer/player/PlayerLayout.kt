@@ -39,10 +39,9 @@ import kotlinx.coroutines.flow.StateFlow
  * layer, and the error overlay (always last so it intercepts touches).
  */
 
-/** Title row plus the animated background bands; shown while the top row is visible. */
+/** Title row shown while player controls are visible. */
 @Composable
 internal fun BoxScope.PlayerTopChrome(fileName: String, visible: Boolean, onExit: () -> Unit) {
-    AuroraBands()
     AuroraTopRow(
         fileName = fileName,
         visible = visible,

@@ -19,6 +19,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.media3.exoplayer.ExoPlayer
@@ -82,13 +83,14 @@ class AuroraSemanticsTest {
                     onDismiss = { visible = false },
                     onDirectionChange = {},
                     onSpeedChange = {},
-                    onToggleTrash = { recycleCalls += 1 },
+                    onToggleTrash = { recycleCalls += 1; true },
                     onTrashSucceeded = {},
                 )
             }
         }
 
         composeRule.onNodeWithTag("player_aurora_settings_panel").assertIsDisplayed()
+        composeRule.onNodeWithTag("player_aurora_recycle_action").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("player_aurora_recycle_action").performClick()
         composeRule.onNodeWithTag("player_aurora_recycle_action").performClick()
         composeRule.onAllNodesWithTag("player_aurora_radio").assertCountEquals(5)
@@ -115,7 +117,7 @@ class AuroraSemanticsTest {
                     },
                     onDirectionChange = {},
                     onSpeedChange = {},
-                    onToggleTrash = {},
+                    onToggleTrash = { false },
                     onTrashSucceeded = {},
                 )
             }

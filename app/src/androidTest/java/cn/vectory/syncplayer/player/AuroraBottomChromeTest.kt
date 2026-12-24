@@ -4,12 +4,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.click
 import androidx.compose.ui.unit.dp
 import org.junit.Rule
@@ -59,4 +61,36 @@ class AuroraBottomChromeTest {
             assertEquals(1, underlyingCalls)
         }
     }
+    @Test fun groupedWideControlsKeepTheirActions() {
+        var settingsCalls = 0
+        var rotateCalls = 0
+        var playCalls = 0
+        var nextCalls = 0
+        composeRule.setContent {
+            Box(Modifier.width(420.dp)) {
+                AuroraControlRow(
+                    isPlaying = false,
+                    onTogglePlay = { playCalls++ },
+                    onOpenSettings = { settingsCalls++ },
+                    onBack10 = {},
+                    onForward10 = {},
+                    onRotate = { rotateCalls++ },
+                    onPreviousVideo = {},
+                    onNextVideo = { nextCalls++ },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("player_aurora_open_settings").performClick()
+        composeRule.onNodeWithTag("player_aurora_rotate").performClick()
+        composeRule.onNodeWithTag("player_aurora_play").performClick()
+        composeRule.onNodeWithTag("player_aurora_next_video").performClick()
+        composeRule.runOnIdle {
+            assertEquals(1, settingsCalls)
+            assertEquals(1, rotateCalls)
+            assertEquals(1, playCalls)
+            assertEquals(1, nextCalls)
+        }
+    }
+
 }

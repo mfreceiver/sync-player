@@ -23,9 +23,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -36,6 +34,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import cn.vectory.syncplayer.ui.components.showTrashUndoSnackbar
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -44,7 +43,6 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -62,21 +60,11 @@ import kotlin.coroutines.coroutineContext
 import cn.vectory.syncplayer.playback.actions.UndoResult
 import cn.vectory.syncplayer.data.local.entity.VideoItemEntity
 import cn.vectory.syncplayer.provider.MediaUris
+import cn.vectory.syncplayer.ui.glass.GlassTokens
 import cn.vectory.syncplayer.ui.glass.GlassRole
 import cn.vectory.syncplayer.ui.glass.glassSurface
 import kotlin.math.abs
 import java.io.File
-
-private val GradientHeight = 80.dp
-
-private fun Modifier.verticalGradientBackground(colors: List<Color>, height: Dp): Modifier =
-    this.then(
-        Modifier.drawBehind {
-            drawRect(
-                brush = Brush.verticalGradient(colors, startY = 0f, endY = height.toPx())
-            )
-        }
-    )
 
 @Composable
 fun ImageViewerScreen(
@@ -261,7 +249,9 @@ fun ImageViewerScreen(
 
         SnackbarHost(
             hostState = snackbarHostState,
-            modifier = Modifier.align(Alignment.BottomCenter)
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .padding(horizontal = GlassTokens.gutter)
         )
     }
 }
@@ -484,7 +474,7 @@ private fun ZoomableImage(
 }
 
 @Composable
-private fun ImageTopBar(
+internal fun ImageTopBar(
     filename: String,
     isTrashed: Boolean,
     onClose: () -> Unit,
@@ -497,18 +487,16 @@ private fun ImageTopBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .verticalGradientBackground(
-                listOf(Color.Black.copy(alpha = 0.5f), Color.Transparent),
-                GradientHeight
-            )
-            .statusBarsPadding()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .padding(top = GlassTokens.gap)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = GlassTokens.gutter)
                 .height(48.dp)
-                .padding(horizontal = 12.dp)
-                .glassSurface(GlassRole.Viewer, 24.dp)
+                .glassSurface(GlassRole.Viewer, GlassTokens.islandRadius)
+                .testTag("image_top_island")
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -583,8 +571,8 @@ private fun ImageOverlayView(overlay: ImageOverlay?) {
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            modifier = Modifier.glassSurface(GlassRole.Viewer, 24.dp),
+            shape = RoundedCornerShape(GlassTokens.islandRadius),
+            modifier = Modifier.glassSurface(GlassRole.Viewer, GlassTokens.islandRadius),
             color = Color.Transparent,
             tonalElevation = 0.dp
         ) {

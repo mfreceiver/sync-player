@@ -2,6 +2,7 @@ package cn.vectory.syncplayer.player
 
 import android.content.Context
 import cn.vectory.syncplayer.R
+import cn.vectory.syncplayer.ui.glass.GlassAlertDialog
 import androidx.compose.ui.res.stringResource
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -324,7 +325,7 @@ internal fun PlayerScreen(
             guidePreferences.edit().putBoolean("read", true).apply()
             showGestureGuide = false
         }
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = dismissGuide,
             title = { Text(stringResource(R.string.player_gesture_guide_title)) },
             text = { Text(stringResource(R.string.player_gesture_guide_body)) },

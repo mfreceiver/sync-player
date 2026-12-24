@@ -1,5 +1,6 @@
 package cn.vectory.syncplayer.player
 
+import cn.vectory.syncplayer.ui.glass.GlassTokens
 import cn.vectory.syncplayer.ui.glass.GlassRole
 import cn.vectory.syncplayer.ui.glass.glassSurface
 import android.graphics.Bitmap
@@ -20,17 +21,12 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -51,11 +47,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -179,21 +177,14 @@ internal object AuroraTokens {
     val AuroraPanelScrim = Color.Black.copy(alpha = 0.48f)
     val AuroraTrack = AuroraText.copy(alpha = 0.22f)
     val AuroraDisabled = AuroraTextSecondary.copy(alpha = 0.38f)
-    val AuroraPanelFill = AuroraSurface.copy(alpha = 0.84f)
-    val AuroraPillFill = AuroraSurface.copy(alpha = 0.88f)
-    val AuroraControlFill = AuroraSurface.copy(alpha = 0.88f)
-    val AuroraGlowBlue = AuroraBlue.copy(alpha = 0.10f)
-    val AuroraGlowPurple = AuroraPurple.copy(alpha = 0.10f)
-    val AuroraGlowClear = Color.Transparent
+    val AuroraPanelFill = AuroraSurface
+    val AuroraPillFill = AuroraSurface
     val AuroraGradient = Brush.horizontalGradient(0f to AuroraBlue, 1f to AuroraPurple)
-    val AuroraTopBandBrush = Brush.verticalGradient(listOf(AuroraGlowBlue, AuroraGlowClear))
-    val AuroraBottomBandBrush = Brush.verticalGradient(listOf(AuroraGlowClear, AuroraGlowPurple))
 
-    val AuroraEdgePadding = 16.dp
+    val AuroraEdgePadding = GlassTokens.gutter
     val AuroraTopRowHeight = 48.dp
-    val AuroraTopBarGap = 8.dp
+    val AuroraTopBarGap = GlassTokens.gap
     val AuroraChromeStackGap = 8.dp
-    const val AuroraBandFraction = 0.10f
     val AuroraBottomInset = 16.dp
     val AuroraProgressTouchHeight = 48.dp
     val AuroraProgressHeight = 4.dp
@@ -207,7 +198,7 @@ internal object AuroraTokens {
     val AuroraPillRadius = 24.dp
     val AuroraPillPaddingH = 16.dp
     val AuroraPillPaddingV = 10.dp
-    val AuroraPanelRadius = 24.dp
+    val AuroraPanelRadius = GlassTokens.modalRadius
     val AuroraPanelBorder = 1.5.dp
     val AuroraPanelMaxWidth = 560.dp
     const val AuroraPanelMaxHeightFraction = 0.80f
@@ -263,10 +254,7 @@ internal object AuroraTokens {
     val AuroraPillEnter: FiniteAnimationSpec<Float> = tween(durationMillis = 150, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
     val AuroraPillExit: FiniteAnimationSpec<Float> = tween(durationMillis = 110, easing = androidx.compose.animation.core.FastOutLinearInEasing)
     val AuroraRipple: FiniteAnimationSpec<Float> = tween(durationMillis = 360, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-    val AuroraGlowBreath = infiniteRepeatable<Float>(
-        animation = tween(durationMillis = 3_200, easing = LinearEasing),
-        repeatMode = RepeatMode.Reverse,
-    )
+
     val AuroraProgressFill: FiniteAnimationSpec<Float> = tween(durationMillis = 180, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
     val AuroraPress: FiniteAnimationSpec<Float> = tween(durationMillis = 80, easing = androidx.compose.animation.core.FastOutSlowInEasing)
 }
@@ -338,34 +326,6 @@ internal class TrackSeekResolver(
 }
 
 @Composable
-internal fun AuroraBands() {
-    val transition = rememberInfiniteTransition(label = "aurora_bands")
-    val alpha by transition.animateFloat(
-        initialValue = 0.90f,
-        targetValue = 1.00f,
-        animationSpec = AuroraTokens.AuroraGlowBreath,
-        label = "aurora_breath",
-    )
-    Box(Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(AuroraTokens.AuroraBandFraction)
-                .background(AuroraTokens.AuroraTopBandBrush)
-                .graphicsLayer { this.alpha = alpha },
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .fillMaxHeight(AuroraTokens.AuroraBandFraction)
-                .background(AuroraTokens.AuroraBottomBandBrush)
-                .graphicsLayer { this.alpha = alpha },
-        )
-    }
-}
-
-@Composable
 internal fun AuroraTopRow(fileName: String, visible: Boolean, onExit: () -> Unit) {
     AuroraChromeTransition(
         visible = visible,
@@ -374,13 +334,16 @@ internal fun AuroraTopRow(fileName: String, visible: Boolean, onExit: () -> Unit
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .padding(top = GlassTokens.gap)
+                .padding(horizontal = AuroraTokens.AuroraEdgePadding)
                 .height(AuroraTokens.AuroraTopRowHeight)
-                .padding(horizontal = AuroraTokens.AuroraEdgePadding),
+                .glassSurface(GlassRole.Viewer, GlassTokens.islandRadius)
+                .testTag("player_top_island"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Surface(
-                modifier = Modifier.size(AuroraTokens.AuroraControlSize).glassSurface(GlassRole.Viewer, 100.dp),
+                modifier = Modifier.size(AuroraTokens.AuroraControlSize),
                 shape = CircleShape,
                 color = Color.Transparent,
             ) {
@@ -400,7 +363,7 @@ internal fun AuroraTopRow(fileName: String, visible: Boolean, onExit: () -> Unit
                 fontSize = AuroraTokens.AuroraFileNameSize,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).padding(end = GlassTokens.gutter),
             )
         }
     }
@@ -468,13 +431,17 @@ internal fun AuroraBottomArea(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .padding(horizontal = AuroraTokens.AuroraEdgePadding),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (visibility.showControlRow) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 if (maxWidth < 400.dp) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Row(
+                        Modifier.align(Alignment.CenterEnd).glassSurface(GlassRole.Viewer, GlassTokens.islandRadius),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
                         AuroraControlButton(
                             AuroraTokens.AuroraControlSize, Icons.Filled.Settings,
                             stringResource(R.string.player_a11y_open_settings), onOpenSettings,
@@ -483,14 +450,17 @@ internal fun AuroraBottomArea(
                         AuroraControlButton(
                             AuroraTokens.AuroraControlSize, Icons.Filled.ScreenRotation,
                             stringResource(R.string.player_a11y_rotation), onRotate,
+                            Modifier.testTag("player_aurora_rotate"),
                         )
                     }
                 }
             }
         }
         if (visibility.showProgressZone) {
-            AuroraTimeAndSpeed(viewModel, durationMs, visibility.showControlRow)
-            AuroraProgressZone(viewModel, exoPlayer, seekSource, durationMs, gesturePositionMs)
+            Column(Modifier.fillMaxWidth().glassSurface(GlassRole.Viewer, GlassTokens.cardRadius)) {
+                AuroraTimeAndSpeed(viewModel, durationMs, visibility.showControlRow)
+                AuroraProgressZone(viewModel, exoPlayer, seekSource, durationMs, gesturePositionMs)
+            }
         }
         if (visibility.showProgressZone && visibility.showControlRow) {
             Spacer(Modifier.height(AuroraTokens.AuroraChromeStackGap))
@@ -536,11 +506,17 @@ private fun AuroraTimeAndSpeed(viewModel: PlayerViewModel, durationMs: Long, sho
                 Modifier.testTag("player_speed_shortcut").clickable { speedMenu = true }.padding(8.dp),
                 color = AuroraTokens.AuroraText,
             )
-            DropdownMenu(expanded = speedMenu, onDismissRequest = { speedMenu = false }) {
+            DropdownMenu(
+                expanded = speedMenu, onDismissRequest = { speedMenu = false },
+                containerColor = AuroraTokens.AuroraSurface,
+            ) {
                 listOf(1f, 1.5f, 2f).forEach { speed ->
                     DropdownMenuItem(
                         text = {
-                            Text(stringResource(R.string.player_speed_multiplier, formatSpeedMultiplier(speed)))
+                            Text(
+                                stringResource(R.string.player_speed_multiplier, formatSpeedMultiplier(speed)),
+                                color = AuroraTokens.AuroraText,
+                            )
                         },
                         onClick = { viewModel.setPlaybackSpeed(speed); speedMenu = false },
                         modifier = Modifier.testTag("player_speed_option_${formatSpeedMultiplier(speed)}"),
@@ -578,7 +554,7 @@ internal fun AuroraControlRow(
     BoxWithConstraints(Modifier.fillMaxWidth().widthIn(max = AuroraTokens.AuroraControlRowMaxWidth)) {
         val wide = maxWidth >= 400.dp
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().glassSurface(GlassRole.Viewer, GlassTokens.islandRadius),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -625,6 +601,7 @@ internal fun AuroraControlRow(
                 AuroraControlButton(
                     AuroraTokens.AuroraControlSize, Icons.Filled.ScreenRotation,
                     stringResource(R.string.player_a11y_rotation), onRotate,
+                    Modifier.testTag("player_aurora_rotate"),
                 )
             }
         }
@@ -662,8 +639,7 @@ private fun AuroraControlButton(
         label = "aurora_control_press",
     )
     Surface(
-        modifier = Modifier.size(size).graphicsLayer(scaleX = pressedScale, scaleY = pressedScale)
-            .glassSurface(GlassRole.Viewer, 100.dp),
+        modifier = Modifier.size(size).graphicsLayer(scaleX = pressedScale, scaleY = pressedScale),
         shape = CircleShape,
         color = Color.Transparent,
     ) {
@@ -695,11 +671,14 @@ private fun AuroraPlayButton(isPlaying: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .size(AuroraTokens.AuroraPlaySize)
             .graphicsLayer(scaleX = pressedScale, scaleY = pressedScale)
-            .glassSurface(GlassRole.Viewer, 100.dp),
+            .background(AuroraTokens.AuroraSurfacePressed, CircleShape),
         shape = CircleShape,
         color = Color.Transparent,
     ) {
-        IconButton(onClick = onClick, modifier = Modifier.fillMaxSize(), interactionSource = interactionSource) {
+        IconButton(
+        onClick = onClick, modifier = Modifier.fillMaxSize().testTag("player_aurora_play"),
+        interactionSource = interactionSource,
+    ) {
             AnimatedContent(
                 targetState = isPlaying,
                 transitionSpec = {
@@ -875,6 +854,7 @@ internal fun AuroraSettingsModal(
                 .fillMaxSize()
                 .background(AuroraTokens.AuroraPanelScrim)
                 .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .clickable(onClick = onDismiss),
             contentAlignment = Alignment.BottomCenter,
         ) {
@@ -912,7 +892,6 @@ internal fun AuroraSettingsModal(
                             .heightIn(max = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * AuroraTokens.AuroraPanelMaxHeightFraction)
                             .padding(horizontal = AuroraTokens.AuroraEdgePadding)
                             .clip(RoundedCornerShape(AuroraTokens.AuroraPanelRadius))
-                            .border(AuroraTokens.AuroraPanelBorder, AuroraTokens.AuroraGradient, RoundedCornerShape(AuroraTokens.AuroraPanelRadius))
                             .testTag("player_aurora_settings_panel")
                             .clickable(onClick = {}),
                         color = AuroraTokens.AuroraPanelFill,
@@ -1367,7 +1346,7 @@ private fun AuroraCoarsePreview(
     // GESTURE and coarse PROGRESS_BAR paths share this composable.
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
-        val navigationBars = WindowInsets.navigationBars
+        val navigationBars = WindowInsets.safeDrawing
         // RTL is a known residual risk: absolute LTR X coordinates, consistent with
         // the progress fill/click math which is also LTR-only (no half-RTL support).
         val geometry = resolvePreviewGeometry(
@@ -1444,7 +1423,7 @@ internal fun AuroraPill(overlay: PlayerOverlay?) {
         if (current == null) return@AnimatedContent Box(Modifier)
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Surface(
-                modifier = Modifier.border(AuroraTokens.AuroraPanelBorder, AuroraTokens.AuroraGradient, RoundedCornerShape(AuroraTokens.AuroraPillRadius)),
+                modifier = Modifier,
                 shape = RoundedCornerShape(AuroraTokens.AuroraPillRadius),
                 color = AuroraTokens.AuroraPillFill,
             ) {
@@ -1475,11 +1454,6 @@ internal fun formatSpeedMultiplier(multiplier: Float): String =
 internal fun AuroraSpeedPill(multiplier: Float) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Surface(
-            modifier = Modifier.border(
-                AuroraTokens.AuroraPanelBorder,
-                AuroraTokens.AuroraGradient,
-                RoundedCornerShape(AuroraTokens.AuroraPillRadius),
-            ),
             shape = RoundedCornerShape(AuroraTokens.AuroraPillRadius),
             color = AuroraTokens.AuroraPillFill,
         ) {
