@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +50,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import cn.vectory.syncplayer.R
+import cn.vectory.syncplayer.ui.glass.GlassRole
+import cn.vectory.syncplayer.ui.glass.GlassTokens
+import cn.vectory.syncplayer.ui.glass.glassSurface
 import cn.vectory.syncplayer.ui.theme.LocalExtendedColors
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -136,8 +140,10 @@ internal fun DirectoryTreeDialog(
         Card(
             // AND-077: fill up to 360dp — a fixed width could exceed narrow
             // windows (small screens / multi-window) and clip.
-            modifier = modifier.fillMaxWidth().widthIn(max = 360.dp),
-            shape = RoundedCornerShape(16.dp)
+            modifier = modifier.fillMaxWidth().widthIn(max = 360.dp)
+                .glassSurface(GlassRole.Modal, GlassTokens.modalRadius),
+            shape = RoundedCornerShape(GlassTokens.modalRadius),
+            colors = CardDefaults.cardColors(containerColor = Color.Transparent)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
@@ -235,13 +241,14 @@ private fun DirectoryTreeRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
+            .sizeIn(minHeight = 48.dp)
             .background(backgroundColor, RoundedCornerShape(8.dp))
             .combinedClickable {
                 onSelect()
             }
             .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
-        Spacer(Modifier.width((level * 24).dp))
+        Spacer(Modifier.width((level.coerceAtMost(4) * 24).dp))
 
         if (isRoot) {
             Icon(

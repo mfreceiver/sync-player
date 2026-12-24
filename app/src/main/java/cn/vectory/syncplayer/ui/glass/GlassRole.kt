@@ -1,12 +1,6 @@
 package cn.vectory.syncplayer.ui.glass
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
@@ -31,18 +25,19 @@ import cn.vectory.syncplayer.ui.theme.LocalGlassSettings
  * inside a panel change the panel's contrast without adding another elevation.
  */
 enum class GlassRole(
-    internal val opacity: Float,
+    internal val lightOpacity: Float,
+    internal val darkOpacity: Float,
     internal val highlight: Float,
     internal val rim: Float,
     internal val elevation: Dp = 0.dp,
 ) {
-    Card(.67f, .055f, .17f),
-    Header(.83f, .035f, .20f),
-    Floating(.73f, .085f, .34f, 5.dp),
-    Modal(1f, .05f, .23f),
-    Message(.97f, .045f, .22f),
-    Viewer(.83f, .055f, .20f),
-    Media(1f, 0f, 0f),
+    Card(.46f, .52f, .035f, .16f),
+    Header(.50f, .58f, .035f, .20f),
+    Floating(.50f, .58f, .045f, .26f, 5.dp),
+    Modal(.90f, .92f, .035f, .20f),
+    Message(.90f, .92f, .035f, .20f),
+    Viewer(.72f, .72f, .035f, .20f),
+    Media(1f, 1f, 0f, 0f),
 }
 
 /**
@@ -67,13 +62,15 @@ fun Modifier.glassSurface(
     val shape = RoundedCornerShape(radius)
     val base = if (role.elevation > 0.dp && !solid) shadow(role.elevation, shape, clip = false) else this
     val clipped = base.clip(shape)
-    val fill = accent.compositeOver(tint.copy(alpha = if (solid) 1f else role.opacity))
+    val fill = accent.compositeOver(
+        tint.copy(alpha = if (solid) 1f else if (dark) role.darkOpacity else role.lightOpacity)
+    )
     if (solid || role == GlassRole.Media) return clipped.background(fill)
 
     val surface = if (source != null) clipped.sampleGlass(source, radius) else clipped
     return surface.drawWithCache {
         val outline = shape.createOutline(size, layoutDirection, this)
-        val highlight = role.highlight * if (dark) 1f else 3f
+        val highlight = role.highlight
         val glint = Brush.linearGradient(listOf(Color.White.copy(alpha = highlight), Color.Transparent))
         val edge = if (dark) Color.White else GlassLightRim
         val rim = Brush.linearGradient(listOf(
@@ -96,15 +93,18 @@ private fun shouldUseSolidGlass(settings: GlassSettings?, source: GlassSource?):
 
 @Composable
 fun Modifier.glassCanvas(): Modifier {
-    val base = MaterialTheme.colorScheme.background
+    val scheme = MaterialTheme.colorScheme
+    val base = scheme.background
     if (LocalGlassSettings.current?.reduceTransparency == true) return background(base)
     val dark = base.luminance() < 0.4f
     return drawWithCache {
         val r = size.maxDimension.coerceAtLeast(1f)
-        val mint = Brush.radialGradient(listOf(GlassMint.copy(alpha = if (dark) 0.22f else 0.26f),
-            Color.Transparent), Offset(size.width * 0.1f, size.height * 0.18f), r * 0.53f)
-        val sky = Brush.radialGradient(listOf(GlassSky.copy(alpha = 0.19f),
-            Color.Transparent), Offset(size.width, size.height * 0.73f), r * 0.55f)
+        val mint = Brush.radialGradient(
+            listOf(lerp(GlassMint, scheme.tertiary, .18f).copy(alpha = if (dark) 0.22f else 0.20f),
+            Color.Transparent), Offset(size.width * -0.10f, size.height * 0.08f), r * 0.72f)
+        val sky = Brush.radialGradient(
+            listOf(lerp(GlassSky, scheme.tertiary, .18f).copy(alpha = if (dark) 0.22f else 0.18f),
+            Color.Transparent), Offset(size.width * 1.15f, size.height * 0.72f), r * 0.70f)
         onDrawBehind {
             drawRect(base)
             drawRect(mint)
@@ -112,9 +112,3 @@ fun Modifier.glassCanvas(): Modifier {
         }
     }
 }
-
-@Composable
-fun Modifier.glassTopBar(): Modifier = windowInsetsPadding(
-    WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-).padding(horizontal = 12.dp, vertical = 6.dp)
-    .glassSurface(GlassRole.Header, 26.dp)

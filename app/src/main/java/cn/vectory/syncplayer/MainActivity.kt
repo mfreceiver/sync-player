@@ -12,7 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.AlertDialog
+import cn.vectory.syncplayer.ui.glass.GlassAlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -132,7 +132,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     if (isUnlocked && showNotificationExplanation) {
-                        AlertDialog(
+                        GlassAlertDialog(
                             onDismissRequest = ::dismissNotificationExplanation,
                             title = { Text(stringResource(R.string.sync_notification_permission_title)) },
                             text = { Text(stringResource(R.string.sync_notification_permission_explanation)) },

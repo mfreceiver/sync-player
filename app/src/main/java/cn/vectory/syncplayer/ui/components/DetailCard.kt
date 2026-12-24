@@ -3,6 +3,7 @@ package cn.vectory.syncplayer.ui.components
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import cn.vectory.syncplayer.ui.glass.GlassTokens
 import cn.vectory.syncplayer.ui.glass.GlassRole
 import cn.vectory.syncplayer.ui.glass.glassSurface
 import androidx.compose.runtime.Composable
@@ -18,7 +19,10 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 fun DetailCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Column(modifier.fillMaxWidth().glassSurface(GlassRole.Card).padding(horizontal = 16.dp, vertical = 10.dp)) {
+    Column(
+        modifier.fillMaxWidth().glassSurface(GlassRole.Card, GlassTokens.cardRadius)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    ) {
         content()
     }
 }
