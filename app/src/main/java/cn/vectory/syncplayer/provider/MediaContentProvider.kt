@@ -326,12 +326,7 @@ class MediaContentProvider : ContentProvider() {
         /** 根据文件名返回准确的 MIME 类型。 */
         @JvmStatic
         fun getMimeType(fileName: String): String {
-            val ext = fileName.substringAfterLast('.', "").lowercase()
-            return when (ext) {
-                "mp4", "mkv", "avi", "mov", "flv", "wmv", "webm", "ts", "m4v", "3gp", "mpeg", "mpg" -> "video/$ext"
-                "jpg", "jpeg", "png", "gif", "bmp", "webp", "heic", "heif" -> "image/$ext"
-                else -> "application/octet-stream"
-            }
+            return cn.vectory.syncplayer.domain.model.mediaMimeType(fileName)
         }
     }
 }

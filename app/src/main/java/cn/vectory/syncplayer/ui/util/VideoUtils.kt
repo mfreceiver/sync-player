@@ -17,22 +17,5 @@ internal fun extractParentPath(relativePath: String): String {
     return if (lastSlash >= 0) relativePath.substring(0, lastSlash) else ""
 }
 
-internal fun getMimeType(fileName: String): String {
-    val ext = fileName.substringAfterLast('.', "").lowercase()
-    return when {
-        isVideoFile(fileName) -> "video/*"
-        ext == "jpg" || ext == "jpeg" -> "image/jpeg"
-        ext == "png" -> "image/png"
-        ext == "gif" -> "image/gif"
-        ext == "bmp" -> "image/bmp"
-        ext == "webp" -> "image/webp"
-        ext == "heic" || ext == "heif" -> "image/heic"
-        ext == "mp3" -> "audio/mpeg"
-        ext == "flac" -> "audio/flac"
-        ext == "wav" -> "audio/wav"
-        ext == "aac" -> "audio/aac"
-        ext == "ogg" -> "audio/ogg"
-        ext == "srt" || ext == "ass" || ext == "nfo" || ext == "txt" -> "text/plain"
-        else -> "application/octet-stream"
-    }
-}
+internal fun getMimeType(fileName: String): String =
+    cn.vectory.syncplayer.domain.model.mediaMimeType(fileName)

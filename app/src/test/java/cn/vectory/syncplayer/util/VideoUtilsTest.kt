@@ -115,16 +115,20 @@ class VideoUtilsTest {
     // getMimeType - video extensions
 
     @Test
-    fun `getMimeType returns video slash star for every video extension`() {
-        listOf("mp4", "mkv", "avi", "mov", "flv", "wmv", "webm", "ts", "m4v", "3gp", "mpeg", "mpg")
-            .forEach { ext ->
-                assertEquals("extension .$ext", "video/*", getMimeType("file.$ext"))
-            }
+    fun `getMimeType returns specific types for video extensions`() {
+        mapOf(
+            "mp4" to "video/mp4", "m4v" to "video/mp4", "mkv" to "video/x-matroska",
+            "webm" to "video/webm", "mov" to "video/quicktime", "ts" to "video/mp2t",
+            "avi" to "video/x-msvideo", "flv" to "video/x-flv", "wmv" to "video/x-ms-wmv",
+            "3gp" to "video/3gpp", "mpeg" to "video/mpeg", "mpg" to "video/mpeg",
+        ).forEach { (ext, expected) ->
+            assertEquals("extension .$ext", expected, getMimeType("file.$ext"))
+        }
     }
 
     @Test
-    fun `getMimeType returns video slash star for uppercase MP4`() {
-        assertEquals("video/*", getMimeType("clip.MP4"))
+    fun `getMimeType handles uppercase MP4`() {
+        assertEquals("video/mp4", getMimeType("clip.MP4"))
     }
 
     // getMimeType - image extensions
@@ -156,9 +160,9 @@ class VideoUtilsTest {
     }
 
     @Test
-    fun `getMimeType returns image heic for heic and heif`() {
+    fun `getMimeType distinguishes heic and heif`() {
         assertEquals("image/heic", getMimeType("photo.heic"))
-        assertEquals("image/heic", getMimeType("photo.heif"))
+        assertEquals("image/heif", getMimeType("photo.heif"))
     }
 
     // getMimeType - audio extensions

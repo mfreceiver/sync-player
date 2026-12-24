@@ -242,35 +242,33 @@ class FileOperationsUseCase @Inject constructor(
         }
     }
 
-    /**
-     * Build an [Intent.ACTION_SEND] chooser that shares [videoItemId] directly through
-     * [cn.vectory.syncplayer.provider.MediaContentProvider] via a temporary URI grant.
-     *
-     * The share URI is a 3-segment media URI (`.../media/<id>/<fileName>`, see
-     * [MediaUris.mediaUri]) so recipients that ignore `ContentResolver.query()` and just
-     * read the URI's last path segment still see the original name with its extension.
-     * No temp file is involved: the provider streams the plaintext file read-only, and
-     * `FLAG_GRANT_READ_URI_PERMISSION` (plus an explicit [ClipData]) lets the recipient
-     * read that single URI despite the provider's signature-level read permission.
-     *
-     * Failure contract: a missing entity returns `null` (UI shows "cannot share").
-     * [CancellationException] always propagates (red line #3). Any other failure is logged
-     * (without sensitive data — no fileName / path / underlying message) and surfaces as
-     * `null`.
-     */
-    suspend fun buildShareIntent(videoItemId: Long): Intent? = try {
+    /** Builds a read-only send intent only if every selected READY item can be opened. */
+    suspend fun buildShareIntent(videoItemId: Long): Intent? = buildShareIntent(listOf(videoItemId))
+
+    suspend fun buildShareIntent(videoItemIds: List<Long>): Intent? = try {
         withContext(ioDispatcher) {
-            val video = videoRepository.getById(videoItemId) ?: return@withContext null
-            val uri = MediaUris.mediaUri(video.id, video.fileName)
-            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                type = getMimeType(video.fileName)
-                putExtra(Intent.EXTRA_STREAM, uri)
-                // 显式 ClipData + grant flag：确保收件方拿到对该 URI 的临时读授权
-                // （provider 自身带 signature 级 readPermission，仅此 URI 被豁免）。
-                clipData = ClipData.newRawUri(null, uri)
+            val ids = videoItemIds.distinct()
+            if (ids.isEmpty()) return@withContext null
+            val items = ids.map { id ->
+                val item = videoRepository.getById(id) ?: return@withContext null
+                if (item.storageState != StorageState.READY.name) return@withContext null
+                val uri = MediaUris.mediaUri(item.id, item.fileName)
+                if (context.contentResolver.openFileDescriptor(uri, "r")?.use { true } != true) {
+                    return@withContext null
+                }
+                item to uri
+            }
+            val mime = shareMimeType(items.map { getMimeType(it.first.fileName) })
+            val uris = ArrayList(items.map { it.second })
+            Intent(if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
+                type = mime
+                if (uris.size == 1) putExtra(Intent.EXTRA_STREAM, uris.single())
+                else putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                clipData = ClipData.newRawUri(null, uris.first()).apply {
+                    uris.drop(1).forEach { addItem(ClipData.Item(it)) }
+                }
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            Intent.createChooser(shareIntent, context.getString(R.string.context_share_file))
         }
     } catch (e: CancellationException) {
         throw e
@@ -508,4 +506,14 @@ class FileOperationsUseCase @Inject constructor(
 
     suspend fun getRecursiveFolderStats(folderPath: String): FolderStats =
         videoRepository.getRecursiveFolderStats(folderPath)
+}
+
+private fun shareMimeType(mimeTypes: List<String>): String {
+    val types = mimeTypes.distinct()
+    return when {
+        types.size == 1 -> types.single()
+        types.map { it.substringBefore('/') }.distinct().size == 1 ->
+            types.first().substringBefore('/') + "/*"
+        else -> "*/*"
+    }
 }

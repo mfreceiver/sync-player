@@ -45,6 +45,11 @@ import java.util.concurrent.TimeUnit
 @Config(sdk = [34], application = NoOpTestApp::class)
 class MediaContentProviderTest {
 
+    @Test
+    fun jpegMimeIsCanonical() {
+        assertEquals("image/jpeg", MediaContentProvider.getMimeType("photo.jpg"))
+    }
+
     private lateinit var provider: MediaContentProvider
     private val readiness = VolumeReadiness()
     private val store = mockk<MediaFileStore>()
@@ -61,6 +66,29 @@ class MediaContentProviderTest {
     fun setUp() {
         val controller = Robolectric.buildContentProvider(MediaContentProvider::class.java)
         provider = controller.create().get()
+    }
+
+    @Test
+    fun getTypeUsesReadyFileNameAndSpecificMimeTypes() {
+        val rows = mapOf(
+            1L to "movie.MP4", 2L to "movie.mkv", 3L to "photo.heic",
+            4L to "photo.HEIF", 5L to "unknown.xyz",
+        ).mapValues { (id, name) ->
+            VideoItemEntity(id = id, relativePath = name, fileName = name, fileSize = 10)
+        }
+        val dao = mockk<VideoItemDao> { every { getByIdSync(any()) } answers { rows[firstArg()] } }
+        val database = mockk<AppDatabase> { every { videoItemDao() } returns dao }
+        val endpoint = mockk<MediaProviderEntryPoint> {
+            every { appDatabase() } returns database
+            every { ioDispatcher() } returns Dispatchers.IO
+        }
+        mockkStatic(EntryPointAccessors::class)
+        every { EntryPointAccessors.fromApplication(any(), MediaProviderEntryPoint::class.java) } returns endpoint
+
+        val expected = listOf("video/mp4", "video/x-matroska", "image/heic", "image/heif", "application/octet-stream")
+        expected.forEachIndexed { index, mime ->
+            assertEquals(mime, provider.getType(MediaUris.mediaUri((index + 1).toLong(), "ignored")))
+        }
     }
 
     @Test

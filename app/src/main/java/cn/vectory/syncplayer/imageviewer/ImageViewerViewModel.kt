@@ -66,6 +66,10 @@ class ImageViewerViewModel @Inject constructor(
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
+    @Inject lateinit var fileOperations: cn.vectory.syncplayer.ui.util.MediaShareBuilder
+
+    suspend fun buildShareIntent(id: Long): android.content.Intent? = fileOperations.buildShareIntent(id)
+
     private val _uiState = MutableStateFlow(ImageViewerUiState())
     val uiState: StateFlow<ImageViewerUiState> = _uiState.asStateFlow()
 

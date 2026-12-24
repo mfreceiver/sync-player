@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -53,9 +54,16 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
 import cn.vectory.syncplayer.R
+import cn.vectory.syncplayer.ui.util.SharePreparation
+import cn.vectory.syncplayer.ui.util.launchMediaShare
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import cn.vectory.syncplayer.playback.actions.UndoResult
 import cn.vectory.syncplayer.data.local.entity.VideoItemEntity
 import cn.vectory.syncplayer.provider.MediaUris
+import cn.vectory.syncplayer.ui.glass.GlassRole
+import cn.vectory.syncplayer.ui.glass.glassSurface
 import kotlin.math.abs
 import java.io.File
 
@@ -82,6 +90,7 @@ fun ImageViewerScreen(
     val imageError by viewModel.imageError.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val sharePreparation = remember { SharePreparation() }
     var pendingUndoTrigger by remember { mutableIntStateOf(0) }
     // The image id captured at toggle time, used as expectedId for the undo Snackbar so a
     // stale Snackbar (from an earlier image) never undoes a newer toggle.
@@ -130,6 +139,7 @@ fun ImageViewerScreen(
     }
 
     // Resolve strings outside the suspend context of LaunchedEffect.
+    val shareFailedMessage = stringResource(R.string.context_share_failed)
     val undoTrashMessage = stringResource(R.string.undo_trash_message)
     val undoActionLabel = stringResource(R.string.undo_action)
     val undoFailedMessage = stringResource(R.string.undo_failed_message)
@@ -223,6 +233,18 @@ fun ImageViewerScreen(
                 filename = uiState.currentImage?.fileName?.substringBeforeLast(".") ?: "",
                 isTrashed = uiState.playbackRecord?.isTrashed == true,
                 onClose = { doExit() },
+                sharing = sharePreparation.busy,
+                onCancelShare = sharePreparation::cancel,
+                onShare = {
+                    val id = uiState.currentImage?.id
+                    sharePreparation.start(scope, onFailure = {
+                        scope.launch { snackbarHostState.showSnackbar(shareFailedMessage) }
+                    }) {
+                        val intent = id?.let { viewModel.buildShareIntent(it) }
+                        coroutineContext.ensureActive()
+                        launchMediaShare(context, intent)
+                    }
+                },
                 onTrashToggle = {
                     // Defer the Snackbar trigger until the async toggle succeeds.
                     // The callback receives the FIXED image id captured at call time.
@@ -466,6 +488,9 @@ private fun ImageTopBar(
     filename: String,
     isTrashed: Boolean,
     onClose: () -> Unit,
+    onShare: () -> Unit,
+    sharing: Boolean,
+    onCancelShare: () -> Unit,
     onTrashToggle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -482,6 +507,8 @@ private fun ImageTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
+                .padding(horizontal = 12.dp)
+                .glassSurface(GlassRole.Viewer, 24.dp)
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -506,6 +533,7 @@ private fun ImageTopBar(
                     .weight(1f)
                     .padding(horizontal = 4.dp)
             )
+            ImageShareButton(sharing, onShare, onCancelShare)
             IconButton(
                 onClick = onTrashToggle,
                 modifier = Modifier.size(48.dp)
@@ -522,6 +550,31 @@ private fun ImageTopBar(
 }
 
 @Composable
+private fun ImageShareButton(sharing: Boolean, onShare: () -> Unit, onCancelShare: () -> Unit) {
+    if (sharing) {
+        val preparingDescription = stringResource(R.string.share_preparing)
+        CircularProgressIndicator(
+            modifier = Modifier.size(24.dp).semantics { contentDescription = preparingDescription },
+            color = Color.White,
+            strokeWidth = 2.dp,
+        )
+        IconButton(onClick = onCancelShare, modifier = Modifier.size(48.dp)) {
+            Icon(
+                Icons.Filled.Close, contentDescription = stringResource(R.string.common_cancel),
+                tint = Color.White,
+            )
+        }
+    } else {
+        IconButton(onClick = onShare, modifier = Modifier.size(48.dp)) {
+            Icon(
+                Icons.Filled.Share, contentDescription = stringResource(R.string.context_share),
+                tint = Color.White,
+            )
+        }
+    }
+}
+
+@Composable
 private fun ImageOverlayView(overlay: ImageOverlay?) {
     if (overlay == null) return
 
@@ -531,7 +584,8 @@ private fun ImageOverlayView(overlay: ImageOverlay?) {
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = Color.Black.copy(alpha = 0.6f),
+            modifier = Modifier.glassSurface(GlassRole.Viewer, 24.dp),
+            color = Color.Transparent,
             tonalElevation = 0.dp
         ) {
             Row(

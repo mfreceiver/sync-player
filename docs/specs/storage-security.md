@@ -135,7 +135,14 @@ MediaMetadataRetriever / 分享接收方暴露本地媒体与缩略图：
   内部异常分别返回 null 与空 Cursor。错误响应不包含 URI、id、路径或底层异常文案。
   `CancellationException` 单独传播。
 - 分享用 3 段 URI `content://…/media/<id>/<fileName>`（`MediaUris.mediaUri(id, fileName)`），
-  兼容只看 URI 末段的收件方；`idOf` 对两段/三段 URI 均取第 2 段为 id。
+  兼容只看 URI 末段的收件方；`idOf` 对两段/三段 URI 均取第 2 段为 id。 分享前逐项检查 READY 并通过 Provider 打开只读描述符，任一项不可用则整批失败；
+  此检查是瞬时的，分享后文件或卷仍可能发生变化。单项使用 ACTION_SEND，多项使用 ACTION_SEND_MULTIPLE，
+  ClipData 包含全部 URI，只授予临时读取权限；Provider 与分享 Intent 共用按扩展名（不区分大小写）的具体 MIME 映射，
+  例如 MP4 为 `video/mp4`、MKV 为 `video/x-matroska`，HEIC 与 HEIF 分别为 `image/heic` 和 `image/heif`；
+  未知类型为 `application/octet-stream`。多项 MIME 相同则保留具体类型，同属一个主类型则使用 `主类型/*`，
+  混合主类型则使用 `*/*`。
+- 外部媒体的代理描述符共享一个 Provider 回调线程：慢或阻塞的加密卡读取会排队并拖慢其他代理读取，
+  预检仅验证能打开描述符，不保证后续读取不阻塞。
 
 ## Security
 
