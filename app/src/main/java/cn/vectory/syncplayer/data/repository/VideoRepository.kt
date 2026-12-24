@@ -124,6 +124,14 @@ class VideoRepository @Inject constructor(
     suspend fun getDescendantFilterStats(folderPath: String): List<VideoItemDao.DescendantFilterStat> =
         videoItemDao.getDescendantFilterStats(folderPath)
 
+    suspend fun getFolderMosaicIds(folderPath: String): List<VideoItemDao.FolderMosaicId> =
+        videoItemDao.getFolderMosaicIds(folderPath)
+
+    suspend fun getFolderDescendantCounts(
+        folderPath: String, filter: String, starMode: String, starValue: Int
+    ): List<VideoItemDao.FolderDescendantCount> =
+        videoItemDao.getFolderDescendantCounts(folderPath, filter, starMode, starValue)
+
     suspend fun getRecursiveFolderStats(folderPath: String): FolderStats {
         val daoResult = videoItemDao.getRecursiveFolderStats(folderPath)
         return FolderStats(

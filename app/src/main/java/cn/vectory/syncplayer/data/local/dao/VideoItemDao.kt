@@ -2,6 +2,9 @@ package cn.vectory.syncplayer.data.local.dao
 
 import androidx.room.*
 import cn.vectory.syncplayer.data.local.entity.VideoItemEntity
+import cn.vectory.syncplayer.data.local.entity.PlaybackRecordEntity
+import androidx.sqlite.db.SimpleSQLiteQuery
+import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -444,6 +447,116 @@ interface VideoItemDao {
         ORDER BY vi.relativePath COLLATE NOCASE ASC
     """)
     suspend fun getDescendantFilterStats(folderPath: String): List<DescendantFilterStat>
+
+    /** Bounded mosaic projection, ordered identically to the legacy descendant scan. */
+    data class FolderMosaicId(val folderName: String, val id: Long)
+
+    @RawQuery(observedEntities = [VideoItemEntity::class, PlaybackRecordEntity::class])
+    suspend fun queryFolderMosaicIds(query: SupportSQLiteQuery): List<FolderMosaicId>
+
+    suspend fun getFolderMosaicIds(folderPath: String): List<FolderMosaicId> =
+        queryFolderMosaicIds(SimpleSQLiteQuery(FOLDER_MOSAIC_SQL, arrayOf(folderPath)))
+
+    /** Filtered READY descendant counts, aggregated before crossing the database boundary. */
+    data class FolderDescendantCount(val folderName: String, val count: Int)
+
+    @RawQuery(observedEntities = [VideoItemEntity::class, PlaybackRecordEntity::class])
+    suspend fun queryFolderDescendantCounts(query: SupportSQLiteQuery): List<FolderDescendantCount>
+
+    suspend fun getFolderDescendantCounts(
+        folderPath: String, filter: String, starMode: String, starValue: Int
+    ): List<FolderDescendantCount> = queryFolderDescendantCounts(
+        SimpleSQLiteQuery(FOLDER_COUNTS_SQL, arrayOf<Any>(folderPath, filter, starMode, starValue))
+    )
+
+    companion object {
+        // Keep extension suffixes aligned with MediaKind.fromFileName; SQLite lower() only folds
+        // ASCII, so explicitly fold the Kelvin sign, whose Unicode lowercase is ASCII k.
+        private const val FOLDER_MOSAIC_SQL = """
+        WITH folders AS (
+            SELECT DISTINCT substr(remainder, 1, instr(remainder || '/', '/') - 1) AS folderName
+            FROM (
+                SELECT CASE WHEN ?1 = '' THEN parentPath
+                            ELSE substr(parentPath, length(?1) + 2) END AS remainder
+                FROM ready_media
+                WHERE CASE WHEN ?1 = '' THEN parentPath != ''
+                           ELSE substr(parentPath, 1, length(?1) + 1) = ?1 || '/' END
+            )
+        ), candidates AS (
+            SELECT vi.id, vi.fileName, vi.relativePath,
+                   substr(
+                       CASE WHEN ?1 = '' THEN vi.relativePath
+                            ELSE substr(vi.relativePath, length(?1) + 2) END,
+                       1, instr(CASE WHEN ?1 = '' THEN vi.relativePath
+                            ELSE substr(vi.relativePath, length(?1) + 2) END || '/', '/') - 1
+                   ) AS folderName
+            FROM ready_media vi
+            WHERE vi.mediaType IN ('VIDEO', 'IMAGE')
+              AND CASE WHEN ?1 = '' THEN vi.parentPath != ''
+                       ELSE substr(vi.relativePath, 1, length(?1) + 1) = ?1 || '/' END
+              AND (lower(replace(substr(vi.fileName, -4), 'K', 'K')) IN
+                       ('.mp4', '.mkv', '.mov', '.m4v', '.avi', '.flv', '.wmv',
+                        '.3gp', '.mpg', '.jpg', '.png', '.gif', '.bmp') OR
+                   lower(replace(substr(vi.fileName, -5), 'K', 'K')) IN
+                       ('.webm', '.mpeg', '.jpeg', '.webp', '.heic', '.heif') OR
+                   lower(replace(substr(vi.fileName, -3), 'K', 'K')) = '.ts')
+        ), ranked AS (
+            SELECT id, folderName, fileName, relativePath,
+                   row_number() OVER (PARTITION BY folderName COLLATE BINARY
+                       ORDER BY fileName COLLATE NOCASE, relativePath COLLATE BINARY, id) AS rowNumber
+            FROM candidates WHERE folderName IN (SELECT folderName FROM folders)
+        )
+        SELECT folderName, id FROM ranked WHERE rowNumber <= 9
+        ORDER BY fileName COLLATE NOCASE, relativePath COLLATE BINARY, id
+    """
+        private const val FOLDER_COUNTS_SQL = """
+        WITH folders AS (
+            SELECT DISTINCT substr(remainder, 1, instr(remainder || '/', '/') - 1) AS folderName
+            FROM (
+                SELECT CASE WHEN ?1 = '' THEN parentPath
+                            ELSE substr(parentPath, length(?1) + 2) END AS remainder
+                FROM ready_media
+                WHERE CASE WHEN ?1 = '' THEN parentPath != ''
+                           ELSE substr(parentPath, 1, length(?1) + 1) = ?1 || '/' END
+            )
+        ), candidates AS (
+            SELECT substr(
+                       CASE WHEN ?1 = '' THEN vi.relativePath
+                            ELSE substr(vi.relativePath, length(?1) + 2) END,
+                       1, instr(CASE WHEN ?1 = '' THEN vi.relativePath
+                            ELSE substr(vi.relativePath, length(?1) + 2) END || '/', '/') - 1
+                   ) AS folderName,
+                   (lower(replace(substr(vi.fileName, -4), 'K', 'K')) IN
+                       ('.mp4', '.mkv', '.mov', '.m4v', '.avi', '.flv', '.wmv',
+                        '.3gp', '.mpg', '.jpg', '.png', '.gif', '.bmp') OR
+                   lower(replace(substr(vi.fileName, -5), 'K', 'K')) IN
+                       ('.webm', '.mpeg', '.jpeg', '.webp', '.heic', '.heif') OR
+                   lower(replace(substr(vi.fileName, -3), 'K', 'K')) = '.ts') AS media,
+                   vi.star, COALESCE(pr.position, 0) AS position,
+                   COALESCE(pr.duration, 0) AS duration,
+                   COALESCE(pr.isCompleted, 0) AS completed,
+                   COALESCE(pr.isTrashed, 0) AS trashed
+            FROM ready_media vi LEFT JOIN playback_record pr ON pr.videoItemId = vi.id
+            WHERE CASE WHEN ?1 = '' THEN vi.parentPath != ''
+                       ELSE substr(vi.relativePath, 1, length(?1) + 1) = ?1 || '/' END
+        )
+        SELECT folderName, count(*) AS count FROM candidates
+        WHERE folderName IN (SELECT folderName FROM folders) AND (CASE ?2
+                 WHEN 'ALL' THEN 1
+                 WHEN 'MEDIA_ONLY' THEN media
+                 WHEN 'UNWATCHED' THEN media AND position = 0 AND duration = 0 AND completed = 0
+                 WHEN 'IN_PROGRESS' THEN media AND completed = 0 AND (position > 0 OR duration > 0)
+                 WHEN 'COMPLETED' THEN media AND completed != 0
+                 WHEN 'TRASHED' THEN trashed != 0
+                 ELSE 0 END)
+          AND (?3 = 'OFF' OR NOT media OR
+               (?3 = 'EQ' AND star = ?4) OR
+               (?3 = 'GT' AND star > ?4) OR
+               (?3 = 'LT' AND star < ?4))
+        GROUP BY folderName COLLATE BINARY
+    """
+    }
+
 
     data class FlatItemWithPlayback(
         val id: Long,

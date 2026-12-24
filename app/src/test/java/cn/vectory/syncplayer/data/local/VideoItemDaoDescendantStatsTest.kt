@@ -291,4 +291,85 @@ class VideoItemDaoDescendantStatsTest {
         assertEquals(0L, edge.playbackDuration)
         assertTrue(edge.isCompleted)
     }
+    @Test
+    fun `bounded folder aggregates match legacy rows across filters and star modes`() = runBlocking {
+        insertAggregateFixtures()
+        fun media(name: String) = cn.vectory.syncplayer.domain.model.MediaKind.fromFileName(name).let {
+            it == cn.vectory.syncplayer.domain.model.MediaKind.VIDEO ||
+                it == cn.vectory.syncplayer.domain.model.MediaKind.IMAGE
+        }
+        for (folder in listOf("", "Movies", "Movies/Sub", "Movies%")) {
+            fun child(path: String) =
+                (if (folder.isEmpty()) path else path.substring(folder.length + 1)).substringBefore('/')
+            val folderNames = dao.getSubFoldersOnce(folder).toSet()
+            val legacyIds = dao.getDescendantVideoStats(folder)
+                .filter { media(it.fileName) && child(it.relativePath) in folderNames }
+                .groupBy { child(it.relativePath) }.mapValues { (_, rows) -> rows.take(9).map { it.id } }
+            val boundedIds = dao.getFolderMosaicIds(folder).groupBy { it.folderName }
+                .mapValues { (_, rows) -> rows.map { it.id } }
+            assertEquals(legacyIds, boundedIds)
+            val rows = dao.getDescendantFilterStats(folder)
+            for (filter in listOf("ALL", "MEDIA_ONLY", "UNWATCHED", "IN_PROGRESS", "COMPLETED", "TRASHED")) {
+                for (starMode in listOf("OFF", "EQ", "GT", "LT")) {
+                    val expected = rows.filter { row ->
+                        matchesAggregateFilter(row, filter, starMode) && child(row.relativePath) in folderNames
+                    }.groupingBy { child(it.relativePath) }.eachCount()
+                    assertEquals(expected, dao.getFolderDescendantCounts(folder, filter, starMode, 2)
+                        .associate { it.folderName to it.count })
+                }
+            }
+        }
+    }
+
+    private suspend fun insertAggregateFixtures() {
+        repeat(120) { index ->
+            val folder = if (index % 2 == 0) "Movies/Sub" else "Movies/Other/deep"
+            val name = if (index % 7 == 0) "x$index.txt" else "x$index.MP4"
+            val id = insertRow("$folder/$name", folder, name, if (index % 11 == 0) "OTHER" else "VIDEO", index % 6)
+            if (index % 3 == 0) db.playbackRecordDao().upsertAll(listOf(
+                PlaybackRecordEntity(videoItemId = id, position = index.toLong(), isCompleted = index % 4 == 0,
+                    isTrashed = index % 5 == 0)
+            ))
+        }
+        for (extension in listOf(
+            "mp4", "mkv", "webm", "mov", "m4v", "ts", "avi", "flv", "wmv", "3gp", "mpeg", "mpg",
+            "jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp"
+        )) {
+            insertRow("Movies/Sub/all.$extension", "Movies/Sub", "all.$extension", "VIDEO", 3)
+        }
+        insertRow("Movies/Sub/kelvin.mKv", "Movies/Sub", "kelvin.mKv", "VIDEO", 3)
+        for (name in listOf(".MP4", "short.ts", "long.JPEG", "fake.mp4x", "fake.mkv.txt", "noextension")) {
+            insertRow("Movies/Sub/$name", "Movies/Sub", name, "VIDEO", 3)
+        }
+        insertRow("Movies/Sub/subtitle.txt", "Movies/Sub", "subtitle.txt", "VIDEO", 3)
+        insertRow("Movies/Sub/mislabeled.mp4", "Movies/Sub", "mislabeled.mp4", "OTHER", 3)
+        dao.upsert(VideoItemEntity(relativePath = "Movies/Sub/pending.mp4", parentPath = "Movies/Sub",
+            fileName = "pending.mp4", fileSize = 1L, mediaType = "VIDEO", storageState = "PENDING"))
+    }
+
+    private fun matchesAggregateFilter(
+        row: VideoItemDao.DescendantFilterStat, filter: String, starMode: String,
+    ): Boolean {
+        val kind = cn.vectory.syncplayer.domain.model.MediaKind.fromFileName(row.fileName)
+        val isMedia = kind == cn.vectory.syncplayer.domain.model.MediaKind.VIDEO ||
+            kind == cn.vectory.syncplayer.domain.model.MediaKind.IMAGE
+        return matchesPlaybackFilter(row, filter, isMedia) && (!isMedia || when (starMode) {
+            "OFF" -> true
+            "EQ" -> row.star == 2
+            "GT" -> row.star > 2
+            else -> row.star < 2
+        })
+    }
+
+    private fun matchesPlaybackFilter(
+        row: VideoItemDao.DescendantFilterStat, filter: String, isMedia: Boolean,
+    ): Boolean = when (filter) {
+            "ALL" -> true
+            "MEDIA_ONLY" -> isMedia
+            "UNWATCHED" -> isMedia && row.playbackPosition == 0L && row.playbackDuration == 0L && !row.isCompleted
+            "IN_PROGRESS" -> isMedia && !row.isCompleted && (row.playbackPosition > 0 || row.playbackDuration > 0)
+            "COMPLETED" -> isMedia && row.isCompleted
+            else -> row.isTrashed
+        }
+
 }

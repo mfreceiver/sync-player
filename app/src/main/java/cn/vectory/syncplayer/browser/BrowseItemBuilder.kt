@@ -57,7 +57,10 @@ object BrowseItemBuilder {
         /** Playback records supplied for files in the current folder. */
         val records: List<PlaybackRecordEntity>,
         /** Configured sync-relation local base paths, for the sync-base-dir badges on folders. */
-        val baseDirSet: Set<String>
+        val baseDirSet: Set<String>,
+        /** Database-side aggregates; null retains the legacy row-input path used by callers and tests. */
+        val folderMosaicIds: List<VideoItemDao.FolderMosaicId>? = null,
+        val folderDescendantCounts: List<VideoItemDao.FolderDescendantCount>? = null
     )
 
     /**
@@ -253,24 +256,34 @@ object BrowseItemBuilder {
         // Select up to nine video- or image-extension IDs per folder from the ordered
         // descendant candidates. Images carry thumbnails on the same thumb path videos use
         // (ImageMetadataExtractor), so they join the mosaic; non-media rows stay excluded.
-        val folderVideoIdsMap = input.descendantVideoStats
-            .filter { isMediaByName(it.fileName) }
-            .groupBy { directChildName(folder, it.relativePath) }
-            .mapValues { (_, rows) -> rows.map { it.id }.take(9) }
+        val folderVideoIdsMap = mutableMapOf<String, MutableList<Long>>()
+        for (row in input.descendantVideoStats) {
+            if (!isMediaByName(row.fileName)) continue
+            val ids = folderVideoIdsMap.getOrPut(directChildName(folder, row.relativePath)) { mutableListOf() }
+            if (ids.size < 9) ids.add(row.id)
+        }
 
-        // Count matching descendant rows by the first path segment relative to folder.
-        // Under ALL, non-media rows bypass the star check.
-        val folderDescendantCountMap = input.descendantFilterStats
-            .filter { row ->
-                val media = isMediaByName(row.fileName)
-                passesFilterAxis(
+        // Count directly rather than materializing a list for every descendant.
+        val folderDescendantCountMap = mutableMapOf<String, Int>()
+        for (row in input.descendantFilterStats) {
+            val media = isMediaByName(row.fileName)
+            if (passesFilterAxis(
                     filterVal, media,
                     PlaybackFilterState(row.playbackPosition, row.playbackDuration, row.isCompleted, row.isTrashed)
-                ) &&
-                    (!media || passesStarAxis(row.star, starMode, starValue))
+                ) && (!media || passesStarAxis(row.star, starMode, starValue))) {
+                val name = directChildName(folder, row.relativePath)
+                folderDescendantCountMap[name] = (folderDescendantCountMap[name] ?: 0) + 1
             }
-            .groupBy { directChildName(folder, it.relativePath) }
-            .mapValues { (_, rows) -> rows.size }
+        }
+
+        input.folderMosaicIds?.let { rows ->
+            folderVideoIdsMap.clear()
+            rows.forEach { folderVideoIdsMap.getOrPut(it.folderName) { mutableListOf() }.add(it.id) }
+        }
+        input.folderDescendantCounts?.let { rows ->
+            folderDescendantCountMap.clear()
+            rows.forEach { folderDescendantCountMap[it.folderName] = it.count }
+        }
 
         val folders = allFolderNames.map { folderName ->
             val fullPath = if (folder.isEmpty()) folderName else "$folder/$folderName"

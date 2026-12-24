@@ -307,6 +307,17 @@ class BrowseItemBuilderTest {
         assertEquals((1L..9L).toList(), out.items[0].videoItemIds)
     }
 
+    @Test
+    fun `large descendant aggregation retains order and exact counts`() {
+        val rows = (1..10_000).map { i -> childStat(i.toLong(), "F/v$i.mp4", "v$i.mp4") }
+        val counts = (1..10_000).map { i -> descStat(i.toLong(), "F/v$i.mp4", "v$i.mp4") }
+        val result = BrowseItemBuilder.build(
+            dirInput(subFolders = listOf("F"), descendantVideoStats = rows, descendantFilterStats = counts)
+        ).items.single()
+        assertEquals((1L..9L).toList(), result.videoItemIds)
+        assertEquals(10_000, result.descendantCount)
+    }
+
     // ===================================================================================
     // U2-4a: mosaic from ALL-depth descendants (folder with no direct-level videos)
     // ===================================================================================
