@@ -31,7 +31,6 @@ import cn.vectory.syncplayer.ui.glass.GlassTokens
 import cn.vectory.syncplayer.ui.glass.GlassRole
 import cn.vectory.syncplayer.ui.glass.glassSurface
 import java.util.Locale
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -51,8 +50,6 @@ private fun removalScope(item: BrowseItem, actions: RemovalMenuActions): Removal
     }
 
 internal const val MANUAL_REMOVAL_ACTION_TAG = "manual_removal_action"
-
-private enum class FolderPrepareFailure { ScopeChanged, Unavailable }
 
 /**
  * Callback interface for file context menu actions.
@@ -249,116 +246,27 @@ fun FolderContextMenuDialog(
     onDismiss: () -> Unit,
 ) {
     val removal = removalScope(item, actions)
-    if (removal.inSyncRoot) {
-        Dialog(onDismissRequest = onDismiss) {
-            Card(
-                modifier = Modifier.widthIn(max = 280.dp).glassSurface(GlassRole.Modal, GlassTokens.modalRadius),
-                shape = RoundedCornerShape(GlassTokens.modalRadius),
-                colors = CardDefaults.cardColors(containerColor = Color.Transparent)
-            ) {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
-                    Text(text = item.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(12.dp))
-                    var stats by remember { mutableStateOf<FolderStats?>(null) }
-                    LaunchedEffect(item.relativePath) {
-                        stats = actions.getRecursiveFolderStats(item.relativePath)
-                    }
-                    if (stats != null) {
-                        Text(stringResource(R.string.context_total_files, stats!!.totalFileCount), style = MaterialTheme.typography.bodyMedium)
-                        Text(stringResource(R.string.context_video_files, stats!!.totalVideoCount), style = MaterialTheme.typography.bodyMedium)
-                        if (stats!!.totalImageCount > 0) {
-                            Text(stringResource(R.string.context_image_files, stats!!.totalImageCount), style = MaterialTheme.typography.bodyMedium)
-                        }
-                        Text(stringResource(R.string.context_total_size, formatFileSize(stats!!.totalSize)), style = MaterialTheme.typography.bodyMedium)
-                    } else {
-                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = {
-                            actions.markFolderRead(item.relativePath, true)
-                            onDismiss()
-                        }) { Text(stringResource(R.string.context_mark_read)) }
-                        TextButton(onClick = {
-                            actions.markFolderRead(item.relativePath, false)
-                            onDismiss()
-                        }) { Text(stringResource(R.string.context_mark_unread)) }
-                        TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
-                    }
+    // Keep the dim layer and window alive while the asynchronous scope resolves.
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            modifier = Modifier.widthIn(max = 280.dp).glassSurface(GlassRole.Modal, GlassTokens.modalRadius),
+            shape = RoundedCornerShape(GlassTokens.modalRadius),
+            colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+        ) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                Text(text = item.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                if (removal.inSyncRoot) {
+                    SyncFolderActions(item, actions, onDismiss)
+                } else {
+                    FolderRemovalActions(item, actions, removal, onDismiss)
                 }
             }
         }
-    } else {
-        val standalone = removal.ownership == RemovalOwnership.Standalone
-        var snapshot by remember(item.relativePath, actions, standalone) {
-            mutableStateOf<FolderRemovalSnapshot?>(null)
-        }
-        var prepareFailure by remember(item.relativePath, actions, standalone) {
-            mutableStateOf<FolderPrepareFailure?>(null)
-        }
-        var preparing by remember(item.relativePath, actions, standalone) { mutableStateOf(standalone) }
-        var submitted by remember(item.relativePath, actions) { mutableStateOf(false) }
-        LaunchedEffect(item.relativePath, actions, standalone) {
-            if (standalone) {
-                snapshot = try {
-                    actions.prepareFolderRemoval(item.relativePath)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: RemovalScopeChanged) {
-                    prepareFailure = FolderPrepareFailure.ScopeChanged
-                    null
-                } catch (_: Exception) {
-                    prepareFailure = FolderPrepareFailure.Unavailable
-                    null
-                }
-                preparing = false
-            }
-        }
-        val confirmed = snapshot
-        val detail = when {
-            removal.ownership == RemovalOwnership.Unknown || preparing ->
-                stringResource(R.string.removal_verify_scope)
-            confirmed != null && confirmed.fileCount == 0 ->
-                stringResource(R.string.removal_folder_empty)
-            confirmed != null ->
-                stringResource(R.string.removal_folder_confirmation, confirmed.fileCount)
-            prepareFailure == FolderPrepareFailure.ScopeChanged ->
-                stringResource(R.string.removal_scope_changed)
-            prepareFailure == FolderPrepareFailure.Unavailable ->
-                stringResource(R.string.removal_prepare_failed)
-            else -> null
-        }
-        GlassAlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text(item.name) },
-            text = detail?.let { { Text(it) } },
-            confirmButton = {
-                if (removal.ownership != RemovalOwnership.Protected) {
-                    TextButton(
-                        enabled = standalone && confirmed != null && confirmed.fileCount > 0 && !submitted,
-                        modifier = Modifier.testTag(MANUAL_REMOVAL_ACTION_TAG),
-                        onClick = {
-                            if (!submitted && confirmed != null) {
-                                submitted = true
-                                actions.deleteFolder(confirmed)
-                                onDismiss()
-                            }
-                        }
-                    ) {
-                        Text(stringResource(R.string.common_delete))
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            }
-        )
     }
 }
 
-private fun formatFileSize(size: Long): String {
+internal fun formatFileSize(size: Long): String {
     if (size <= 0) return "0 B"
     val units = arrayOf("B", "KB", "MB", "GB", "TB")
     val digitGroups = (Math.log10(size.toDouble()) / Math.log10(1024.0)).toInt()

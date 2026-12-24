@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -62,6 +63,20 @@ class SearchRemovalScopeComposeTest {
         actions.scope.value = RemovalScope()
         delete.assertIsNotEnabled()
         assertEquals(1, callbacks.size)
+    }
+
+    @Test
+    fun resolvingSyncFolderKeepsOneDialog() {
+        val actions = MenuActions()
+        val item = BrowseItem(null, "folder", "folder", true)
+        compose.setContent {
+            MaterialTheme { FolderContextMenuDialog(item, actions, onDismiss = {}) }
+        }
+        val dialog = compose.onNode(isDialog()).fetchSemanticsNode().id
+        actions.scope.value = RemovalScope(RemovalOwnership.Protected, inSyncRoot = true)
+        compose.onNodeWithTag(MANUAL_REMOVAL_ACTION_TAG).assertDoesNotExist()
+        assertEquals(dialog, compose.onNode(isDialog()).fetchSemanticsNode().id)
+        assertEquals(0, actions.preparations)
     }
 
     @Test
