@@ -1,6 +1,9 @@
 package cn.vectory.syncplayer.settings
 
-import cn.vectory.syncplayer.ui.glass.glassCanvas
+import cn.vectory.syncplayer.ui.glass.GlassRole
+import cn.vectory.syncplayer.ui.glass.GlassTokens
+import cn.vectory.syncplayer.ui.glass.glassSurface
+import cn.vectory.syncplayer.ui.glass.GlassScaffold
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -14,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -58,9 +62,7 @@ fun SyncRelationListScreen(
     val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
     val navigatingBack = rememberNavigatingBackState()
 
-    Scaffold(
-        modifier = Modifier.glassCanvas(),
-        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+    GlassScaffold(
         topBar = {
             NavigatingBackTopBar(
                 title = { Text(stringResource(R.string.relation_list_title)) },
@@ -83,8 +85,8 @@ fun SyncRelationListScreen(
             }
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(top = 0.dp, bottom = 8.dp)
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = settingsContentPadding(padding, LocalLayoutDirection.current, extraBottom = 88.dp)
                 ) {
                     items(relations, key = { it.relation.id }) { item ->
                         val extendedColors = LocalExtendedColors.current
@@ -92,6 +94,9 @@ fun SyncRelationListScreen(
                         val lastSync = item.relation.lastSyncTime
                         val outcome = item.relation.lastSyncOutcome
                         ListItem(
+                        colors = ListItemDefaults.colors(
+                                containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                            ),
                             headlineContent = { Text(item.relation.name) },
                             supportingContent = {
                                 Text(
@@ -168,7 +173,9 @@ fun SyncRelationListScreen(
                                     Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.relation_edit_label), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             },
-                            modifier = Modifier.clickable { onNavigateToSyncPreview(item.relation.id) }
+                            modifier = Modifier.padding(horizontal = GlassTokens.gutter, vertical = GlassTokens.gap / 2)
+                                .glassSurface(GlassRole.Card, GlassTokens.cardRadius)
+                                .clickable { onNavigateToSyncPreview(item.relation.id) }
                         )
                     }
                 }

@@ -1,15 +1,16 @@
 package cn.vectory.syncplayer.settings
 
-import cn.vectory.syncplayer.ui.glass.glassCanvas
-import cn.vectory.syncplayer.ui.glass.GlassRole
-import cn.vectory.syncplayer.ui.glass.glassSurface
+import cn.vectory.syncplayer.ui.glass.GlassScaffold
+import androidx.compose.foundation.layout.WindowInsets
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -25,7 +26,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -65,12 +66,10 @@ fun DebugLogScreen(onNavigateBack: () -> Unit) {
         if (selectedLevel != null) allEntries.filter { it.level == selectedLevel } else allEntries
     }
 
-    Scaffold(
-        modifier = Modifier.glassCanvas(),
-        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+    GlassScaffold(
         topBar = {
             TopAppBar(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).glassSurface(GlassRole.Header),
+                windowInsets = WindowInsets(0),
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
                     containerColor = androidx.compose.ui.graphics.Color.Transparent,
                 ),
@@ -94,72 +93,76 @@ fun DebugLogScreen(onNavigateBack: () -> Unit) {
             )
         }
     ) { padding ->
-        Column(modifier = Modifier.padding(padding)) {
-            // Level filter chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = selectedLevel == null,
-                    onClick = { selectedLevel = null },
-                    label = { Text(stringResource(R.string.debug_log_level_all)) }
-                )
-                FilterChip(
-                    selected = selectedLevel == DebugLogger.Level.DEBUG,
-                    onClick = { selectedLevel = DebugLogger.Level.DEBUG },
-                    label = { Text(stringResource(R.string.debug_log_level_debug)) }
-                )
-                FilterChip(
-                    selected = selectedLevel == DebugLogger.Level.INFO,
-                    onClick = { selectedLevel = DebugLogger.Level.INFO },
-                    label = { Text(stringResource(R.string.debug_log_level_info)) }
-                )
-                FilterChip(
-                    selected = selectedLevel == DebugLogger.Level.WARN,
-                    onClick = { selectedLevel = DebugLogger.Level.WARN },
-                    label = { Text(stringResource(R.string.debug_log_level_warn)) }
-                )
-                FilterChip(
-                    selected = selectedLevel == DebugLogger.Level.ERROR,
-                    onClick = { selectedLevel = DebugLogger.Level.ERROR },
-                    label = { Text(stringResource(R.string.debug_log_level_error)) }
-                )
+        val listState = rememberLazyListState()
+        var previousCount by remember { mutableIntStateOf(0) }
+        LaunchedEffect(filteredEntries.size) {
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+            val wasAtTail = lastVisible == null || lastVisible >= previousCount - 1
+            previousCount = filteredEntries.size
+            if (filteredEntries.isNotEmpty() && wasAtTail) {
+                listState.animateScrollToItem(filteredEntries.lastIndex)
             }
-
-            // Log list / empty state
-            if (filteredEntries.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
+        }
+        val direction = LocalLayoutDirection.current
+        Column(
+            modifier = Modifier.fillMaxSize().padding(
+                start = padding.calculateStartPadding(direction),
+                end = padding.calculateEndPadding(direction),
+            ),
+        ) {
+            Box(Modifier.padding(top = padding.calculateTopPadding())) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = stringResource(R.string.debug_log_empty),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    FilterChip(
+                        selected = selectedLevel == null,
+                        onClick = { selectedLevel = null },
+                        label = { Text(stringResource(R.string.debug_log_level_all)) }
+                    )
+                    FilterChip(
+                        selected = selectedLevel == DebugLogger.Level.DEBUG,
+                        onClick = { selectedLevel = DebugLogger.Level.DEBUG },
+                        label = { Text(stringResource(R.string.debug_log_level_debug)) }
+                    )
+                    FilterChip(
+                        selected = selectedLevel == DebugLogger.Level.INFO,
+                        onClick = { selectedLevel = DebugLogger.Level.INFO },
+                        label = { Text(stringResource(R.string.debug_log_level_info)) }
+                    )
+                    FilterChip(
+                        selected = selectedLevel == DebugLogger.Level.WARN,
+                        onClick = { selectedLevel = DebugLogger.Level.WARN },
+                        label = { Text(stringResource(R.string.debug_log_level_warn)) }
+                    )
+                    FilterChip(
+                        selected = selectedLevel == DebugLogger.Level.ERROR,
+                        onClick = { selectedLevel = DebugLogger.Level.ERROR },
+                        label = { Text(stringResource(R.string.debug_log_level_error)) }
                     )
                 }
-            } else {
-                val listState = rememberLazyListState()
-                LaunchedEffect(filteredEntries.size) {
-                    // AND-078: follow the stream only while the user is already
-                    // at the bottom — unconditional jumps fight anyone reading
-                    // older entries.
-                    val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
-                    if (lastVisible == null || lastVisible >= filteredEntries.lastIndex - 1) {
-                        listState.animateScrollToItem(filteredEntries.lastIndex)
+            }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (filteredEntries.isEmpty()) {
+                    item {
+                        Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = stringResource(R.string.debug_log_empty),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
-                }
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
+                } else {
                     items(filteredEntries) { entry ->
-                        LogEntryRow(entry)
+                        Box(Modifier.padding(horizontal = 16.dp)) { LogEntryRow(entry) }
                     }
                 }
             }

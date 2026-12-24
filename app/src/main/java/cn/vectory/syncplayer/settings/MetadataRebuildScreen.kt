@@ -1,7 +1,11 @@
 package cn.vectory.syncplayer.settings
 
-import cn.vectory.syncplayer.ui.glass.glassCanvas
+import cn.vectory.syncplayer.ui.glass.GlassScaffold
+import cn.vectory.syncplayer.ui.glass.GlassBottomBar
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -36,9 +40,7 @@ fun MetadataRebuildScreen(
     val cleanupSummary by viewModel.cleanupSummary.collectAsStateWithLifecycle()
     val navigatingBack = rememberNavigatingBackState()
 
-    Scaffold(
-        modifier = Modifier.glassCanvas(),
-        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+    GlassScaffold(
         topBar = {
             NavigatingBackTopBar(
                 title = { Text(stringResource(R.string.metadata_title)) },
@@ -50,11 +52,9 @@ fun MetadataRebuildScreen(
             )
         },
         bottomBar = {
-            BottomAppBar(
-                containerColor = MaterialTheme.colorScheme.surface
-            ) {
+            GlassBottomBar {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -150,9 +150,9 @@ fun MetadataRebuildScreen(
                 }
             }
             else -> {
-                Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
+                Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(paddingValues)) {
                     if (isRebuilding) {
-                        Card(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                        SettingsGlassCard(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 val progress = if (totalCount > 0) completedCount.toFloat() / totalCount else 0f
                                 LinearProgressIndicator(
@@ -193,7 +193,7 @@ fun MetadataRebuildScreen(
 
                     if (!isRebuilding && !isDiscovering) {
                         val r = discoveryResult!!
-                        Card(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                        SettingsGlassCard(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(stringResource(R.string.metadata_orphaned_records_label, r.orphanedRecords.size))
                                 Text(stringResource(R.string.metadata_incomplete_records, r.incompleteRecords.size))

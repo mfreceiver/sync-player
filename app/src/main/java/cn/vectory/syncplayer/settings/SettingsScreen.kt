@@ -1,7 +1,10 @@
 package cn.vectory.syncplayer.settings
 
+import cn.vectory.syncplayer.ui.glass.GlassTokens
+import cn.vectory.syncplayer.ui.glass.GlassScaffold
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -39,7 +42,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.vectory.syncplayer.ui.glass.GlassRole
 import cn.vectory.syncplayer.ui.theme.LocalGlassSettings
-import cn.vectory.syncplayer.ui.glass.glassCanvas
 import cn.vectory.syncplayer.ui.glass.glassSurface
 import androidx.compose.ui.graphics.Color
 import cn.vectory.syncplayer.BuildConfig
@@ -75,7 +77,7 @@ fun SettingsScreen(
         onPauseOrDispose { }
     }
 
-    Scaffold(
+    GlassScaffold(
         topBar = {
             NavigatingBackTopBar(
                 title = { Text(stringResource(R.string.settings_title)) },
@@ -91,7 +93,7 @@ fun SettingsScreen(
             ) {
                 CircularProgressIndicator()
             }
-            return@Scaffold
+            return@GlassScaffold
         }
 
         val state = settingsState!!
@@ -108,9 +110,9 @@ fun SettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .glassCanvas()
+                .verticalScroll(rememberScrollState())
                 .padding(padding)
-                .verticalScroll(rememberScrollState()),
+                .padding(horizontal = GlassTokens.gutter),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
@@ -119,68 +121,60 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp)
             )
-            ListItem(
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                headlineContent = { Text(stringResource(R.string.settings_configure_source)) },
-                leadingContent = { Icon(Icons.Default.Cloud, contentDescription = null) },
-                modifier = Modifier.padding(horizontal = 12.dp)
-                    .glassSurface(GlassRole.Card, 18.dp)
-                    .clickable { onNavigateToSyncSourceList() }
-            )
+            Column(Modifier.fillMaxWidth().glassSurface(GlassRole.Card, GlassTokens.cardRadius)) {
+                ListItem(
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    headlineContent = { Text(stringResource(R.string.settings_configure_source)) },
+                    leadingContent = { Icon(Icons.Default.Cloud, contentDescription = null) },
+                    modifier = Modifier.clickable { onNavigateToSyncSourceList() }
+                )
+                SettingsDivider()
+                ListItem(
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    headlineContent = { Text(stringResource(R.string.settings_configure_sync)) },
+                    leadingContent = { Icon(Icons.Default.Sync, contentDescription = null) },
+                    modifier = Modifier.clickable { onNavigateToSyncRelationList() }
+                )
+                SettingsDivider()
+                ListItem(
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    headlineContent = { Text(stringResource(R.string.storage_management)) },
+                    supportingContent = { Text(stringResource(R.string.storage_management_desc, locationLabel)) },
+                    leadingContent = { Icon(Icons.Default.Folder, contentDescription = null) },
+                    modifier = Modifier.clickable { onNavigateToStorageManagement() }
+                )
 
-            ListItem(
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                headlineContent = { Text(stringResource(R.string.settings_configure_sync)) },
-                leadingContent = { Icon(Icons.Default.Sync, contentDescription = null) },
-                modifier = Modifier.padding(horizontal = 12.dp)
-                    .glassSurface(GlassRole.Card, 18.dp)
-                    .clickable { onNavigateToSyncRelationList() }
-            )
-
-            ListItem(
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                headlineContent = { Text(stringResource(R.string.storage_management)) },
-                supportingContent = { Text(stringResource(R.string.storage_management_desc, locationLabel)) },
-                leadingContent = { Icon(Icons.Default.Folder, contentDescription = null) },
-                modifier = Modifier.padding(horizontal = 12.dp)
-                    .glassSurface(GlassRole.Card, 18.dp)
-                    .clickable { onNavigateToStorageManagement() }
-            )
-
-            // The first background sync asks once; a dismissed prompt must not become a dead end.
-            ListItem(
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                headlineContent = { Text(stringResource(R.string.settings_notifications)) },
-                supportingContent = {
-                    Text(
-                        stringResource(
-                            if (notificationsGranted) R.string.settings_notifications_granted
-                            else R.string.settings_notifications_denied
+                SettingsDivider()
+                // The first background sync asks once; a dismissed prompt must not become a dead end.
+                ListItem(
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    headlineContent = { Text(stringResource(R.string.settings_notifications)) },
+                    supportingContent = {
+                        Text(
+                            stringResource(
+                                if (notificationsGranted) R.string.settings_notifications_granted
+                                else R.string.settings_notifications_denied
+                            )
                         )
-                    )
-                },
-                leadingContent = { Icon(Icons.Default.Notifications, contentDescription = null) },
-                modifier = Modifier.padding(horizontal = 12.dp)
-                    .glassSurface(GlassRole.Card, 18.dp)
-                    .clickable { openNotificationSettings(currentContext) },
-                trailingContent = {
-                    if (!notificationsGranted) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                    },
+                    leadingContent = { Icon(Icons.Default.Notifications, contentDescription = null) },
+                    modifier = Modifier.clickable { openNotificationSettings(currentContext) },
+                    trailingContent = {
+                        if (!notificationsGranted) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                        }
                     }
-                }
-            )
+                )
+                SettingsDivider()
+                ListItem(
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    headlineContent = { Text(stringResource(R.string.settings_show_onboarding)) },
+                    supportingContent = { Text(stringResource(R.string.settings_show_onboarding_desc)) },
+                    leadingContent = { Icon(Icons.Default.Lightbulb, contentDescription = null) },
+                    modifier = Modifier.clickable { viewModel.resetOnboardingDismissed() }
+                )
+            }
 
-            ListItem(
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                headlineContent = { Text(stringResource(R.string.settings_show_onboarding)) },
-                supportingContent = { Text(stringResource(R.string.settings_show_onboarding_desc)) },
-                leadingContent = { Icon(Icons.Default.Lightbulb, contentDescription = null) },
-                modifier = Modifier.padding(horizontal = 12.dp)
-                    .glassSurface(GlassRole.Card, 18.dp)
-                    .clickable { viewModel.resetOnboardingDismissed() }
-            )
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
             Text(
                 stringResource(R.string.settings_section_playback),
                 style = MaterialTheme.typography.labelLarge,
@@ -188,72 +182,73 @@ fun SettingsScreen(
                 modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp)
             )
 
-            ListItem(
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                headlineContent = { Text(stringResource(R.string.settings_quick_recycle)) },
-                supportingContent = { Text(stringResource(R.string.settings_quick_recycle_desc)) },
-                leadingContent = { Icon(Icons.Default.Delete, contentDescription = null) },
-                trailingContent = {
-                    Switch(
-                        checked = state.quickRecycle,
-                        onCheckedChange = null
-                    )
-                },
-                modifier = Modifier.padding(horizontal = 12.dp).glassSurface(GlassRole.Card, 18.dp).toggleable(
-                    value = state.quickRecycle,
-                    role = Role.Switch,
-                    onValueChange = viewModel::setQuickRecycle
-                )
-            )
-
-            ListItem(
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                headlineContent = { Text(stringResource(R.string.settings_volume_balance)) },
-                supportingContent = { Text(stringResource(R.string.settings_volume_balance_desc)) },
-                leadingContent = { Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null) },
-                trailingContent = {
-                    // AND-076: two unrelated actions on one row was ambiguous —
-                    // the row now toggles the setting (matching switch-row
-                    // convention), and the chevron is the navigation affordance.
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.fillMaxWidth().glassSurface(GlassRole.Card, GlassTokens.cardRadius)) {
+                ListItem(
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    headlineContent = { Text(stringResource(R.string.settings_quick_recycle)) },
+                    supportingContent = { Text(stringResource(R.string.settings_quick_recycle_desc)) },
+                    leadingContent = { Icon(Icons.Default.Delete, contentDescription = null) },
+                    trailingContent = {
                         Switch(
-                            checked = state.volumeBalance,
+                            checked = state.quickRecycle,
                             onCheckedChange = null
                         )
-                        IconButton(onClick = onNavigateToGainAnalysis) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = stringResource(R.string.gain_title)
-                            )
-                        }
-                    }
-                },
-                modifier = Modifier.padding(horizontal = 12.dp).glassSurface(GlassRole.Card, 18.dp).toggleable(
-                    value = state.volumeBalance,
-                    role = Role.Switch,
-                    onValueChange = viewModel::setVolumeBalance
-                )
-            )
-
-            ListItem(
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                headlineContent = { Text(stringResource(R.string.settings_orientation_follow_system)) },
-                supportingContent = { Text(stringResource(R.string.settings_orientation_follow_system_desc)) },
-                leadingContent = { Icon(Icons.Default.ScreenRotation, contentDescription = null) },
-                trailingContent = {
-                    Switch(
-                        checked = state.followSystemOrientation,
-                        onCheckedChange = null
+                    },
+                    modifier = Modifier.toggleable(
+                        value = state.quickRecycle,
+                        role = Role.Switch,
+                        onValueChange = viewModel::setQuickRecycle
                     )
-                },
-                modifier = Modifier.padding(horizontal = 12.dp).glassSurface(GlassRole.Card, 18.dp).toggleable(
-                    value = state.followSystemOrientation,
-                    role = Role.Switch,
-                    onValueChange = viewModel::setFollowSystemOrientation
                 )
-            )
+                SettingsDivider()
+                ListItem(
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    headlineContent = { Text(stringResource(R.string.settings_volume_balance)) },
+                    supportingContent = { Text(stringResource(R.string.settings_volume_balance_desc)) },
+                    leadingContent = { Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null) },
+                    trailingContent = {
+                        // AND-076: two unrelated actions on one row was ambiguous —
+                        // the row now toggles the setting (matching switch-row
+                        // convention), and the chevron is the navigation affordance.
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(
+                                checked = state.volumeBalance,
+                                onCheckedChange = null
+                            )
+                            IconButton(onClick = onNavigateToGainAnalysis) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = stringResource(R.string.gain_title)
+                                )
+                            }
+                        }
+                    },
+                    modifier = Modifier.toggleable(
+                        value = state.volumeBalance,
+                        role = Role.Switch,
+                        onValueChange = viewModel::setVolumeBalance
+                    )
+                )
+                SettingsDivider()
+                ListItem(
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    headlineContent = { Text(stringResource(R.string.settings_orientation_follow_system)) },
+                    supportingContent = { Text(stringResource(R.string.settings_orientation_follow_system_desc)) },
+                    leadingContent = { Icon(Icons.Default.ScreenRotation, contentDescription = null) },
+                    trailingContent = {
+                        Switch(
+                            checked = state.followSystemOrientation,
+                            onCheckedChange = null
+                        )
+                    },
+                    modifier = Modifier.toggleable(
+                        value = state.followSystemOrientation,
+                        role = Role.Switch,
+                        onValueChange = viewModel::setFollowSystemOrientation
+                    )
+                )
+            }
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
             Text(
                 stringResource(R.string.settings_section_system),
                 style = MaterialTheme.typography.labelLarge,
@@ -261,51 +256,55 @@ fun SettingsScreen(
                 modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp)
             )
 
-            if (glassSettings != null) {
+            Column(Modifier.fillMaxWidth().glassSurface(GlassRole.Card, GlassTokens.cardRadius)) {
+                if (glassSettings != null) {
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        headlineContent = { Text(stringResource(R.string.settings_reduce_transparency)) },
+                        supportingContent = { Text(stringResource(R.string.settings_reduce_transparency_desc)) },
+                        trailingContent = {
+                            Switch(checked = glassSettings.reduceTransparency, onCheckedChange = null)
+                        },
+                        modifier = Modifier.toggleable(
+                            value = glassSettings.reduceTransparency,
+                            role = Role.Switch,
+                            onValueChange = { glassSettings.reduceTransparency = it },
+                        ),
+                    )
+                    SettingsDivider()
+                }
+
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    headlineContent = { Text(stringResource(R.string.settings_reduce_transparency)) },
-                    supportingContent = { Text(stringResource(R.string.settings_reduce_transparency_desc)) },
-                    trailingContent = { Switch(checked = glassSettings.reduceTransparency, onCheckedChange = null) },
-                    modifier = Modifier.padding(horizontal = 12.dp).glassSurface(GlassRole.Card, 18.dp).toggleable(
-                        value = glassSettings.reduceTransparency,
+                    headlineContent = { Text(stringResource(R.string.settings_app_lock)) },
+                    supportingContent = {
+                        val cap = authCapabilityInfo
+                        if (!cap.canAuthenticate) {
+                            Text(stringResource(R.string.settings_no_auth), color = MaterialTheme.colorScheme.error)
+                        } else {
+                            Text(stringResource(R.string.settings_auth_support, cap.description))
+                        }
+                    },
+                    leadingContent = { Icon(Icons.Default.Lock, contentDescription = null) },
+                    trailingContent = {
+                        Switch(
+                            checked = state.secureLockEnabled,
+                            onCheckedChange = null,
+                            enabled = authCapabilityInfo.canAuthenticate
+                        )
+                    },
+                    modifier = Modifier.toggleable(
+                        value = state.secureLockEnabled,
+                        enabled = authCapabilityInfo.canAuthenticate,
                         role = Role.Switch,
-                        onValueChange = { glassSettings.reduceTransparency = it },
-                    ),
+                        onValueChange = { checked ->
+                            val activity = currentContext as? FragmentActivity
+                            if (activity != null) viewModel.authenticateAndToggle(activity, checked)
+                        }
+                    )
                 )
             }
 
-            ListItem(
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                headlineContent = { Text(stringResource(R.string.settings_app_lock)) },
-                supportingContent = {
-                    val cap = authCapabilityInfo
-                    if (!cap.canAuthenticate) {
-                        Text(stringResource(R.string.settings_no_auth), color = MaterialTheme.colorScheme.error)
-                    } else {
-                        Text(stringResource(R.string.settings_auth_support, cap.description))
-                    }
-                },
-                leadingContent = { Icon(Icons.Default.Lock, contentDescription = null) },
-                trailingContent = {
-                    Switch(
-                        checked = state.secureLockEnabled,
-                        onCheckedChange = null,
-                        enabled = authCapabilityInfo.canAuthenticate
-                    )
-                },
-                modifier = Modifier.padding(horizontal = 12.dp).glassSurface(GlassRole.Card, 18.dp).toggleable(
-                    value = state.secureLockEnabled,
-                    enabled = authCapabilityInfo.canAuthenticate,
-                    role = Role.Switch,
-                    onValueChange = { checked ->
-                        val activity = currentContext as? FragmentActivity
-                        if (activity != null) viewModel.authenticateAndToggle(activity, checked)
-                    }
-                )
-            )
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
             Text(
                 stringResource(R.string.settings_section_maintenance),
                 style = MaterialTheme.typography.labelLarge,
@@ -313,42 +312,39 @@ fun SettingsScreen(
                 modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp)
             )
 
-            ListItem(
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                headlineContent = { Text(stringResource(R.string.settings_rebuild_metadata)) },
-                supportingContent = { Text(stringResource(R.string.settings_rebuild_metadata_desc)) },
-                leadingContent = { Icon(Icons.Default.Build, contentDescription = null) },
-                modifier = Modifier.padding(horizontal = 12.dp)
-                    .glassSurface(GlassRole.Card, 18.dp)
-                    .clickable { onNavigateToMetadataRebuild() }
-            )
+            Column(Modifier.fillMaxWidth().glassSurface(GlassRole.Card, GlassTokens.cardRadius)) {
+                ListItem(
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    headlineContent = { Text(stringResource(R.string.settings_rebuild_metadata)) },
+                    supportingContent = { Text(stringResource(R.string.settings_rebuild_metadata_desc)) },
+                    leadingContent = { Icon(Icons.Default.Build, contentDescription = null) },
+                    modifier = Modifier.clickable { onNavigateToMetadataRebuild() }
+                )
+                SettingsDivider()
+                ListItem(
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    headlineContent = { Text(stringResource(R.string.debug_log_title)) },
+                    leadingContent = { Icon(Icons.Default.BugReport, contentDescription = null) },
+                    modifier = Modifier.clickable { onNavigateToDebugLog() }
+                )
+                SettingsDivider()
+                ListItem(
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    headlineContent = { Text(stringResource(R.string.settings_app_version)) },
+                    leadingContent = { Icon(Icons.Default.Info, contentDescription = null) },
+                    trailingContent = {
+                        Text(
+                            BuildConfig.VERSION_NAME,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    // AND-079: AboutScreen (version + sync-log viewer) was unreachable —
+                    // the version row is its natural entry point.
+                    modifier = Modifier.clickable { onNavigateToAbout() }
+                )
+            }
 
-            ListItem(
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                headlineContent = { Text(stringResource(R.string.debug_log_title)) },
-                leadingContent = { Icon(Icons.Default.BugReport, contentDescription = null) },
-                modifier = Modifier.padding(horizontal = 12.dp)
-                    .glassSurface(GlassRole.Card, 18.dp)
-                    .clickable { onNavigateToDebugLog() }
-            )
-
-            ListItem(
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                headlineContent = { Text(stringResource(R.string.settings_app_version)) },
-                leadingContent = { Icon(Icons.Default.Info, contentDescription = null) },
-                trailingContent = {
-                    Text(
-                        BuildConfig.VERSION_NAME,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                // AND-079: AboutScreen (version + sync-log viewer) was unreachable —
-                // the version row is its natural entry point.
-                modifier = Modifier.padding(horizontal = 12.dp)
-                    .glassSurface(GlassRole.Card, 18.dp)
-                    .clickable { onNavigateToAbout() }
-            )
 
         }
     }
@@ -362,5 +358,28 @@ private fun openNotificationSettings(context: Context) {
     context.startActivity(
         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
             .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    )
+}
+
+@Composable
+internal fun SettingsGlassCard(
+    modifier: Modifier = Modifier,
+    colors: CardColors = CardDefaults.cardColors(containerColor = Color.Transparent),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(
+        modifier = modifier.glassSurface(GlassRole.Card, GlassTokens.cardRadius),
+        shape = RoundedCornerShape(GlassTokens.cardRadius),
+        colors = colors,
+        content = content,
+    )
+}
+
+@Composable
+private fun SettingsDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = GlassTokens.gutter),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+        thickness = 0.5.dp,
     )
 }

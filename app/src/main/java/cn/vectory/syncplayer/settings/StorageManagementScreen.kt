@@ -1,8 +1,7 @@
 package cn.vectory.syncplayer.settings
 
-import cn.vectory.syncplayer.ui.glass.glassCanvas
-import cn.vectory.syncplayer.ui.glass.GlassRole
-import cn.vectory.syncplayer.ui.glass.glassSurface
+import cn.vectory.syncplayer.ui.glass.GlassScaffold
+import cn.vectory.syncplayer.ui.glass.GlassAlertDialog
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -50,13 +49,11 @@ fun StorageManagementScreen(
         }
     }
 
-    Scaffold(
-        modifier = Modifier.glassCanvas(),
-        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+    GlassScaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).glassSurface(GlassRole.Header),
+                windowInsets = WindowInsets(0),
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
                     containerColor = androidx.compose.ui.graphics.Color.Transparent,
                 ),
@@ -72,8 +69,8 @@ fun StorageManagementScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(padding),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             // 外部 SD v2：默认存储位置——切换只影响新文件（existing 行写回自身卷）；
@@ -97,7 +94,7 @@ fun StorageManagementScreen(
                 val card = state.externalCandidates.find { it.volumeId == volume.volumeId }
                 val usage = state.volumeUsage?.get(volume.volumeId)
                 val usageKnown = state.volumeUsage != null
-                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                SettingsGlassCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             val labelResource = if (volume.isExternal) {
@@ -238,7 +235,7 @@ fun StorageManagementScreen(
     }
 
     if (showRegisterDialog) {
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { showRegisterDialog = false },
             title = { Text(stringResource(R.string.storage_volume_register)) },
             text = {
@@ -277,7 +274,7 @@ fun StorageManagementScreen(
     state.volumes.find { it.volumeId == state.pendingUnregisterVolumeId && it.isExternal }?.let { volume ->
         val label = state.externalCandidates.find { it.volumeId == volume.volumeId }?.label
             ?: stringResource(R.string.storage_volume_external)
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = viewModel::dismissUnregister,
             title = { Text(stringResource(R.string.storage_volume_unregister_title, label)) },
             text = { Text(stringResource(R.string.storage_volume_unregister_body)) },
@@ -299,7 +296,7 @@ fun StorageManagementScreen(
 
     // Reset confirmation dialog
     if (showResetDialog) {
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { showResetDialog = false },
             icon = {
                 Icon(

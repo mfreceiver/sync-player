@@ -1,8 +1,8 @@
 package cn.vectory.syncplayer.settings
 
-import cn.vectory.syncplayer.ui.glass.glassCanvas
-import cn.vectory.syncplayer.ui.glass.GlassRole
-import cn.vectory.syncplayer.ui.glass.glassSurface
+import cn.vectory.syncplayer.ui.glass.GlassScaffold
+import cn.vectory.syncplayer.ui.glass.GlassAlertDialog
+import cn.vectory.syncplayer.ui.glass.GlassDropdownMenu
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -24,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import cn.vectory.syncplayer.ui.theme.LocalExtendedColors
 import cn.vectory.syncplayer.sync.RemoteBrowseError
 import cn.vectory.syncplayer.domain.sync.SyncErrorCode
@@ -90,7 +91,7 @@ fun SyncRelationEditScreen(
         requestBack()
     }
     if (showDiscardDialog) {
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { showDiscardDialog = false },
             title = { Text(stringResource(R.string.relation_discard_title)) },
             text = { Text(stringResource(R.string.relation_discard_message)) },
@@ -106,12 +107,10 @@ fun SyncRelationEditScreen(
         )
     }
 
-    Scaffold(
-        modifier = Modifier.glassCanvas(),
-        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+    GlassScaffold(
         topBar = {
             TopAppBar(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).glassSurface(GlassRole.Header),
+                windowInsets = WindowInsets(0),
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
                     containerColor = androidx.compose.ui.graphics.Color.Transparent,
                 ),
@@ -133,20 +132,26 @@ fun SyncRelationEditScreen(
                 onRetry = { viewModel.retryLoad() },
                 modifier = Modifier.padding(padding)
             )
-            return@Scaffold
+            return@GlassScaffold
         }
         if (loadState == RelationEditLoadState.LOADING) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
-            return@Scaffold
+            return@GlassScaffold
         }
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .imePadding()
+                .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime).only(WindowInsetsSides.Bottom))
                 .verticalScroll(rememberScrollState())
-                .padding(padding)
+                .padding(
+                    PaddingValues(
+                        start = padding.calculateStartPadding(LocalLayoutDirection.current),
+                        top = padding.calculateTopPadding(),
+                        end = padding.calculateEndPadding(LocalLayoutDirection.current),
+                    )
+                )
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -177,7 +182,7 @@ fun SyncRelationEditScreen(
                         Icon(Icons.Filled.ArrowDropDown, contentDescription = stringResource(R.string.relation_expand))
                     }
                 )
-                DropdownMenu(expanded = sourceExpanded, onDismissRequest = { sourceExpanded = false }) {
+                GlassDropdownMenu(expanded = sourceExpanded, onDismissRequest = { sourceExpanded = false }) {
                     sources.forEach { source ->
                         DropdownMenuItem(
                             text = { Text("${source.name} (${source.protocol.name})") },
@@ -319,7 +324,7 @@ fun SyncRelationEditScreen(
     }
 
     if (showDeleteDialog) {
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { showDeleteDialog = false },
             title = { Text(stringResource(R.string.relation_delete_confirm_title)) },
             text = { Text(stringResource(R.string.relation_delete_confirm_text)) },
@@ -341,7 +346,7 @@ fun SyncRelationEditScreen(
 
     // Remote browser dialog
     if (showRemoteBrowser) {
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = closeRemoteBrowser,
             title = { Text(stringResource(R.string.relation_browse_remote)) },
             text = {

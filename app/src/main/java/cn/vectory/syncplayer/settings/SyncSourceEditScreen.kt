@@ -1,6 +1,7 @@
 package cn.vectory.syncplayer.settings
 
-import cn.vectory.syncplayer.ui.glass.glassCanvas
+import cn.vectory.syncplayer.ui.glass.GlassScaffold
+import cn.vectory.syncplayer.ui.glass.GlassAlertDialog
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -76,7 +78,7 @@ fun SyncSourceEditScreen(
     val navigatingBack = rememberNavigatingBackState()
 
     retrustFingerprint?.let { fingerprint ->
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { retrustFingerprint = null },
             title = { Text(stringResource(R.string.source_retrust_title)) },
             text = { Text(stringResource(R.string.source_retrust_message, fingerprint.host, fingerprint.port,
@@ -93,9 +95,7 @@ fun SyncSourceEditScreen(
         )
     }
 
-    Scaffold(
-        modifier = Modifier.glassCanvas(),
-        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+    GlassScaffold(
         topBar = {
             NavigatingBackTopBar(
                 title = { Text(if (sourceId > 0L) stringResource(R.string.source_edit) else stringResource(R.string.source_new)) },
@@ -110,20 +110,26 @@ fun SyncSourceEditScreen(
                 onRetry = { viewModel.retryLoad() },
                 modifier = Modifier.padding(padding)
             )
-            return@Scaffold
+            return@GlassScaffold
         }
         if (loadState == SourceEditLoadState.LOADING) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = androidx.compose.ui.Alignment.Center) {
                 CircularProgressIndicator()
             }
-            return@Scaffold
+            return@GlassScaffold
         }
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .imePadding()
+                .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime).only(WindowInsetsSides.Bottom))
                 .verticalScroll(rememberScrollState())
-                .padding(padding)
+                .padding(
+                    PaddingValues(
+                        start = padding.calculateStartPadding(LocalLayoutDirection.current),
+                        top = padding.calculateTopPadding(),
+                        end = padding.calculateEndPadding(LocalLayoutDirection.current),
+                    )
+                )
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -306,7 +312,7 @@ fun SyncSourceEditScreen(
     }
 
     if (showDeleteDialog) {
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { showDeleteDialog = false },
             title = { Text(stringResource(R.string.source_delete_confirm_title)) },
             text = { Text(stringResource(R.string.source_delete_confirm_text)) },

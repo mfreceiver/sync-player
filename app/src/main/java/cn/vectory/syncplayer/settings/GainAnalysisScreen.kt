@@ -1,7 +1,10 @@
 package cn.vectory.syncplayer.settings
 
-import cn.vectory.syncplayer.ui.glass.glassCanvas
+import cn.vectory.syncplayer.ui.glass.GlassScaffold
+import cn.vectory.syncplayer.ui.glass.GlassBottomBar
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -52,9 +55,7 @@ fun GainAnalysisScreen(
         }
     }
 
-    Scaffold(
-        modifier = Modifier.glassCanvas(),
-        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+    GlassScaffold(
         topBar = {
             NavigatingBackTopBar(
                 title = { Text(stringResource(R.string.gain_title)) },
@@ -66,142 +67,139 @@ fun GainAnalysisScreen(
             )
         },
         bottomBar = {
-            BottomAppBar(
-                containerColor = MaterialTheme.colorScheme.surface
-            ) {
+            GlassBottomBar {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(onClick = {
-                        if (isAnalyzing) {
-                            viewModel.cancelAnalysis()
-                        } else {
-                            onBack()
+                            if (isAnalyzing) {
+                                viewModel.cancelAnalysis()
+                            } else {
+                                onBack()
+                            }
+                        }) {
+                            Text(if (isAnalyzing) stringResource(R.string.common_stop) else stringResource(R.string.common_cancel))
                         }
-                    }) {
-                        Text(if (isAnalyzing) stringResource(R.string.common_stop) else stringResource(R.string.common_cancel))
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = { viewModel.discover() },
-                        enabled = !isDiscovering && !isAnalyzing
-                    ) {
-                        if (isDiscovering) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        } else {
-                            Text(stringResource(R.string.gain_discover))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = { viewModel.discover() },
+                            enabled = !isDiscovering && !isAnalyzing
+                        ) {
+                            if (isDiscovering) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            } else {
+                                Text(stringResource(R.string.gain_discover))
+                            }
                         }
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = { viewModel.startAnalysis() },
-                        enabled = discoveredFiles.isNotEmpty() && !isAnalyzing && !isDiscovering
-                    ) {
-                        if (isAnalyzing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        } else {
-                            Text(stringResource(R.string.gain_process))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = { viewModel.startAnalysis() },
+                            enabled = discoveredFiles.isNotEmpty() && !isAnalyzing && !isDiscovering
+                        ) {
+                            if (isAnalyzing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            } else {
+                                Text(stringResource(R.string.gain_process))
+                            }
                         }
+                        Spacer(modifier = Modifier.width(16.dp))
                     }
-                    Spacer(modifier = Modifier.width(16.dp))
                 }
             }
-        }
-    ) { paddingValues ->
-        when {
-            error != null && discoveredFiles.isEmpty() -> {
-                FullScreenError(
-                    message = error!!,
-                    onRetry = { viewModel.discover() },
-                    modifier = Modifier.padding(paddingValues)
-                )
-            }
-            isComplete -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues)
-                ) {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (failedFiles.isEmpty()) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.errorContainer
-                            }
-                        )
+        ) { paddingValues ->
+            when {
+                error != null && discoveredFiles.isEmpty() -> {
+                    FullScreenError(
+                        message = error!!,
+                        onRetry = { viewModel.discover() },
+                        modifier = Modifier.padding(paddingValues)
+                    )
+                }
+                isComplete -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = paddingValues,
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = if (failedFiles.isEmpty()) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.error
-                                },
-                                modifier = Modifier.size(48.dp)
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = stringResource(R.string.gain_complete),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            if (failedFiles.isNotEmpty()) {
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    text = stringResource(
-                                        R.string.gain_failed_count,
-                                        failedFiles.size
-                                    ),
-                                    color = MaterialTheme.colorScheme.error,
-                                    fontWeight = FontWeight.Bold
+                        item {
+                            SettingsGlassCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (failedFiles.isEmpty()) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.errorContainer
+                                    }
                                 )
-                                Spacer(Modifier.height(8.dp))
-                                Button(
-                                    onClick = { viewModel.retryFailed() },
-                                    enabled = !isAnalyzing
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    Text(stringResource(R.string.gain_retry_failed))
+                                    Icon(
+                                        Icons.Default.CheckCircle,
+                                        contentDescription = null,
+                                        tint = if (failedFiles.isEmpty()) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.error
+                                        },
+                                        modifier = Modifier.size(48.dp)
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.gain_complete),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (failedFiles.isNotEmpty()) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            text = stringResource(
+                                                R.string.gain_failed_count,
+                                                failedFiles.size
+                                            ),
+                                            color = MaterialTheme.colorScheme.error,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Spacer(Modifier.height(8.dp))
+                                        Button(
+                                            onClick = { viewModel.retryFailed() },
+                                            enabled = !isAnalyzing
+                                        ) {
+                                            Text(stringResource(R.string.gain_retry_failed))
+                                        }
+                                    }
                                 }
                             }
+
                         }
-                    }
-
-                    if (failedFiles.isNotEmpty()) {
-                        Text(
-                            text = stringResource(R.string.gain_failed_files_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
-
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(vertical = 8.dp)
-                        ) {
+                        if (failedFiles.isNotEmpty()) {
+                            item { Text(
+                                text = stringResource(R.string.gain_failed_files_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            ) }
                             items(failedFiles, key = { it.id }) { video ->
                                 ListItem(
+                                    colors = ListItemDefaults.colors(
+                                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                    ),
                                     headlineContent = {
                                         Text(
                                             text = stringResource(
@@ -235,106 +233,79 @@ fun GainAnalysisScreen(
                         }
                     }
                 }
-            }
-            discoveredFiles.isEmpty() -> {
-                Box(
-                    modifier = Modifier.fillMaxSize().padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        stringResource(R.string.gain_discover_hint),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            else -> {
-                Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
-                    if (isAnalyzing) {
-                        GainAnalysisProgressCard(
-                            completedFiles = completedCount,
-                            totalFiles = totalCount,
-                            activeAnalysis = activeAnalysis
+                discoveredFiles.isEmpty() -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize().padding(paddingValues),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            stringResource(R.string.gain_discover_hint),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    if (!isAnalyzing && !isDiscovering) {
-                        Card(
-                            modifier = Modifier.fillMaxWidth().padding(16.dp)
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(stringResource(R.string.gain_discovered_count, discoveredFiles.size))
-                            }
+                }
+                else -> {
+                    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = paddingValues) {
+                        item {
+                        if (isAnalyzing) {
+                            GainAnalysisProgressCard(
+                                completedFiles = completedCount,
+                                totalFiles = totalCount,
+                                activeAnalysis = activeAnalysis
+                            )
                         }
-                        if (failedFiles.isNotEmpty()) {
-                            Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.errorContainer
-                                )
+                        if (!isAnalyzing && !isDiscovering) {
+                            SettingsGlassCard(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp)
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.gain_failed_count,
-                                            failedFiles.size
-                                        ),
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Button(onClick = { viewModel.retryFailed() }) {
-                                        Text(stringResource(R.string.gain_retry_failed))
-                                    }
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    Text(stringResource(R.string.gain_discovered_count, discoveredFiles.size))
                                 }
                             }
-                            Spacer(Modifier.height(8.dp))
-                        }
-                    }
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(vertical = 8.dp)
-                    ) {
-                        if (failedFiles.isNotEmpty() && !isAnalyzing) {
-                            items(failedFiles, key = { "fail-${it.id}" }) { video ->
-                                ListItem(
-                                    headlineContent = {
+                            if (failedFiles.isNotEmpty()) {
+                                SettingsGlassCard(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.errorContainer
+                                    )
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
                                         Text(
                                             text = stringResource(
-                                                R.string.gain_failed_file,
-                                                video.fileName
+                                                R.string.gain_failed_count,
+                                                failedFiles.size
                                             ),
-                                            color = MaterialTheme.colorScheme.error,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                            fontWeight = FontWeight.Bold
                                         )
-                                    },
-                                    supportingContent = {
-                                        Text(
-                                            text = video.relativePath,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                    },
-                                    leadingContent = {
-                                        Icon(
-                                            Icons.Default.Equalizer,
-                                            contentDescription = stringResource(R.string.gain_analysis),
-                                            tint = MaterialTheme.colorScheme.error
-                                        )
+                                        Button(onClick = { viewModel.retryFailed() }) {
+                                            Text(stringResource(R.string.gain_retry_failed))
+                                        }
                                     }
-                                )
+                                }
+                                Spacer(Modifier.height(8.dp))
                             }
                         }
-                        items(remainingFiles, key = { it.id }) { video ->
+                    }
+                    if (failedFiles.isNotEmpty() && !isAnalyzing) {
+                        items(failedFiles, key = { "fail-${it.id}" }) { video ->
                             ListItem(
+                                colors = ListItemDefaults.colors(
+                                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                    ),
                                 headlineContent = {
                                     Text(
-                                        text = video.fileName,
+                                        text = stringResource(
+                                            R.string.gain_failed_file,
+                                            video.fileName
+                                        ),
+                                        color = MaterialTheme.colorScheme.error,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -351,11 +322,40 @@ fun GainAnalysisScreen(
                                     Icon(
                                         Icons.Default.Equalizer,
                                         contentDescription = stringResource(R.string.gain_analysis),
-                                        tint = MaterialTheme.colorScheme.primary
+                                        tint = MaterialTheme.colorScheme.error
                                     )
                                 }
                             )
                         }
+                    }
+                    items(remainingFiles, key = { it.id }) { video ->
+                        ListItem(
+                            colors = ListItemDefaults.colors(
+                                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                    ),
+                            headlineContent = {
+                                Text(
+                                    text = video.fileName,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            supportingContent = {
+                                Text(
+                                    text = video.relativePath,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            },
+                            leadingContent = {
+                                Icon(
+                                    Icons.Default.Equalizer,
+                                    contentDescription = stringResource(R.string.gain_analysis),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        )
                     }
                 }
             }
@@ -369,7 +369,7 @@ private fun GainAnalysisProgressCard(
     totalFiles: Int,
     activeAnalysis: List<String>
 ) {
-    Card(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+    SettingsGlassCard(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val progress = if (totalFiles > 0) completedFiles.toFloat() / totalFiles else 0f
             LinearProgressIndicator(

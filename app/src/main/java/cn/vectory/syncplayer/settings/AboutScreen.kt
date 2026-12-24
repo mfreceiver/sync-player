@@ -1,6 +1,6 @@
 package cn.vectory.syncplayer.settings
 
-import cn.vectory.syncplayer.ui.glass.glassCanvas
+import cn.vectory.syncplayer.ui.glass.GlassScaffold
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -9,6 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import cn.vectory.syncplayer.ui.theme.LocalExtendedColors
 import cn.vectory.syncplayer.ui.components.NavigatingBackTopBar
 import cn.vectory.syncplayer.ui.components.rememberNavigatingBackState
@@ -31,9 +32,7 @@ fun AboutScreen(
     var logViewerExpanded by remember { mutableStateOf(false) }
     val navigatingBack = rememberNavigatingBackState()
 
-    Scaffold(
-        modifier = Modifier.glassCanvas(),
-        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+    GlassScaffold(
         topBar = {
             NavigatingBackTopBar(
                 title = { Text(stringResource(R.string.about_title)) },
@@ -45,13 +44,14 @@ fun AboutScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(vertical = 16.dp)
+            contentPadding = settingsContentPadding(
+                padding, LocalLayoutDirection.current, extraTop = 16.dp, extraBottom = 16.dp
+            )
         ) {
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                SettingsGlassCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.padding(16.dp).fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -70,7 +70,7 @@ fun AboutScreen(
             }
 
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                SettingsGlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),

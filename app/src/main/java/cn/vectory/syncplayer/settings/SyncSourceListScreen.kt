@@ -1,6 +1,9 @@
 package cn.vectory.syncplayer.settings
 
-import cn.vectory.syncplayer.ui.glass.glassCanvas
+import cn.vectory.syncplayer.ui.glass.GlassRole
+import cn.vectory.syncplayer.ui.glass.GlassTokens
+import cn.vectory.syncplayer.ui.glass.glassSurface
+import cn.vectory.syncplayer.ui.glass.GlassScaffold
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -14,6 +17,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -32,9 +37,7 @@ fun SyncSourceListScreen(
     val sources by viewModel.sources.collectAsStateWithLifecycle()
     val navigatingBack = rememberNavigatingBackState()
 
-    Scaffold(
-        modifier = Modifier.glassCanvas(),
-        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+    GlassScaffold(
         topBar = {
             NavigatingBackTopBar(
                 title = { Text(stringResource(R.string.source_list_title)) },
@@ -57,11 +60,12 @@ fun SyncSourceListScreen(
             }
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(top = 0.dp, bottom = 8.dp)
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = settingsContentPadding(padding, LocalLayoutDirection.current, extraBottom = 88.dp)
             ) {
                 items(sources, key = { it.id }) { source ->
                     ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         headlineContent = { Text(source.name) },
                         supportingContent = { Text("${source.protocol.name} · ${source.host}:${source.port}") },
                         leadingContent = {
@@ -80,7 +84,9 @@ fun SyncSourceListScreen(
                                 )
                             }
                         },
-                        modifier = Modifier.clickable { onNavigateToEdit(source.id) }
+                        modifier = Modifier.padding(horizontal = GlassTokens.gutter, vertical = GlassTokens.gap / 2)
+                            .glassSurface(GlassRole.Card, GlassTokens.cardRadius)
+                            .clickable { onNavigateToEdit(source.id) }
                     )
                 }
             }
