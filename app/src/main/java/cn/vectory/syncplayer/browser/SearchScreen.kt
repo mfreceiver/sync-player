@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
@@ -19,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -44,7 +46,13 @@ import cn.vectory.syncplayer.ui.util.buildImageMetadataLine
 import cn.vectory.syncplayer.ui.util.isVideoFile
 import cn.vectory.syncplayer.ui.util.isImageFile
 import cn.vectory.syncplayer.R
+import cn.vectory.syncplayer.ui.glass.GlassRole
+import cn.vectory.syncplayer.ui.glass.glassCanvas
+import cn.vectory.syncplayer.ui.glass.glassSource
+import cn.vectory.syncplayer.ui.glass.glassSurface
+import cn.vectory.syncplayer.ui.glass.rememberGlassSource
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
@@ -89,6 +97,7 @@ fun SearchScreen(
     val undoFailedMsg = stringResource(R.string.undo_failed_message)
     val deleteFailedMsg = stringResource(R.string.search_delete_failed)
     val scope = rememberCoroutineScope()
+    var mediaLaunchJob by remember { mutableStateOf<Job?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -188,12 +197,17 @@ fun SearchScreen(
     )
     val leave: () -> Unit = { if (selection.active) selection.clear() else onBack() }
     BackHandler(onBack = leave)
+    val glassSource = rememberGlassSource()
 
     Scaffold(
-        bottomBar = { selection.Bar() },
+        modifier = Modifier.imePadding(),
+        bottomBar = { selection.Bar(snackbarHostState, glassSource) },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    .glassSurface(GlassRole.Floating, 24.dp, glassSource),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 navigationIcon = {
                     IconButton(onClick = leave) {
                         Icon(
@@ -202,242 +216,264 @@ fun SearchScreen(
                         )
                     }
                 },
-                title = { Text(stringResource(R.string.search_title)) }
+                title = { Text(stringResource(R.string.search_title)) },
+                actions = { IconButton(onClick = { if (selection.active) selection.clear() else selection.start() }) {
+                    Icon(Icons.Default.Checklist, stringResource(R.string.browser_select_files))
+                } }
             )
         }
     ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { viewModel.setQuery(it) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 0.dp)
-                    .focusRequester(focusRequester),
-                placeholder = { Text(stringResource(R.string.search_hint)) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = stringResource(R.string.browser_search)
-                    )
-                },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.setQuery("") }) {
+        Box(Modifier.fillMaxSize().glassSource(glassSource).glassCanvas()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().verticalScrollbar(listState),
+                contentPadding = paddingValues,
+            ) {
+                item {
+                Column {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { viewModel.setQuery(it) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 0.dp)
+                            .focusRequester(focusRequester),
+                        placeholder = { Text(stringResource(R.string.search_hint)) },
+                        leadingIcon = {
                             Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = stringResource(R.string.search_clear)
+                                imageVector = Icons.Default.Search,
+                                contentDescription = stringResource(R.string.browser_search)
+                            )
+                        },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { viewModel.setQuery("") }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = stringResource(R.string.search_clear)
+                                    )
+                                }
+                            }
+                        },
+                        singleLine = true
+                    )
+
+                    if (viewModel.searchFolder.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Default.FolderOpen,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(R.string.search_scope_label, viewModel.searchFolder),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                },
-                singleLine = true
-            )
 
-            if (viewModel.searchFolder.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Default.FolderOpen,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.search_scope_label, viewModel.searchFolder),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = searchScope == SearchViewModel.SearchScope.ALL,
-                    onClick = { viewModel.setSearchScope(SearchViewModel.SearchScope.ALL) },
-                    label = { Text(stringResource(R.string.search_scope_all)) }
-                )
-                FilterChip(
-                    selected = searchScope == SearchViewModel.SearchScope.FILES_ONLY,
-                    onClick = { viewModel.setSearchScope(SearchViewModel.SearchScope.FILES_ONLY) },
-                    label = { Text(stringResource(R.string.search_scope_files)) }
-                )
-                FilterChip(
-                    selected = searchScope == SearchViewModel.SearchScope.FOLDERS_ONLY,
-                    onClick = { viewModel.setSearchScope(SearchViewModel.SearchScope.FOLDERS_ONLY) },
-                    label = { Text(stringResource(R.string.search_scope_folders)) }
-                )
-            }
-
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-            )
-
-            if (query.isNotEmpty() && (hasOldResults ||
-                    searchState.phase == SearchViewModel.SearchPhase.WAITING ||
-                    searchState.phase == SearchViewModel.SearchPhase.LOADING)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (searchState.phase != SearchViewModel.SearchPhase.FAILED) {
-                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                    }
-                    Text(
-                        text = stringResource(
-                            if (searchState.phase == SearchViewModel.SearchPhase.FAILED)
-                                R.string.search_failed_change_query else R.string.search_results_updating
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            if (query.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.size(48.dp)
+                        FilterChip(
+                            selected = searchScope == SearchViewModel.SearchScope.ALL,
+                            onClick = { viewModel.setSearchScope(SearchViewModel.SearchScope.ALL) },
+                            label = { Text(stringResource(R.string.search_scope_all)) }
                         )
-                        Text(
-                            text = stringResource(R.string.search_empty_hint),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        FilterChip(
+                            selected = searchScope == SearchViewModel.SearchScope.FILES_ONLY,
+                            onClick = { viewModel.setSearchScope(SearchViewModel.SearchScope.FILES_ONLY) },
+                            label = { Text(stringResource(R.string.search_scope_files)) }
+                        )
+                        FilterChip(
+                            selected = searchScope == SearchViewModel.SearchScope.FOLDERS_ONLY,
+                            onClick = { viewModel.setSearchScope(SearchViewModel.SearchScope.FOLDERS_ONLY) },
+                            label = { Text(stringResource(R.string.search_scope_folders)) }
                         )
                     }
-                }
-            } else if (searchResults.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        if (searchState.phase == SearchViewModel.SearchPhase.WAITING ||
-                            searchState.phase == SearchViewModel.SearchPhase.LOADING
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+
+                    if (query.isNotEmpty() && (hasOldResults ||
+                            searchState.phase == SearchViewModel.SearchPhase.WAITING ||
+                            searchState.phase == SearchViewModel.SearchPhase.LOADING)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            CircularProgressIndicator(modifier = Modifier.size(40.dp))
-                        } else {
+                            if (searchState.phase != SearchViewModel.SearchPhase.FAILED) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                            }
+                            Text(
+                                text = stringResource(
+                                    if (searchState.phase == SearchViewModel.SearchPhase.FAILED)
+                                        R.string.search_failed_change_query else R.string.search_results_updating
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                }
+                }
+                if (query.isEmpty()) {
+                    item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillParentMaxHeight(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
                             Icon(
-                                imageVector = Icons.Default.SearchOff,
+                                imageVector = Icons.Default.Search,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                 modifier = Modifier.size(48.dp)
                             )
                             Text(
-                                text = stringResource(
-                                    if (searchState.phase == SearchViewModel.SearchPhase.FAILED)
-                                        R.string.search_failed_change_query else R.string.search_no_results
-                                ),
+                                text = stringResource(R.string.search_empty_hint),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            if (searchState.phase == SearchViewModel.SearchPhase.FAILED) {
-                                TextButton(onClick = viewModel::retrySearch) {
-                                    Text(stringResource(R.string.search_retry))
+                        }
+                    }
+                    }
+                } else if (searchResults.isEmpty()) {
+                    item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillParentMaxHeight(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (searchState.phase == SearchViewModel.SearchPhase.WAITING ||
+                                searchState.phase == SearchViewModel.SearchPhase.LOADING
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(40.dp))
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.SearchOff,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                    modifier = Modifier.size(48.dp)
+                                )
+                                Text(
+                                    text = stringResource(
+                                        if (searchState.phase == SearchViewModel.SearchPhase.FAILED)
+                                            R.string.search_failed_change_query else R.string.search_no_results
+                                    ),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (searchState.phase == SearchViewModel.SearchPhase.FAILED) {
+                                    TextButton(onClick = viewModel::retrySearch) {
+                                        Text(stringResource(R.string.search_retry))
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .verticalScrollbar(listState)
-                ) {
-                    items(
-                        items = searchResults,
-                        key = { it.relativePath }
-                    ) { item ->
-                        if (item.isDirectory) {
-                            SearchFolderItem(
-                                item = item,
-                                enabled = resultIsCurrent,
-                                onClick = {
-                                    if (resultStillCurrent()) onNavigateToFolder(item.relativePath)
-                                },
-                                onLongClick = { if (resultStillCurrent()) showFolderContextMenu = item }
-                            )
-                        } else {
-                            SelectableFile(
-                                item, onMenu = { if (resultStillCurrent()) showContextMenu = item },
-                                enabled = resultIsCurrent, state = selection,
-                            ) { toggle, selecting ->
-                                SearchFileItem(
+                    }
+                } else {
+                        items(
+                            items = searchResults,
+                            key = { it.relativePath }
+                        ) { item ->
+                            if (item.isDirectory) {
+                                SearchFolderItem(
                                     item = item,
                                     enabled = resultIsCurrent,
                                     onClick = {
-                                        if (!resultStillCurrent()) return@SearchFileItem
-                                        if (selecting) return@SearchFileItem toggle()
-                                        when {
-                                            isVideoFile(item.name) -> {
-                                                val id = item.videoItemId
-                                                if (id != null) {
-                                                    onNavigateToPlayer(id, viewModel.getSearchResultVideoIds())
-                                                } else {
-                                                    scope.launch {
-                                                        snackbarHostState.showSnackbar(noRecordStr)
-                                                    }
-                                                }
-                                            }
-                                            isImageFile(item.name) -> {
-                                                val id = item.videoItemId
-                                                if (id != null) {
-                                                    onNavigateToImageViewer(id, viewModel.getSearchResultImageIds())
-                                                } else {
-                                                    scope.launch {
-                                                        snackbarHostState.showSnackbar(noRecordStr)
-                                                    }
-                                                }
-                                            }
+                                        if (resultStillCurrent()) {
+                                            if (selection.active) selection.clear()
+                                            else onNavigateToFolder(item.relativePath)
                                         }
                                     },
-                                    onLongClick = { if (resultStillCurrent()) toggle() }
+                                    onLongClick = { if (resultStillCurrent()) showFolderContextMenu = item }
                                 )
+                            } else {
+                                SelectableFile(
+                                    item, onMenu = { if (resultStillCurrent()) showContextMenu = item },
+                                    enabled = resultIsCurrent, state = selection,
+                                ) { toggle, selecting ->
+                                    SearchFileItem(
+                                        item = item,
+                                        enabled = resultIsCurrent,
+                                        onClick = {
+                                            if (!resultStillCurrent()) return@SearchFileItem
+                                            if (selecting) return@SearchFileItem toggle()
+                                            when {
+                                                isVideoFile(item.name) -> {
+                                                    val id = item.videoItemId
+                                                    if (id != null) {
+                                                        searchState.displayedResult?.let { rendered ->
+                                                            mediaLaunchJob?.cancel()
+                                                            mediaLaunchJob = scope.launch {
+                                                                viewModel.prepareMediaLaunch(rendered, true)?.let {
+                                                                    onNavigateToPlayer(id, it)
+                                                                }
+                                                            }
+                                                        }
+                                                    } else {
+                                                        scope.launch {
+                                                            snackbarHostState.showSnackbar(noRecordStr)
+                                                        }
+                                                    }
+                                                }
+                                                isImageFile(item.name) -> {
+                                                    val id = item.videoItemId
+                                                    if (id != null) {
+                                                        searchState.displayedResult?.let { rendered ->
+                                                            mediaLaunchJob?.cancel()
+                                                            mediaLaunchJob = scope.launch {
+                                                                viewModel.prepareMediaLaunch(rendered, false)?.let {
+                                                                    onNavigateToImageViewer(id, it)
+                                                                }
+                                                            }
+                                                        }
+                                                    } else {
+                                                        scope.launch {
+                                                            snackbarHostState.showSnackbar(noRecordStr)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onLongClick = { if (resultStillCurrent()) toggle() }
+                                    )
+                                }
                             }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 72.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            )
                         }
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 72.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        )
-                    }
                 }
             }
         }
@@ -447,6 +483,7 @@ fun SearchScreen(
         FileContextMenuDialog(
             item = item,
             actions = viewModel,
+            onSelect = { selection.start(it) },
             onDismiss = { showContextMenu = null },
             scope = scope,
             snackbarHostState = snackbarHostState,

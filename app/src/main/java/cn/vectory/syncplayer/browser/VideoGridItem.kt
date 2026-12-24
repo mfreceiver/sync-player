@@ -3,7 +3,6 @@ package cn.vectory.syncplayer.browser
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -17,7 +16,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
-import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Movie
@@ -85,7 +83,6 @@ internal fun VideoGridItem(
     isVideo: Boolean,
     modifier: Modifier = Modifier,
     isImage: Boolean = false,
-    star: Int = 0,
     staggeredMode: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit
@@ -214,26 +211,7 @@ internal fun VideoGridItem(
             }
         }
 
-        // Optional star overlay on grid items
-        if (star > 0) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 4.dp, bottom = 6.dp)
-                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(3.dp))
-                    .padding(horizontal = 3.dp, vertical = 1.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                repeat(star) {
-                    Icon(
-                        imageVector = Icons.Filled.StarBorder,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(10.dp)
-                    )
-                }
-            }
-        }
+
       }
       Text(
           text = fileName,

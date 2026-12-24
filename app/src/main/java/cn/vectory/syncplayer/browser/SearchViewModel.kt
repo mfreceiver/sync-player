@@ -15,8 +15,6 @@ import cn.vectory.syncplayer.sync.syncErrorMessage
 import cn.vectory.syncplayer.playback.actions.UndoResult
 import cn.vectory.syncplayer.ui.state.ErrorEvent
 import cn.vectory.syncplayer.ui.util.fileNameComparator
-import cn.vectory.syncplayer.ui.util.isImageFile
-import cn.vectory.syncplayer.ui.util.isVideoFile
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -403,20 +401,20 @@ class SearchViewModel @Inject constructor(
         _error.update { if (expectedSeq == null || it?.seq == expectedSeq) null else it }
     }
 
-    fun getSearchResultVideoIds(): List<Long> {
-        // P1c rev-1：同步身份守卫 + 单快照——身份与条目取自同一个 publishedResult
-        // 读取（此前查派生 searchState 与读 searchResults 的双快照/派生窗口均已消除）。
-        val published = validPublishedSnapshot() ?: return emptyList()
-        return published.items
-            .filter { !it.isDirectory && it.videoItemId != null && isVideoFile(it.name) }
-            .mapNotNull { it.videoItemId }
+    internal suspend fun prepareMediaLaunch(rendered: DisplayedSearchResult, video: Boolean): List<Long>? {
+        if (validPublishedSnapshot() !== rendered) return null
+        val ids = withContext(defaultDispatcher) { buildMediaLaunch(rendered.items, video, false).ids }
+        return if (validPublishedSnapshot() === rendered) ids else null
     }
 
-    fun getSearchResultImageIds(): List<Long> {
-        val published = validPublishedSnapshot() ?: return emptyList()
-        return published.items
-            .filter { !it.isDirectory && it.videoItemId != null && isImageFile(it.name) }
-            .mapNotNull { it.videoItemId }
+    suspend fun getSearchResultVideoIds(): List<Long> {
+        val rendered = validPublishedSnapshot() ?: return emptyList()
+        return prepareMediaLaunch(rendered, true).orEmpty()
+    }
+
+    suspend fun getSearchResultImageIds(): List<Long> {
+        val rendered = validPublishedSnapshot() ?: return emptyList()
+        return prepareMediaLaunch(rendered, false).orEmpty()
     }
 
     override fun updateStar(videoItemId: Long, star: Int) {
@@ -524,6 +522,9 @@ class SearchViewModel @Inject constructor(
      */
     override suspend fun buildShareIntent(videoItemId: Long): Intent? =
         fileOps.buildShareIntent(videoItemId)
+
+    override suspend fun buildShareIntent(videoItemIds: List<Long>): Intent? =
+        fileOps.buildShareIntent(videoItemIds)
 
     override fun markFolderRead(folderPath: String, read: Boolean) {
         // P1c rev-1（🟠2）：无守卫入口补齐——同一同步身份守卫。

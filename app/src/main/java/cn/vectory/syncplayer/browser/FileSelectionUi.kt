@@ -5,11 +5,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,26 +15,34 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import cn.vectory.syncplayer.R
 import cn.vectory.syncplayer.data.model.BrowseItem
+import cn.vectory.syncplayer.ui.glass.GlassSource
 
 internal class FileSelectionUi {
     var value by mutableStateOf(FileSelection<Long>())
     val bounds = mutableMapOf<Long, Rect>()
     var visible by mutableStateOf(emptyList<Long>())
-    val active get() = value.selected.isNotEmpty()
+    var active by mutableStateOf(false)
+    var items by mutableStateOf(emptyList<BrowseItem>())
 
-    fun clear() { value = FileSelection() }
+    fun clear() { value = FileSelection(); active = false }
+
+    fun start(id: Long? = null) {
+        active = true
+        if (id != null) toggle(id)
+    }
 
     fun toggle(id: Long) {
         if (id in visible) value = value.toggle(id)
     }
 
     @Composable
-    fun Bar() {
-        FileBatchBar(value.selected, visible, { value = FileSelection(it).retain(visible) }, scopeKey = this)
+    fun Bar(snackbarHostState: androidx.compose.material3.SnackbarHostState, source: GlassSource? = null) {
+        if (active) FileBatchBar(
+            value.selected, visible, items, { value = FileSelection(it).retain(visible) },
+            snackbarHostState = snackbarHostState, scopeKey = this, source = source,
+        )
     }
 }
 
@@ -46,7 +50,8 @@ internal class FileSelectionUi {
 internal fun rememberFileSelection(items: List<BrowseItem>, vararg keys: Any?): FileSelectionUi {
     val state = remember(*keys) { FileSelectionUi() }
     val ids = remember(items) { items.mapNotNull { if (it.isDirectory) null else it.videoItemId } }
-    LaunchedEffect(state, ids) {
+    LaunchedEffect(state, items, ids) {
+        state.items = items
         state.visible = ids
         state.value = state.value.retain(ids)
     }
@@ -65,14 +70,16 @@ private fun RangeHandle(state: FileSelectionUi, id: Long, modifier: Modifier) {
         modifier = modifier.onGloballyPositioned { origin = it.positionInRoot() }
             .pointerInput(state, id, state.visible) {
                 var before = state.value
+                var lastEnd: Long? = null
                 detectDragGestures(
-                    onDragStart = { before = state.value },
+                    onDragStart = { before = state.value; lastEnd = null },
                     onDragCancel = { state.value = before.retain(state.visible) },
                 ) { change, _ ->
                     change.consume()
                     val point = origin + change.position
                     val end = state.bounds.entries.firstOrNull { point in it.value }?.key
-                    if (end != null) {
+                    if (end != null && end != lastEnd) {
+                        lastEnd = end
                         state.value = before.selectRange(state.visible, id, end, id !in before.selected)
                     }
                 }
@@ -98,8 +105,8 @@ internal fun SelectableFile(
     val surface = if (id in state.value.selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer)
         else Modifier
     Box(surface.onGloballyPositioned { state.bounds[id] = it.boundsInRoot() }) {
-        Box(if (grid) Modifier else Modifier.padding(end = 48.dp)) {
-            content({ state.toggle(id) }, state.active)
+        Box(if (grid || !state.active) Modifier else Modifier.padding(end = 48.dp)) {
+            content({ if (state.active) state.toggle(id) else onMenu() }, state.active)
         }
         val handle = if (grid) {
             Modifier.align(Alignment.TopEnd)
@@ -107,10 +114,7 @@ internal fun SelectableFile(
         } else Modifier.align(Alignment.CenterEnd)
         if (state.active) {
             RangeHandle(state, id, handle)
-        } else {
-            IconButton(onClick = onMenu, modifier = handle) {
-                Icon(Icons.Default.MoreVert, stringResource(R.string.file_more_actions, item.name))
-            }
+
         }
     }
 }

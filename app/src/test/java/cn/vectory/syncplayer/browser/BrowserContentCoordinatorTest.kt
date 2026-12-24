@@ -93,8 +93,8 @@ class BrowserContentCoordinatorTest {
         every { videoRepository.getSubFolders(any()) } returns flowOf(emptyList())
         every { videoRepository.getItemsInFolder(any()) } returns flowOf(emptyList())
         coEvery { videoRepository.getChildVideoStats(any()) } returns emptyList()
-        coEvery { videoRepository.getDescendantVideoStats(any()) } returns emptyList()
-        coEvery { videoRepository.getDescendantFilterStats(any()) } returns emptyList()
+        coEvery { videoRepository.getFolderMosaicIds(any()) } returns emptyList()
+        coEvery { videoRepository.getFolderDescendantCounts(any(), any(), any(), any()) } returns emptyList()
         coEvery { videoRepository.getDirectChildFolderHasSubFolders(any(), any()) } returns emptyMap()
         coEvery { videoRepository.getFlatItemsFiltered(any(), any(), any(), any()) } returns emptyList()
         coEvery { videoRepository.getTotalItemCount() } returns 0
@@ -140,6 +140,20 @@ class BrowserContentCoordinatorTest {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
         backgroundScope.launch(dispatcher) { sut.browseItems.collect {} }
         backgroundScope.launch(dispatcher) { sut.currentRelationId.collect {} }
+    }
+
+    @Test
+    fun starFilterRemainsOffAfterPreferencesLoad() = runTest {
+        stubQueries()
+        coEvery { videoRepository.getFlatItemsFiltered(any(), any(), any(), any()) } returns
+            listOf(flatRow(1L, "one.mp4", 1), flatRow(2L, "two.mp4", 2).copy(star = 5))
+        val sut = sut()
+        collectEagerly(sut)
+        advanceTimeBy(301)
+        assertEquals(StarFilterMode.OFF, sut.starFilterMode.value)
+        assertEquals(0, sut.starFilterValue.value)
+        assertEquals(setOf(1L, 2L), sut.browseItems.value.mapNotNull { it.videoItemId }.toSet())
+        coVerify(atLeast = 1) { videoRepository.getFlatItemsFiltered(any(), any(), "OFF", 0) }
     }
 
     @Test
@@ -226,7 +240,7 @@ class BrowserContentCoordinatorTest {
      * arguments only; which rows the query returns is not under test here.
      */
     @Test
-    fun fileFiltersPassMediaPlaybackAndStarFlags() = runTest {
+    fun fileFiltersIgnoreLegacyStarFlags() = runTest {
         stubQueries()
         val calls = mutableListOf<List<Any?>>()
         coEvery { videoRepository.getFlatItemsFiltered(any(), any(), any(), any()) } coAnswers {
@@ -237,25 +251,22 @@ class BrowserContentCoordinatorTest {
         collectEagerly(sut)
         // The preference stub hydrates FILE mode. Each expected repository call also verifies
         // that the FILE query ran.
-        // EQ 2 persists across the filter changes below; hydration (MEDIA_ONLY) settles first.
-        sut.setStarFilterMode(StarFilterMode.EQ)
-        sut.setStarFilterValue(2)
         advanceTimeBy(301)
         calls.clear()
 
         sut.setFilter(BrowseFilter.ALL)
         advanceTimeBy(301)
-        assertEquals(listOf(listOf(false, false, "EQ", 2)), calls)
+        assertEquals(listOf(listOf(false, false, "OFF", 0)), calls)
         calls.clear()
 
         sut.setFilter(BrowseFilter.MEDIA_ONLY)
         advanceTimeBy(301)
-        assertEquals(listOf(listOf(true, false, "EQ", 2)), calls)
+        assertEquals(listOf(listOf(true, false, "OFF", 0)), calls)
         calls.clear()
 
         sut.setFilter(BrowseFilter.UNWATCHED)
         advanceTimeBy(301)
-        assertEquals(listOf(listOf(true, true, "EQ", 2)), calls)
+        assertEquals(listOf(listOf(true, true, "OFF", 0)), calls)
     }
 
     @Test
@@ -266,6 +277,26 @@ class BrowserContentCoordinatorTest {
         sut.setFolder("videos/sub")
         advanceTimeBy(301)
         assertEquals(7L, sut.currentRelationId.value)
+    }
+
+    @Test
+    fun contentBuildStopsWithoutSubscribersAndRestarts() = runTest {
+        stubQueries()
+        coEvery { userPrefs.getBrowseMode() } returns "DIRECTORY"
+        val sut = sut()
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { sut.browseItems.collect {} }
+        advanceTimeBy(301)
+        collector.cancel()
+        advanceTimeBy(1)
+        val before = sut.browseItemsSnapshot.value
+        sut.refresh()
+        advanceTimeBy(301)
+        assertFalse(sut.browseItemsSnapshot.value.ready)
+        assertFalse(before.ready)
+        val resumed = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { sut.browseItems.collect {} }
+        advanceTimeBy(301)
+        assertTrue(sut.browseItemsSnapshot.value.ready)
+        resumed.cancel()
     }
 
     @Test
@@ -296,8 +327,8 @@ class BrowserContentCoordinatorTest {
         collectEagerly(sut)
         sut.setFolder("videos")
         advanceTimeBy(301)
-        coVerify(atLeast = 1) { videoRepository.getDescendantVideoStats("videos") }
-        coVerify(atLeast = 1) { videoRepository.getDescendantFilterStats("videos") }
+        coVerify(atLeast = 1) { videoRepository.getFolderMosaicIds("videos") }
+        coVerify(atLeast = 1) { videoRepository.getFolderDescendantCounts("videos", any(), any(), any()) }
     }
 
     /** U2-6: FILE mode is a flat list — the folder-oriented descendant scans must not run. */
@@ -307,8 +338,8 @@ class BrowserContentCoordinatorTest {
         val sut = sut()
         collectEagerly(sut)
         advanceTimeBy(301)
-        coVerify(exactly = 0) { videoRepository.getDescendantVideoStats(any()) }
-        coVerify(exactly = 0) { videoRepository.getDescendantFilterStats(any()) }
+        coVerify(exactly = 0) { videoRepository.getFolderMosaicIds(any()) }
+        coVerify(exactly = 0) { videoRepository.getFolderDescendantCounts(any(), any(), any(), any()) }
     }
 
     /**
@@ -323,11 +354,11 @@ class BrowserContentCoordinatorTest {
         coEvery { videoRepository.getSubFolders("videos") } returns flowOf(listOf("a", "b", "c"))
         val mosaicCalls = AtomicInteger(0)
         val filterCalls = AtomicInteger(0)
-        coEvery { videoRepository.getDescendantVideoStats(any()) } coAnswers {
+        coEvery { videoRepository.getFolderMosaicIds(any()) } coAnswers {
             mosaicCalls.incrementAndGet()
             emptyList()
         }
-        coEvery { videoRepository.getDescendantFilterStats(any()) } coAnswers {
+        coEvery { videoRepository.getFolderDescendantCounts(any(), any(), any(), any()) } coAnswers {
             filterCalls.incrementAndGet()
             emptyList()
         }

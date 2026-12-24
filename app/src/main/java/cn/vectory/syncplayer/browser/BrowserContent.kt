@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -64,7 +68,6 @@ import cn.vectory.syncplayer.R
 import cn.vectory.syncplayer.data.model.BrowseItem
 import cn.vectory.syncplayer.ui.components.FileStatusIcon
 import cn.vectory.syncplayer.ui.components.FolderIcon
-import cn.vectory.syncplayer.ui.components.StarRatingDisplay
 import cn.vectory.syncplayer.ui.components.gridVerticalScrollbar
 import cn.vectory.syncplayer.ui.components.staggeredGridVerticalScrollbar
 import cn.vectory.syncplayer.ui.components.verticalScrollbar
@@ -360,9 +363,8 @@ private fun GridContent(
         state = gridState,
         modifier = modifier
             .fillMaxSize()
-            .padding(contentPadding)
             .gridVerticalScrollbar(gridState),
-        contentPadding = PaddingValues(12.dp),
+        contentPadding = browseGridPadding(contentPadding, LocalLayoutDirection.current),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -397,7 +399,6 @@ private fun GridContent(
                         isTrashed = item.isTrashed,
                         isVideo = isVideoFile(item.name),
                         isImage = isImageFile(item.name),
-                        star = item.star,
                         onClick = {
                             if (selecting) toggle() else when {
                                 isVideoFile(item.name) -> {
@@ -444,9 +445,8 @@ private fun StaggeredContent(
         state = staggeredState,
         modifier = modifier
             .fillMaxSize()
-            .padding(contentPadding)
             .staggeredGridVerticalScrollbar(staggeredState),
-        contentPadding = PaddingValues(12.dp),
+        contentPadding = browseGridPadding(contentPadding, LocalLayoutDirection.current),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalItemSpacing = 8.dp
     ) {
@@ -475,7 +475,6 @@ private fun StaggeredContent(
                         isTrashed = item.isTrashed,
                         isVideo = isVideoFile(item.name),
                         isImage = isImageFile(item.name),
-                        star = item.star,
                         staggeredMode = true,
                         onClick = {
                             if (!selecting) onSaveScrollPosition(
@@ -519,8 +518,8 @@ private fun ListContent(
         state = listState,
         modifier = modifier
             .fillMaxSize()
-            .padding(contentPadding)
-            .verticalScrollbar(listState)
+            .verticalScrollbar(listState),
+        contentPadding = contentPadding,
     ) {
         items(
             items = browseItems,
@@ -1078,7 +1077,7 @@ private fun FileItem(
                 )
             }
             val extension = item.name.substringAfterLast('.', "").uppercase()
-            val hasContent = metadataPrefix.isNotEmpty() || item.star > 0 || extension.isNotEmpty()
+            val hasContent = metadataPrefix.isNotEmpty() || extension.isNotEmpty()
             if (hasContent && !compact) {
                 val metaStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(2.dp))
@@ -1086,12 +1085,8 @@ private fun FileItem(
                     if (metadataPrefix.isNotEmpty()) {
                         Text(text = metadataPrefix, style = metaStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (item.star > 0) {
-                        if (metadataPrefix.isNotEmpty()) Text(" · ", style = metaStyle)
-                        StarRatingDisplay(rating = item.star, starSize = 10.dp, filled = true)
-                    }
                     if (extension.isNotEmpty()) {
-                        if (metadataPrefix.isNotEmpty() || item.star > 0) Text(" · ", style = metaStyle)
+                        if (metadataPrefix.isNotEmpty()) Text(" · ", style = metaStyle)
                         Text(extension, style = metaStyle, maxLines = 1)
                     }
                 }
@@ -1105,4 +1100,13 @@ private fun FileItem(
             playbackDuration = item.playbackDuration
         )
     }
+}
+
+internal fun browseGridPadding(insets: PaddingValues, direction: LayoutDirection): PaddingValues {
+    return PaddingValues(
+        start = insets.calculateStartPadding(direction) + 12.dp,
+        top = insets.calculateTopPadding() + 12.dp,
+        end = insets.calculateEndPadding(direction) + 12.dp,
+        bottom = insets.calculateBottomPadding() + 12.dp,
+    )
 }

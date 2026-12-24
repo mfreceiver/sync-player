@@ -5,27 +5,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.PauseCircleOutline
-import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.DensitySmall
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.SdCard
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.VideoFile
@@ -35,7 +28,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,9 +62,6 @@ internal fun SortFilterDropdown(
     onViewModeChange: (BrowserViewModel.ViewMode) -> Unit,
     gridColumns: Int,
     onGridColumnsChange: (Int) -> Unit,
-    starFilterMode: BrowserViewModel.StarFilterMode,
-    onClearStarFilter: () -> Unit,
-    onAdvancedFilter: () -> Unit,
     folder: String
 ) {
     androidx.compose.material3.DropdownMenu(
@@ -93,15 +82,7 @@ internal fun SortFilterDropdown(
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
             GridColumnsSection(gridColumns = gridColumns, onGridColumnsChange = onGridColumnsChange)
         }
-        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-        DropdownFooter(
-            starFilterMode = starFilterMode,
-            onClearStarFilter = onClearStarFilter,
-            onAdvancedFilter = {
-                onDismiss()
-                onAdvancedFilter()
-            }
-        )
+
     }
 }
 
@@ -172,6 +153,7 @@ private fun SortSection(
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun FilterSection(
     filter: BrowserViewModel.BrowseFilter,
@@ -179,42 +161,24 @@ private fun FilterSection(
     onDismiss: () -> Unit
 ) {
     SectionLabel(stringResource(R.string.browser_filter))
-    Row(
+    androidx.compose.foundation.layout.FlowRow(
         modifier = Modifier.padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        IconOptionChip(
-            selected = filter == BrowserViewModel.BrowseFilter.ALL,
-            onClick = { onFilterChange(BrowserViewModel.BrowseFilter.ALL); onDismiss() },
-            contentDescription = stringResource(R.string.browser_filter_all)
-        ) { Icon(Icons.AutoMirrored.Filled.InsertDriveFile, null, modifier = Modifier.size(20.dp)) }
-        IconOptionChip(
-            selected = filter == BrowserViewModel.BrowseFilter.MEDIA_ONLY,
-            onClick = { onFilterChange(BrowserViewModel.BrowseFilter.MEDIA_ONLY); onDismiss() },
-            contentDescription = stringResource(R.string.browser_filter_media_only)
-        ) { Icon(Icons.Default.Collections, null, modifier = Modifier.size(20.dp)) }
-        IconOptionChip(
-            selected = filter == BrowserViewModel.BrowseFilter.UNWATCHED,
-            onClick = { onFilterChange(BrowserViewModel.BrowseFilter.UNWATCHED); onDismiss() },
-            contentDescription = stringResource(R.string.browser_filter_unwatched)
-        ) { Icon(Icons.Default.PlayCircleOutline, null, modifier = Modifier.size(20.dp)) }
-        IconOptionChip(
-            selected = filter == BrowserViewModel.BrowseFilter.IN_PROGRESS,
-            onClick = { onFilterChange(BrowserViewModel.BrowseFilter.IN_PROGRESS); onDismiss() },
-            contentDescription = stringResource(R.string.browser_filter_in_progress)
-        ) { Icon(Icons.Default.PauseCircleOutline, null, modifier = Modifier.size(20.dp)) }
-        IconOptionChip(
-            selected = filter == BrowserViewModel.BrowseFilter.COMPLETED,
-            onClick = { onFilterChange(BrowserViewModel.BrowseFilter.COMPLETED); onDismiss() },
-            contentDescription = stringResource(R.string.browser_filter_completed)
-        ) { Icon(Icons.Default.TaskAlt, null, modifier = Modifier.size(20.dp)) }
-    }
-    Row(modifier = Modifier.padding(horizontal = 12.dp)) {
-        IconOptionChip(
-            selected = filter == BrowserViewModel.BrowseFilter.TRASHED,
-            onClick = { onFilterChange(BrowserViewModel.BrowseFilter.TRASHED); onDismiss() },
-            contentDescription = stringResource(R.string.browser_filter_trashed)
-        ) { Icon(Icons.Default.DeleteOutline, null, modifier = Modifier.size(20.dp)) }
+        listOf(
+            BrowserViewModel.BrowseFilter.ALL to R.string.browser_filter_all,
+            BrowserViewModel.BrowseFilter.MEDIA_ONLY to R.string.browser_filter_media_only,
+            BrowserViewModel.BrowseFilter.UNWATCHED to R.string.browser_filter_unwatched,
+            BrowserViewModel.BrowseFilter.IN_PROGRESS to R.string.browser_filter_in_progress,
+            BrowserViewModel.BrowseFilter.COMPLETED to R.string.browser_filter_completed,
+            BrowserViewModel.BrowseFilter.TRASHED to R.string.browser_filter_trashed,
+        ).forEach { (option, label) ->
+            androidx.compose.material3.FilterChip(
+                selected = filter == option,
+                onClick = { onFilterChange(option); onDismiss() },
+                label = { Text(stringResource(label)) },
+            )
+        }
     }
 }
 
@@ -302,32 +266,6 @@ private fun GridColumnsSection(
                 onClick = { onGridColumnsChange(col) },
                 label = "$col"
             )
-        }
-    }
-}
-
-@Composable
-private fun DropdownFooter(
-    starFilterMode: BrowserViewModel.StarFilterMode,
-    onClearStarFilter: () -> Unit,
-    onAdvancedFilter: () -> Unit
-) {
-    Row(
-        modifier = Modifier.padding(horizontal = 8.dp).fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        TextButton(onClick = onAdvancedFilter) {
-            Text(stringResource(R.string.browser_advanced_filter), style = MaterialTheme.typography.bodySmall)
-        }
-        if (starFilterMode != BrowserViewModel.StarFilterMode.OFF) {
-            TextButton(onClick = onClearStarFilter) {
-                Text(
-                    stringResource(R.string.browser_clear_filter),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
         }
     }
 }

@@ -73,7 +73,9 @@ Room DAO / RemoteFileClient (SMB/SFTP)
 - 低频状态（isPlaying, isFullscreen）**必须**以 primitive 参数下传，不在子 Composable 内用 StateFlow 订阅。
 - 顶层 Screen 收集的 StateFlow 订阅不应扩散到子 Composable；用稳定参数/`derivedStateOf` 隔离。
 
-浏览页筛选栏持续显示当前筛选条件与隐藏数，支持一键清空；播放状态可选未播放、播放中或已看完，也可筛选回收站（平铺模式覆盖全库），星级比较直接选择关闭、等于、大于或小于。路径各级可点击。标准与紧凑列表、网格及瀑布流分别记住文件夹滚动位置；网格和瀑布流各自持久化列数，列表样式作为布局偏好持久化。
+浏览页筛选栏持续显示当前筛选条件与隐藏数，支持一键清空；播放状态可选未播放、播放中或已看完，也可筛选回收站（平铺模式覆盖全库），评分和星级筛选入口隐藏，旧星级筛选请求保持关闭，不影响现有评分数据。文件长按打开操作面板，可分享或从面板进入多选；顶部多选入口也可进入或退出选择模式。路径各级可点击。标准与紧凑列表、网格及瀑布流分别记住文件夹滚动位置；网格和瀑布流各自持久化列数，列表样式作为布局偏好持久化。
+
+浏览和搜索的媒体点击在计算调度器构造队列；浏览同时生成返回定位快照。仅当前展示快照仍有效时才发布结果并导航；新点击或页面销毁取消在途构造。
 
 ## Key Directories
 
@@ -294,7 +296,7 @@ app/src/main/java/cn/vectory/syncplayer/
     │                              #   SubscriptionState / RetryableSubscription（lazy 启动、失败可重试、取消透传）与
     │                              #   ErrorEvent（message + seq 单调序号）；browser / settings / navigation / imageviewer 共用
     ├── theme/{Theme.kt,Color.kt}     # Material 3, dynamic color, extended colors
-    └── util/{FormatUtils.kt,VideoUtils.kt,FingerprintFormat.kt}   # VideoUtils 的扩展名集合委托 domain MediaKind；
+    └── util/{FormatUtils.kt,VideoUtils.kt,FingerprintFormat.kt,MediaShareBuilder.kt}   # Android Intent 分享契约由 browser 实现、di 绑定；VideoUtils 的扩展名集合委托 domain MediaKind；
                                        #   FingerprintFormat：SHA-256 指纹按 4 字符分组、统一 SHA256: 前缀，仅用于展示（sync / settings 页自绘的指纹卡用）
 
 app/schemas/cn.vectory.syncplayer.data.local.AppDatabase/<N>.json  # 当前版本 schema JSON

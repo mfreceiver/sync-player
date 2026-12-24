@@ -1,20 +1,15 @@
 package cn.vectory.syncplayer.browser
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Block
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -28,6 +23,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,16 +37,20 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.vectory.syncplayer.R
+import cn.vectory.syncplayer.ui.glass.glassCanvas
+import cn.vectory.syncplayer.ui.glass.glassSource
+import cn.vectory.syncplayer.ui.glass.rememberGlassSource
 import cn.vectory.syncplayer.data.model.BrowseItem
 import cn.vectory.syncplayer.ui.components.FullScreenError
-import cn.vectory.syncplayer.ui.components.DirectoryNode
 import cn.vectory.syncplayer.ui.components.DirectoryTreeDialog
+import cn.vectory.syncplayer.ui.components.DirectoryQueryResult
+import cn.vectory.syncplayer.ui.components.queryDirectory
 import cn.vectory.syncplayer.playback.actions.UndoResult
-import cn.vectory.syncplayer.ui.components.StarRatingInput
 import cn.vectory.syncplayer.ui.state.SubscriptionState
 import cn.vectory.syncplayer.ui.util.isImageFile
 import cn.vectory.syncplayer.ui.util.isVideoFile
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -97,7 +97,6 @@ fun BrowserScreen(
     var showSortMenu by remember { mutableStateOf(false) }
     var showFolderContextMenu by remember { mutableStateOf<BrowseItem?>(null) }
     var showDirectoryTree by remember { mutableStateOf(false) }
-    var showAdvancedFilter by remember { mutableStateOf(false) }
     // Tracks the id of a file currently pending deferred hard delete, so the context
     // menu can disable its delete action and prevent duplicate deferred deletions.
     var pendingDeleteId by remember { mutableStateOf<Long?>(null) }
@@ -134,27 +133,27 @@ fun BrowserScreen(
         }
     }
 
-    // Stable navigation/callbacks — built once per identity change of their inputs.
-    val onOpenVideo: (BrowseItem) -> Unit = remember(viewModel, onNavigateToPlayer, scope, snackbarHostState, cannotPlayStr) {
-        { item ->
-            val id = item.videoItemId
-            if (id != null) {
-                viewModel.captureMediaLaunchSnapshot()
-                onNavigateToPlayer(id, viewModel.getFolderVideoIds())
-            } else {
-                scope.launch { snackbarHostState.showSnackbar(cannotPlayStr) }
+    var mediaLaunchJob by remember { mutableStateOf<Job?>(null) }
+    val onOpenVideo: (BrowseItem) -> Unit = { item ->
+        val id = item.videoItemId
+        if (id != null) {
+            mediaLaunchJob?.cancel()
+            mediaLaunchJob = scope.launch {
+                viewModel.prepareMediaLaunch(browseSnapshot, true)?.let { onNavigateToPlayer(id, it) }
             }
+        } else {
+            scope.launch { snackbarHostState.showSnackbar(cannotPlayStr) }
         }
     }
-    val onOpenImage: (BrowseItem) -> Unit = remember(viewModel, onNavigateToImageViewer, scope, snackbarHostState, cannotPlayStr) {
-        { item ->
-            val id = item.videoItemId
-            if (id != null) {
-                viewModel.captureMediaLaunchSnapshot()
-                onNavigateToImageViewer(id, viewModel.getFolderImageIds())
-            } else {
-                scope.launch { snackbarHostState.showSnackbar(cannotPlayStr) }
+    val onOpenImage: (BrowseItem) -> Unit = { item ->
+        val id = item.videoItemId
+        if (id != null) {
+            mediaLaunchJob?.cancel()
+            mediaLaunchJob = scope.launch {
+                viewModel.prepareMediaLaunch(browseSnapshot, false)?.let { onNavigateToImageViewer(id, it) }
             }
+        } else {
+            scope.launch { snackbarHostState.showSnackbar(cannotPlayStr) }
         }
     }
     val onCannotPlay: () -> Unit = remember(scope, snackbarHostState, cannotPlayStr) {
@@ -163,7 +162,7 @@ fun BrowserScreen(
 
     // Support switching browse modes via back button as well
     val backEnabled = !showSortMenu && showContextMenu == null
-            && showFolderContextMenu == null && !showDirectoryTree && !showAdvancedFilter
+            && showFolderContextMenu == null && !showDirectoryTree
             && (folder.isNotEmpty() || browseMode == BrowserViewModel.BrowseMode.FILE)
     BackHandler(enabled = backEnabled) {
         if (browseMode == BrowserViewModel.BrowseMode.FILE) {
@@ -182,17 +181,20 @@ fun BrowserScreen(
         if (isCurrent) browseItems else emptyList(), isCurrent, folder, browseMode, filters
     )
     BackHandler(enabled = selection.active) { selection.clear() }
+    val glassSource = rememberGlassSource()
     Scaffold(
-        bottomBar = { selection.Bar() },
+        bottomBar = { selection.Bar(snackbarHostState, glassSource) },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             Column {
                 BrowserTopBar(
+                    source = glassSource,
                     folder = folder,
                     currentRelationId = currentRelationId,
                     starFilterActive = filtering,
-                    onSettings = onNavigateToPlaybackSettings,
-                    onHome = { viewModel.setFolder("") },
+                    onSelect = { if (selection.active) selection.clear() else selection.start() },
+                    onSettings = { if (selection.active) selection.clear() else onNavigateToPlaybackSettings() },
+                    onHome = { if (selection.active) selection.clear() else viewModel.setFolder("") },
                     onTitleClick = { showDirectoryTree = true },
                     onPathClick = viewModel::setFolder,
                     onSync = { currentRelationId?.let(onNavigateToSyncPreview) },
@@ -212,12 +214,6 @@ fun BrowserScreen(
                             onViewModeChange = viewModel::setViewMode,
                             gridColumns = gridColumns,
                             onGridColumnsChange = viewModel::setGridColumns,
-                            starFilterMode = starFilterMode,
-                            onClearStarFilter = {
-                                viewModel.setStarFilterMode(BrowserViewModel.StarFilterMode.OFF)
-                                viewModel.setStarFilterValue(0)
-                            },
-                            onAdvancedFilter = { showAdvancedFilter = true },
                             folder = folder
                         )
                     }
@@ -251,107 +247,105 @@ fun BrowserScreen(
                         )
                         TextButton(onClick = {
                             viewModel.setFilter(BrowserViewModel.BrowseFilter.ALL)
-                            viewModel.setStarFilterMode(BrowserViewModel.StarFilterMode.OFF)
-                            viewModel.setStarFilterValue(0)
                         }) { Text(stringResource(R.string.browser_clear_filter)) }
                     }
                 }
             }
         }
     ) { paddingValues ->
-        if (startup == SubscriptionState.Failed || contentSubscriptionFailed) {
-            FullScreenError(
-                message = stringResource(R.string.subscription_load_failed),
-                modifier = Modifier.padding(paddingValues),
-                onRetry = viewModel::refreshCurrentFolder,
-            )
-            return@Scaffold
-        }
-        val startupData = (startup as? SubscriptionState.Ready)?.data
-        if (startupData == null) {
-            Box(Modifier.fillMaxSize().padding(paddingValues), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-            return@Scaffold
-        }
-        // First-run guidance card: shown only at root, empty library, setup incomplete,
-        // and not previously dismissed. Replaces the plain EmptyBrowseContent so a new
-        // user can discover the source → relation → sync path without hunting in settings.
-        val resolvedState = startupData.firstRun
-        val contentState = resolveBrowserContentState(
-            folder = folder,
-            browseItemsFolder = browseItemsFolder,
-            itemCount = browseItems.size,
-            firstRunState = resolvedState,
-            filterActive = filter != BrowserViewModel.BrowseFilter.ALL ||
-                starFilterMode != BrowserViewModel.StarFilterMode.OFF,
-            hiddenByFilterCount = hiddenByFilterCount,
-            hasError = emptyContentError || (error != null && browseItems.isEmpty()),
-        )
-        val showOnboardingCard = isCurrent && contentState == BrowserContentState.EmptyLibrary
-                && startupData.libraryEmpty
-                && !startupData.onboardingDismissed
-                && resolvedState != FirstRunState.READY
-
-        LaunchedEffect(showOnboardingCard, pendingReturnFocus?.requestId) {
-            val target = pendingReturnFocus
-            if (showOnboardingCard && target != null) {
-                onConsumeReturnFocus(target.requestId)
-            }
-        }
-
-        if (showOnboardingCard) {
-            FirstRunOnboardingCard(
-                state = resolvedState,
-                targetRelationId = firstRelationId,
-                onNavigateToCreateSource = onNavigateToCreateSyncSource,
-                onNavigateToCreateRelation = onNavigateToCreateSyncRelation,
-                onNavigateToSyncPreview = onNavigateToSyncPreview,
-                onDismiss = viewModel::dismissOnboarding,
-                modifier = Modifier.padding(paddingValues)
-            )
-        } else {
-            CompositionLocalProvider(LocalFileSelection provides selection) {
-                BrowserContent(
-                    viewMode = viewMode,
-                    browseItems = if (isCurrent) browseItems else emptyList(),
-                    folder = folder,
-                    browseItemsFolder = browseItemsFolder,
-                    browseMode = browseMode,
-                    gridColumns = gridColumns,
-                    contentPadding = paddingValues,
-                    onFolderClick = {
-                        if (selection.active) selection.clear() else if (stillCurrent()) viewModel.setFolder(it)
-                    },
-                    onFolderLongClick = { if (stillCurrent()) showFolderContextMenu = it },
-                    onFileOpenVideo = { if (stillCurrent()) onOpenVideo(it) },
-                    onFileOpenImage = { if (stillCurrent()) onOpenImage(it) },
-                    onCannotPlay = onCannotPlay,
-                    onFileLongClick = { if (stillCurrent()) showContextMenu = it },
-                    onSaveScrollPosition = { path, index, offset ->
-                        viewModel.saveScrollPosition(scrollPrefix + path, index, offset)
-                    },
-                    onGetScrollPosition = { path -> viewModel.getScrollPosition(scrollPrefix + path) },
-                    pendingReturnFocus = pendingReturnFocus,
-                    onResolveReturnFocusIndex = { items, target ->
-                        viewModel.resolveReturnFocusIndex(items, target, browseSnapshot.sortMode)
-                    },
-                    onConsumeReturnFocus = onConsumeReturnFocus,
-                    contentState = if (isCurrent) contentState else BrowserContentState.Loading,
-                    onClearFilters = {
-                        viewModel.setFilter(BrowserViewModel.BrowseFilter.ALL)
-                        viewModel.setStarFilterMode(BrowserViewModel.StarFilterMode.OFF)
-                        viewModel.setStarFilterValue(0)
-                    },
-                    onRetry = {
-                        emptyContentError = false
-                        // F1: refreshCurrentFolder clears the error AND forces a real re-query
-                        // even when the folder value is unchanged (the previous clearError +
-                        // setFolder(same path) retry was a no-op for the current folder).
-                        // Keep this a UI-only retry; no destructive action repeats.
-                        viewModel.refreshCurrentFolder()
-                    }
+        Box(Modifier.fillMaxSize().glassSource(glassSource).glassCanvas()) content@{
+            if (startup == SubscriptionState.Failed || contentSubscriptionFailed) {
+                FullScreenError(
+                    message = stringResource(R.string.subscription_load_failed),
+                    modifier = Modifier.padding(paddingValues),
+                    onRetry = viewModel::refreshCurrentFolder,
                 )
+                return@content
+            }
+            val startupData = (startup as? SubscriptionState.Ready)?.data
+            if (startupData == null) {
+                Box(Modifier.fillMaxSize().padding(paddingValues), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+                return@content
+            }
+            // First-run guidance card: shown only at root, empty library, setup incomplete,
+            // and not previously dismissed. Replaces the plain EmptyBrowseContent so a new
+            // user can discover the source → relation → sync path without hunting in settings.
+            val resolvedState = startupData.firstRun
+            val contentState = resolveBrowserContentState(
+                folder = folder,
+                browseItemsFolder = browseItemsFolder,
+                itemCount = browseItems.size,
+                firstRunState = resolvedState,
+                filterActive = filter != BrowserViewModel.BrowseFilter.ALL ||
+                    starFilterMode != BrowserViewModel.StarFilterMode.OFF,
+                hiddenByFilterCount = hiddenByFilterCount,
+                hasError = emptyContentError || (error != null && browseItems.isEmpty()),
+            )
+            val showOnboardingCard = isCurrent && contentState == BrowserContentState.EmptyLibrary
+                    && startupData.libraryEmpty
+                    && !startupData.onboardingDismissed
+                    && resolvedState != FirstRunState.READY
+
+            LaunchedEffect(showOnboardingCard, pendingReturnFocus?.requestId) {
+                val target = pendingReturnFocus
+                if (showOnboardingCard && target != null) {
+                    onConsumeReturnFocus(target.requestId)
+                }
+            }
+
+            if (showOnboardingCard) {
+                FirstRunOnboardingCard(
+                    state = resolvedState,
+                    targetRelationId = firstRelationId,
+                    onNavigateToCreateSource = onNavigateToCreateSyncSource,
+                    onNavigateToCreateRelation = onNavigateToCreateSyncRelation,
+                    onNavigateToSyncPreview = onNavigateToSyncPreview,
+                    onDismiss = viewModel::dismissOnboarding,
+                    modifier = Modifier.padding(paddingValues)
+                )
+            } else {
+                CompositionLocalProvider(LocalFileSelection provides selection) {
+                    BrowserContent(
+                        viewMode = viewMode,
+                        browseItems = if (isCurrent) browseItems else emptyList(),
+                        folder = folder,
+                        browseItemsFolder = browseItemsFolder,
+                        browseMode = browseMode,
+                        gridColumns = gridColumns,
+                        contentPadding = paddingValues,
+                        onFolderClick = {
+                            if (selection.active) selection.clear() else if (stillCurrent()) viewModel.setFolder(it)
+                        },
+                        onFolderLongClick = { if (stillCurrent()) showFolderContextMenu = it },
+                        onFileOpenVideo = { if (stillCurrent()) onOpenVideo(it) },
+                        onFileOpenImage = { if (stillCurrent()) onOpenImage(it) },
+                        onCannotPlay = onCannotPlay,
+                        onFileLongClick = { if (stillCurrent()) showContextMenu = it },
+                        onSaveScrollPosition = { path, index, offset ->
+                            viewModel.saveScrollPosition(scrollPrefix + path, index, offset)
+                        },
+                        onGetScrollPosition = { path -> viewModel.getScrollPosition(scrollPrefix + path) },
+                        pendingReturnFocus = pendingReturnFocus,
+                        onResolveReturnFocusIndex = { items, target ->
+                            viewModel.resolveReturnFocusIndex(items, target, browseSnapshot.sortMode)
+                        },
+                        onConsumeReturnFocus = onConsumeReturnFocus,
+                        contentState = if (isCurrent) contentState else BrowserContentState.Loading,
+                        onClearFilters = {
+                            viewModel.setFilter(BrowserViewModel.BrowseFilter.ALL)
+                        },
+                        onRetry = {
+                            emptyContentError = false
+                            // F1: refreshCurrentFolder clears the error AND forces a real re-query
+                            // even when the folder value is unchanged (the previous clearError +
+                            // setFolder(same path) retry was a no-op for the current folder).
+                            // Keep this a UI-only retry; no destructive action repeats.
+                            viewModel.refreshCurrentFolder()
+                        }
+                    )
+                }
             }
         }
     }
@@ -366,6 +360,7 @@ fun BrowserScreen(
         FileContextMenuDialog(
             item = item,
             actions = viewModel,
+            onSelect = { selection.start(it) },
             onDismiss = { showContextMenu = null },
             scope = scope,
             snackbarHostState = snackbarHostState,
@@ -482,31 +477,29 @@ fun BrowserScreen(
         )
     }
 
-    if (showAdvancedFilter) {
-        var draftMode by remember { mutableStateOf(starFilterMode) }
-        var draftStars by remember { mutableStateOf(starFilterValue) }
-        AdvancedFilterDialog(
-            starFilterValue = draftStars,
-            starFilterMode = draftMode,
-            onStarFilterModeChange = { draftMode = it },
-            onStarFilterValueChange = { draftStars = it },
-            onApply = {
-                viewModel.setStarFilterMode(draftMode)
-                viewModel.setStarFilterValue(if (draftMode == BrowserViewModel.StarFilterMode.OFF) 0 else draftStars)
-                showAdvancedFilter = false
-            },
-            onDismiss = { showAdvancedFilter = false }
-        )
-    }
-
     // Directory tree dialog
     if (showDirectoryTree) {
-        val directoryTree = remember { mutableStateOf<List<DirectoryNode>?>(null) }
-        LaunchedEffect(Unit) {
-            directoryTree.value = viewModel.loadSubFolders("")
+        var directoryTree by remember { mutableStateOf<DirectoryQueryResult?>(null) }
+        var treeAttempt by remember { mutableIntStateOf(0) }
+        LaunchedEffect(treeAttempt) {
+            directoryTree = null
+            directoryTree = queryDirectory("") { viewModel.loadSubFolders(it) }
         }
-        val tree = directoryTree.value
-        if (tree != null) {
+        val result = directoryTree
+        if (result == DirectoryQueryResult.Failed) {
+            AlertDialog(
+                onDismissRequest = { showDirectoryTree = false },
+                title = { Text(stringResource(R.string.browser_select_directory)) },
+                text = { Text(stringResource(R.string.subscription_load_failed)) },
+                confirmButton = {
+                    TextButton(onClick = { treeAttempt++ }) { Text(stringResource(R.string.common_retry)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDirectoryTree = false }) { Text(stringResource(R.string.common_cancel)) }
+                },
+            )
+        } else if (result is DirectoryQueryResult.Success) {
+            val tree = result.nodes
             DirectoryTreeDialog(
                 directoryTree = tree,
                 currentPath = folder,
@@ -657,66 +650,3 @@ internal fun shouldStartDeferredDelete(
     hasCommittingDebt: Boolean,
 ): Boolean = pendingDeleteId == null || !hasPendingDebt ||
     hasCommittingDebt || pendingDeleteId == requestedId
-
-@Composable
-private fun AdvancedFilterDialog(
-    starFilterValue: Int,
-    starFilterMode: BrowserViewModel.StarFilterMode,
-    onStarFilterModeChange: (BrowserViewModel.StarFilterMode) -> Unit,
-    onStarFilterValueChange: (Int) -> Unit,
-    onApply: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.browser_advanced_filter)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    stringResource(R.string.browser_star_rating),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf(
-                        BrowserViewModel.StarFilterMode.OFF to R.string.browser_a11y_star_filter_mode_off,
-                        BrowserViewModel.StarFilterMode.EQ to R.string.browser_a11y_star_filter_mode_equals,
-                        BrowserViewModel.StarFilterMode.GT to R.string.browser_a11y_star_filter_mode_greater_than,
-                        BrowserViewModel.StarFilterMode.LT to R.string.browser_a11y_star_filter_mode_less_than
-                    ).forEach { (mode, label) ->
-                        IconOptionChip(
-                            selected = starFilterMode == mode,
-                            onClick = { onStarFilterModeChange(mode) },
-                            contentDescription = stringResource(label)
-                        ) {
-                            if (mode == BrowserViewModel.StarFilterMode.OFF) {
-                                Icon(Icons.Default.Block, contentDescription = null, modifier = Modifier.size(18.dp))
-                            } else {
-                                Text(when (mode) {
-                                    BrowserViewModel.StarFilterMode.EQ -> "="
-                                    BrowserViewModel.StarFilterMode.GT -> ">"
-                                    BrowserViewModel.StarFilterMode.LT -> "<"
-                                    BrowserViewModel.StarFilterMode.OFF -> ""
-                                })
-                            }
-                        }
-                    }
-                }
-                if (starFilterMode != BrowserViewModel.StarFilterMode.OFF) {
-                    StarRatingInput(
-                        rating = starFilterValue,
-                        onRatingChange = onStarFilterValueChange,
-                        starSize = 28.dp,
-                        enabled = true
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onApply) { Text(stringResource(R.string.common_confirm)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
-        }
-    )
-}

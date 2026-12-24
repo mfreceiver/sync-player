@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -50,12 +51,27 @@ import androidx.compose.ui.window.Dialog
 import cn.vectory.syncplayer.R
 import cn.vectory.syncplayer.ui.theme.LocalExtendedColors
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 
 data class DirectoryNode(
     val name: String,
     val fullPath: String,
     val isSyncBaseDir: Boolean = false
 )
+
+internal sealed interface DirectoryQueryResult {
+    data class Success(val nodes: List<DirectoryNode>) : DirectoryQueryResult
+    data object Failed : DirectoryQueryResult
+}
+
+internal suspend fun queryDirectory(path: String, load: suspend (String) -> List<DirectoryNode>): DirectoryQueryResult =
+    try {
+        DirectoryQueryResult.Success(load(path))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        DirectoryQueryResult.Failed
+    }
 
 @Composable
 internal fun DirectoryTreeDialog(
@@ -71,6 +87,7 @@ internal fun DirectoryTreeDialog(
     // AND-077: per-path loading set — a single loadingPath raced when two
     // expands were in flight (first completion cleared the other's spinner).
     val loadingPaths = remember { mutableStateSetOf<String>() }
+    val failedPaths = remember { mutableStateSetOf<String>() }
 
     val expandedPaths = remember { mutableStateMapOf<String, Boolean>() }
     val childrenMap = remember { mutableStateMapOf<String, List<DirectoryNode>>() }
@@ -84,9 +101,14 @@ internal fun DirectoryTreeDialog(
         if (!loadingPaths.add(node.fullPath)) return // already loading
         scope.launch {
             try {
-                val children = onLoadChildren(node.fullPath)
-                childrenMap[node.fullPath] = children
-                expandedPaths[node.fullPath] = true
+                when (val result = queryDirectory(node.fullPath, onLoadChildren)) {
+                    is DirectoryQueryResult.Success -> {
+                        failedPaths.remove(node.fullPath)
+                        childrenMap[node.fullPath] = result.nodes
+                        expandedPaths[node.fullPath] = true
+                    }
+                    DirectoryQueryResult.Failed -> failedPaths.add(node.fullPath)
+                }
             } finally {
                 loadingPaths.remove(node.fullPath)
             }
@@ -140,6 +162,7 @@ internal fun DirectoryTreeDialog(
                             isExpanded = true,
                             isLeaf = false,
                             isLoading = false,
+                            isFailed = false,
                             isSelected = selectedPath.value.isEmpty(),
                             isSyncBaseDir = false,
                             onSelect = {
@@ -161,6 +184,7 @@ internal fun DirectoryTreeDialog(
                             isExpanded = entry.isExpanded,
                             isLeaf = entry.isLeaf,
                             isLoading = loadingPaths.contains(entry.node.fullPath),
+                            isFailed = failedPaths.contains(entry.node.fullPath),
                             isSelected = selectedPath.value == entry.node.fullPath,
                             isSyncBaseDir = entry.node.isSyncBaseDir,
                             onSelect = {
@@ -192,6 +216,7 @@ private fun DirectoryTreeRow(
     isExpanded: Boolean,
     isLeaf: Boolean,
     isLoading: Boolean,
+    isFailed: Boolean,
     isSelected: Boolean,
     isSyncBaseDir: Boolean,
     onSelect: () -> Unit,
@@ -261,6 +286,14 @@ private fun DirectoryTreeRow(
             modifier = Modifier.weight(1f)
         )
 
+        if (isFailed) {
+            Text(
+                text = stringResource(R.string.subscription_load_failed),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.weight(1f),
+            )
+        }
         if (!isRoot && !isLeaf) {
             if (isLoading) {
                 Box(
@@ -284,8 +317,11 @@ private fun DirectoryTreeRow(
                         )
                 ) {
                     Icon(
-                        imageVector = if (isExpanded) Icons.Filled.ExpandMore else Icons.Filled.ChevronRight,
-                        contentDescription = if (isExpanded) stringResource(R.string.browser_collapse) else stringResource(R.string.browser_expand),
+                        imageVector = if (isFailed) Icons.Filled.Refresh
+                        else if (isExpanded) Icons.Filled.ExpandMore else Icons.Filled.ChevronRight,
+                        contentDescription = if (isFailed) stringResource(R.string.common_retry)
+                        else if (isExpanded) stringResource(R.string.browser_collapse)
+                        else stringResource(R.string.browser_expand),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
                     )

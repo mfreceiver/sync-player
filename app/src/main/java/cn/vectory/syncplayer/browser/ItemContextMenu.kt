@@ -3,30 +3,37 @@ package cn.vectory.syncplayer.browser
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import cn.vectory.syncplayer.R
+import cn.vectory.syncplayer.ui.util.SharePreparation
 import cn.vectory.syncplayer.data.model.BrowseItem
 import cn.vectory.syncplayer.data.model.FolderStats
-import cn.vectory.syncplayer.ui.components.StarRatingInput
-import cn.vectory.syncplayer.ui.util.isImageFile
-import cn.vectory.syncplayer.ui.util.isVideoFile
+import cn.vectory.syncplayer.ui.glass.GlassRole
+import cn.vectory.syncplayer.ui.glass.glassSurface
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 
 interface RemovalMenuActions {
     fun observeRemovalScope(item: BrowseItem): Flow<RemovalScope> = flowOf(RemovalScope())
@@ -53,6 +60,8 @@ interface FileContextMenuActions : RemovalMenuActions {
     fun deleteFile(videoItemId: Long)
     fun isFileInBaseDir(relativePath: String): Boolean
     suspend fun buildShareIntent(videoItemId: Long): Intent?
+    suspend fun buildShareIntent(videoItemIds: List<Long>): Intent? =
+        if (videoItemIds.size == 1) buildShareIntent(videoItemIds.single()) else null
 }
 
 /**
@@ -107,6 +116,7 @@ internal fun dispatchFileDeleteAction(
  * @param onDeleted Called with the video item id when the user taps the delete action.
  *   The host is responsible for performing the deferred delete (with undo support) and showing a snackbar.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FileContextMenuDialog(
     item: BrowseItem,
@@ -117,148 +127,104 @@ fun FileContextMenuDialog(
     context: Context = LocalContext.current,
     onTrashed: ((Long) -> Unit)? = null,
     onDeleted: ((Long) -> Unit)? = null,
+    onSelect: ((Long) -> Unit)? = null,
 ) {
     val removal = removalScope(item, actions)
-    var localStar by remember { mutableIntStateOf(item.star) }
-    val noRecordStr = stringResource(R.string.context_no_record)
-    val shareFailedStr = stringResource(R.string.context_share_failed)
-
-    Dialog(onDismissRequest = onDismiss) {
-        Card(
-            modifier = Modifier.widthIn(max = 320.dp),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = item.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val pathOnly = item.relativePath.substringBeforeLast('/')
-                Text(
-                    text = if (pathOnly.isEmpty()) "/" else pathOnly,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp)
-                )
-
-                if (isVideoFile(item.name) || isImageFile(item.name)) {
-                    val aspectRatio = if (item.width != null && item.height != null && item.width > 0 && item.height > 0) {
-                        item.width.toFloat() / item.height.toFloat()
-                    } else {
-                        16f / 9f
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Thumbnail(
-                        videoItemId = item.videoItemId,
-                        isVideo = isVideoFile(item.name),
-                        isImage = isImageFile(item.name),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(aspectRatio)
-                            .heightIn(max = 200.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                    )
+    val noRecord = stringResource(R.string.context_no_record)
+    var showInfo by remember(item) { mutableStateOf(false) }
+    var shareFailed by remember(item) { mutableStateOf(false) }
+    val sharePreparation = remember(item) { SharePreparation() }
+    val shareScope = rememberCoroutineScope()
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.Transparent) {
+        Column(Modifier.fillMaxWidth().glassSurface(GlassRole.Modal, 28.dp)
+            .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            FileMenuTitle(item.name)
+            TextButton(modifier = Modifier.fillMaxWidth(), enabled = !sharePreparation.busy, onClick = {
+                val id = item.videoItemId
+                shareFailed = false
+                sharePreparation.start(shareScope, onFailure = {
+                    shareFailed = true
+                }) {
+                    val intent = id?.let { actions.buildShareIntent(it) }
+                    coroutineContext.ensureActive()
+                    launchMediaShare(context, intent).also { if (it) onDismiss() }
                 }
-
-                if (isVideoFile(item.name) || isImageFile(item.name)) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        StarRatingInput(
-                            rating = localStar,
-                            onRatingChange = { rating ->
-                                localStar = rating
-                                if (item.videoItemId != null) {
-                                    actions.updateStar(item.videoItemId, rating)
-                                }
-                            },
-                            starSize = 20.dp
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(8.dp))
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = {
-                        val itemId = item.videoItemId
-                        if (itemId == null) {
-                            onDismiss()
-                            scope.launch {
-                                snackbarHostState.showSnackbar(noRecordStr)
-                            }
-                            return@TextButton
-                        }
-                        onDismiss()
-                        scope.launch {
-                            val intent = actions.buildShareIntent(itemId)
-                            if (intent != null) {
-                                context.startActivity(intent)
-                            } else {
-                                snackbarHostState.showSnackbar(shareFailedStr)
-                            }
-                        }
-                    }) {
-                        Text(stringResource(R.string.context_share))
-                    }
-                    if (removal.inSyncRoot) {
-                        TextButton(onClick = {
-                            val vidId = item.videoItemId
-                            if (vidId != null) {
-                                // Hosts that pass an undo-aware callback (Browser) drive the
-                                // operation through it; hosts that don't (SearchScreen) fall back
-                                // to the direct actions call. Exactly one path runs.
-                                dispatchFileTrashAction(vidId, onTrashed, actions)
-                            }
-                            onDismiss()
-                        }) {
-                            Text(if (item.isTrashed) stringResource(R.string.context_restore) else stringResource(R.string.context_trash))
-                        }
-                    }
-                    if (removal.ownership == RemovalOwnership.Unknown) {
-                        TextButton(enabled = false, onClick = {}, modifier = Modifier.testTag(MANUAL_REMOVAL_ACTION_TAG)) {
-                            Text(stringResource(R.string.removal_verify_scope))
-                        }
-                    }
-                    if (removal.ownership == RemovalOwnership.Standalone) {
-                        TextButton(modifier = Modifier.testTag(MANUAL_REMOVAL_ACTION_TAG), onClick = {
-                            val delId = item.videoItemId
-                            if (delId == null) {
-                                onDismiss()
-                                scope.launch {
-                                    snackbarHostState.showSnackbar(noRecordStr)
-                                }
-                                return@TextButton
-                            }
-                            // Same fallback contract as the trash button above.
-                            dispatchFileDeleteAction(delId, onDeleted, actions)
-                            onDismiss()
-                        }) {
-                            Text(
-                                stringResource(
-                                    if (onDeleted != null) R.string.context_delete_with_undo
-                                    else R.string.common_delete
-                                ),
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.common_cancel))
-                    }
+            }) { Text(stringResource(if (sharePreparation.busy) R.string.share_preparing else R.string.context_share)) }
+            ShareFailureMessage(shareFailed)
+            FileSelectButton(item.videoItemId, onSelect, onDismiss)
+            TextButton(modifier = Modifier.fillMaxWidth(), onClick = { showInfo = true }) {
+                Text(stringResource(R.string.browser_file_info))
+            }
+            if (removal.inSyncRoot) {
+                TextButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                    item.videoItemId?.let { dispatchFileTrashAction(it, onTrashed, actions) }
+                    onDismiss()
+                }) { Text(stringResource(if (item.isTrashed) R.string.context_restore else R.string.context_trash)) }
+            }
+            if (removal.ownership == RemovalOwnership.Unknown) {
+                TextButton(enabled = false, onClick = {}, modifier = Modifier.testTag(MANUAL_REMOVAL_ACTION_TAG)) {
+                    Text(stringResource(R.string.removal_verify_scope))
                 }
             }
+            if (removal.ownership == RemovalOwnership.Standalone) {
+                HorizontalDivider()
+                TextButton(modifier = Modifier.fillMaxWidth().testTag(MANUAL_REMOVAL_ACTION_TAG), onClick = {
+                    val id = item.videoItemId
+                    if (id == null) scope.launch { snackbarHostState.showSnackbar(noRecord) }
+                    else dispatchFileDeleteAction(id, onDeleted, actions)
+                    onDismiss()
+                }) {
+                    Text(
+                        stringResource(
+                            if (onDeleted != null) R.string.context_delete_with_undo else R.string.common_delete
+                        ),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
         }
     }
+    if (showInfo) FileInfoDialog(item) { showInfo = false }
+}
+
+@Composable
+private fun FileMenuTitle(name: String) {
+    Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+private fun FileSelectButton(id: Long?, onSelect: ((Long) -> Unit)?, onDismiss: () -> Unit) {
+    if (onSelect != null && id != null) {
+        TextButton(modifier = Modifier.fillMaxWidth(), onClick = {
+            onSelect(id)
+            onDismiss()
+        }) { Text(stringResource(R.string.browser_select_files)) }
+    }
+}
+
+@Composable
+private fun ShareFailureMessage(shareFailed: Boolean) {
+    if (shareFailed) {
+        Text(
+            text = stringResource(R.string.context_share_failed),
+            modifier = Modifier.testTag("share_failure").semantics { liveRegion = LiveRegionMode.Polite },
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
+
+@Composable
+private fun FileInfoDialog(item: BrowseItem, onDismiss: () -> Unit) {
+    AlertDialog(
+        modifier = Modifier.glassSurface(GlassRole.Modal, 28.dp),
+        containerColor = Color.Transparent,
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.browser_file_info)) },
+        text = { Column { Text(item.name); Text(item.relativePath); Text(formatFileSize(item.fileSize)) } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_confirm)) } },
+    )
 }
 
 /**
@@ -275,8 +241,9 @@ fun FolderContextMenuDialog(
     if (removal.inSyncRoot) {
         Dialog(onDismissRequest = onDismiss) {
             Card(
-                modifier = Modifier.widthIn(max = 280.dp),
-                shape = RoundedCornerShape(16.dp)
+                modifier = Modifier.widthIn(max = 280.dp).glassSurface(GlassRole.Modal, 16.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.Transparent)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(text = item.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -351,6 +318,8 @@ fun FolderContextMenuDialog(
             else -> null
         }
         AlertDialog(
+            modifier = Modifier.glassSurface(GlassRole.Modal, 28.dp),
+            containerColor = Color.Transparent,
             onDismissRequest = onDismiss,
             title = { Text(item.name) },
             text = detail?.let { { Text(it) } },

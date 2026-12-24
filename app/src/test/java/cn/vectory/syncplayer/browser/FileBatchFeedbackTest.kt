@@ -24,7 +24,10 @@ class FileBatchFeedbackTest {
         every { vm.state } returns MutableStateFlow(FileBatchState(outcome = result, owner = Any()))
         var changes = 0
         composeRule.setContent {
-            FileBatchBar(setOf(1L), listOf(1L), { changes++ }, vm)
+            FileBatchBar(
+                setOf(1L), listOf(1L), emptyList(), { changes++ }, vm,
+                snackbarHostState = androidx.compose.material3.SnackbarHostState(),
+            )
         }
         composeRule.onNode(isDialog()).assertExists()
         assertEquals(0, changes)

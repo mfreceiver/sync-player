@@ -83,6 +83,26 @@ class BrowseReturnFocusBundleAndViewModelTest {
     )
 
     @Test
+    fun `clearing folder removes positions across browse and view modes only for that folder`() {
+        val vm = createVm()
+        val key = "DIRECTORY:LIST\u0000folder"
+        val other = "DIRECTORY:LIST\u0000other"
+        vm.saveScrollPosition(key, 4, 5)
+        vm.saveScrollPosition(other, 8, 9)
+        vm.clearScrollPosition("folder")
+        assertNull(vm.getScrollPosition(key))
+        assertEquals(8 to 9, vm.getScrollPosition(other))
+    }
+
+    @Test
+    fun `scroll cache evicts oldest positions and retains recent ones`() {
+        val vm = createVm()
+        repeat(101) { vm.saveScrollPosition("folder$it", it, 0) }
+        assertNull(vm.getScrollPosition("folder0"))
+        assertEquals(100 to 0, vm.getScrollPosition("folder100"))
+    }
+
+    @Test
     fun `ReturnFocusTarget round-trips through Bundle including optional sort metadata`() {
         val original = ReturnFocusTarget(
             mediaId = 42L,

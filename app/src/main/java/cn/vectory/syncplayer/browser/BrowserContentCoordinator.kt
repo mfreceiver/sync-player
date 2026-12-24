@@ -250,11 +250,11 @@ internal class BrowserContentCoordinator(
         _browseItemsFolder.value = it.folder
         _browseItemsSortMode.value = it.sortMode
     }
-    .stateIn(scope, SharingStarted.Lazily, BrowseItemsSnapshot())
+    .stateIn(scope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), BrowseItemsSnapshot())
 
     val browseItems: StateFlow<List<BrowseItem>> = browseItemsSnapshot
         .map { it.items }
-        .stateIn(scope, SharingStarted.Lazily, emptyList())
+        .stateIn(scope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), emptyList())
 
     private data class BuildRequest(
         val data: FolderData,
@@ -314,11 +314,10 @@ internal class BrowserContentCoordinator(
         val dbFolderNames = videoRepository.getSubFolders(folder).first()
         val videoEntities = videoRepository.getItemsInFolder(folder).first()
         val childStats = videoRepository.getChildVideoStats(folder)
-        // U2-4a: ONE all-depth descendant scan feeds every folder's thumbnail mosaic (never a
-        // per-folder N+1).
-        val descendantVideoStats = videoRepository.getDescendantVideoStats(folder)
-        // Fetch the path-scoped descendant candidates for the per-folder counts.
-        val descendantFilterStats = videoRepository.getDescendantFilterStats(folder)
+        val folderMosaicIds = videoRepository.getFolderMosaicIds(folder)
+        val folderDescendantCounts = videoRepository.getFolderDescendantCounts(
+            folder, filterVal.name, starMode.name, starValue
+        )
         // Subfolder presence: one deep-parentPath query, computed in memory (no N+1). Sort order
         // of directChildNames does not affect the resulting map, but matches the original call.
         val allFolderNames = dbFolderNames.sortedWith(fileNameComparator)
@@ -337,8 +336,10 @@ internal class BrowserContentCoordinator(
                 subFolders = dbFolderNames,
                 itemsInFolder = videoEntities,
                 childVideoStats = childStats,
-                descendantVideoStats = descendantVideoStats,
-                descendantFilterStats = descendantFilterStats,
+                descendantVideoStats = emptyList(),
+                descendantFilterStats = emptyList(),
+                folderMosaicIds = folderMosaicIds,
+                folderDescendantCounts = folderDescendantCounts,
                 folderHasSubDirs = folderHasSubDirs,
                 records = records,
                 baseDirSet = baseDirSet
@@ -424,15 +425,6 @@ internal class BrowserContentCoordinator(
                 Log.e(TAG, "Failed to save grid columns", e)
             }
         }
-    }
-
-    // Star filter controls
-    fun setStarFilterMode(mode: StarFilterMode) {
-        _starFilterMode.value = mode
-    }
-
-    fun setStarFilterValue(value: Int) {
-        _starFilterValue.value = value
     }
 
     fun setBrowseMode(mode: BrowseMode) {

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -22,12 +23,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.vectory.syncplayer.R
+import cn.vectory.syncplayer.ui.glass.GlassRole
+import cn.vectory.syncplayer.ui.glass.GlassSource
+import cn.vectory.syncplayer.ui.glass.glassSurface
 
 /**
  * The browser top bar: navigation icon (settings at root / home in folder),
@@ -38,9 +44,11 @@ import cn.vectory.syncplayer.R
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BrowserTopBar(
+    source: GlassSource,
     folder: String,
     currentRelationId: Long?,
     starFilterActive: Boolean,
+    onSelect: () -> Unit,
     onSettings: () -> Unit,
     onHome: () -> Unit,
     onTitleClick: () -> Unit,
@@ -52,6 +60,9 @@ internal fun BrowserTopBar(
 ) {
     Column {
     TopAppBar(
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+            .glassSurface(GlassRole.Floating, 24.dp, source),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
         navigationIcon = {
             if (folder.isEmpty()) {
                 IconButton(onClick = onSettings) {
@@ -81,6 +92,9 @@ internal fun BrowserTopBar(
             )
         },
         actions = {
+            IconButton(onClick = onSelect) {
+                Icon(Icons.Default.Checklist, stringResource(R.string.browser_select_files))
+            }
             if (currentRelationId != null) {
                 IconButton(onClick = onSync) {
                     Icon(

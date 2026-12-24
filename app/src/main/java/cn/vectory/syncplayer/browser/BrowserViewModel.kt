@@ -18,8 +18,6 @@ import cn.vectory.syncplayer.sync.syncErrorMessage
 import cn.vectory.syncplayer.ui.state.ErrorEvent
 import cn.vectory.syncplayer.ui.state.RetryableSubscription
 import cn.vectory.syncplayer.ui.state.SubscriptionState
-import cn.vectory.syncplayer.ui.util.isVideoFile
-import cn.vectory.syncplayer.ui.util.isImageFile
 import cn.vectory.syncplayer.ui.components.DirectoryNode
 import cn.vectory.syncplayer.playback.actions.UndoResult
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -27,6 +25,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -60,7 +61,8 @@ class BrowserViewModel @Inject constructor(
     private val fileOps: FileOperationsUseCase,
     private val undoDeleteUseCase: UndoDeleteUseCase,
     private val savedStateHandle: SavedStateHandle,
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel(), FileContextMenuActions, FolderContextMenuActions {
 
     enum class SortMode { FILENAME_ASC, FILENAME_DESC, DURATION_ASC, DURATION_DESC, FILE_SIZE_ASC, FILE_SIZE_DESC }
@@ -113,8 +115,10 @@ class BrowserViewModel @Inject constructor(
     val browseItemsFolder = contentState { it.browseItemsFolder }
     val browseItemsSortMode = contentState { it.browseItemsSortMode }
     val hiddenByFilterCount = contentState { it.hiddenByFilterCount }
-    internal val browseItemsSnapshot = contentState(SharingStarted.Lazily) { it.browseItemsSnapshot }
-    val browseItems = contentState(SharingStarted.Lazily) { it.browseItems }
+    internal val browseItemsSnapshot = contentState(SharingStarted.WhileSubscribed(replayExpirationMillis = 0)) {
+        it.browseItemsSnapshot
+    }
+    val browseItems = contentState(SharingStarted.WhileSubscribed(replayExpirationMillis = 0)) { it.browseItems }
     val firstRelationId = contentState(SharingStarted.Lazily) { it.firstRelationId }
     val currentRelationId = contentState(SharingStarted.Lazily) { it.currentRelationId }
 
@@ -124,14 +128,16 @@ class BrowserViewModel @Inject constructor(
     private val _error = MutableStateFlow<ErrorEvent?>(null)
     val error: StateFlow<ErrorEvent?> = _error.asStateFlow()
 
-    private val _scrollPositions = mutableMapOf<String, Pair<Int, Int>>()
+    private val _scrollPositions = LinkedHashMap<String, Pair<Int, Int>>()
 
     private var preLaunchMediaSnapshot: Map<Long, BrowseItem> = emptyMap()
 
     init {
         // Scroll offsets survive process death along with the restored in-screen folder.
         savedStateHandle.get<java.util.HashMap<String, IntArray>>(SCROLL_POS_KEY)
-            ?.forEach { (k, v) -> if (v.size >= 2) _scrollPositions[k] = v[0] to v[1] }
+            ?.entries?.toList()?.takeLast(SCROLL_POSITION_LIMIT)?.forEach { (k, v) ->
+                if (v.size >= 2) _scrollPositions[k] = v[0] to v[1]
+            }
     }
 
     private val currentBrowseItems: List<BrowseItem>
@@ -140,18 +146,31 @@ class BrowserViewModel @Inject constructor(
     internal fun acceptsInteraction(rendered: BrowserContentCoordinator.BrowseItemsSnapshot): Boolean =
         coordinator.acceptsInteraction(rendered)
 
-    fun captureMediaLaunchSnapshot() {
-        preLaunchMediaSnapshot = buildMap {
-            for (item in currentBrowseItems) {
-                val id = item.videoItemId
-                if (!item.isDirectory && id != null) {
-                    put(id, item)
-                }
-            }
+    private var launchGeneration = 0L
+
+    internal suspend fun prepareMediaLaunch(
+        rendered: BrowserContentCoordinator.BrowseItemsSnapshot,
+        video: Boolean,
+    ): List<Long>? {
+        if (!acceptsInteraction(rendered)) return null
+        val generation = ++launchGeneration
+        val prepared = withContext(defaultDispatcher) { buildMediaLaunch(rendered.items, video, true) }
+        if (generation != launchGeneration || !acceptsInteraction(rendered)) return null
+        preLaunchMediaSnapshot = prepared.itemsById
+        return prepared.ids
+    }
+
+    internal suspend fun captureMediaLaunchSnapshot() {
+        val rendered = coordinator.browseItemsSnapshot.value
+        val generation = ++launchGeneration
+        val prepared = withContext(defaultDispatcher) { buildMediaLaunch(rendered.items, true, true) }
+        if (generation == launchGeneration && coordinator.browseItemsSnapshot.value === rendered) {
+            preLaunchMediaSnapshot = prepared.itemsById
         }
     }
 
     fun clearMediaLaunchSnapshot() {
+        launchGeneration++
         preLaunchMediaSnapshot = emptyMap()
     }
 
@@ -168,8 +187,12 @@ class BrowserViewModel @Inject constructor(
         )
 
     fun saveScrollPosition(folder: String, firstVisibleItemIndex: Int, firstVisibleItemScrollOffset: Int) {
+        _scrollPositions.remove(folder)
         _scrollPositions[folder] = Pair(firstVisibleItemIndex, firstVisibleItemScrollOffset)
-        savedStateHandle[SCROLL_POS_KEY] = java.util.HashMap(
+        while (_scrollPositions.size > SCROLL_POSITION_LIMIT) {
+            _scrollPositions.remove(_scrollPositions.keys.first())
+        }
+        savedStateHandle[SCROLL_POS_KEY] = java.util.LinkedHashMap(
             _scrollPositions.mapValues { intArrayOf(it.value.first, it.value.second) }
         )
     }
@@ -178,8 +201,13 @@ class BrowserViewModel @Inject constructor(
 
     fun clearScrollPosition(folder: String) {
         _scrollPositions.remove(folder)
-        ViewMode.entries.forEach { _scrollPositions.remove("${it.name}\u0000$folder") }
-        savedStateHandle[SCROLL_POS_KEY] = java.util.HashMap(
+        ViewMode.entries.forEach { view ->
+            _scrollPositions.remove("${view.name}\u0000$folder")
+            BrowseMode.entries.forEach { browse ->
+                _scrollPositions.remove("${browse.name}:${view.name}\u0000$folder")
+            }
+        }
+        savedStateHandle[SCROLL_POS_KEY] = java.util.LinkedHashMap(
             _scrollPositions.mapValues { intArrayOf(it.value.first, it.value.second) }
         )
     }
@@ -246,10 +274,6 @@ class BrowserViewModel @Inject constructor(
     fun setGridColumns(columns: Int) = coordinator.setGridColumns(columns)
 
     // Star filter controls
-    fun setStarFilterMode(mode: StarFilterMode) = coordinator.setStarFilterMode(mode)
-
-    fun setStarFilterValue(value: Int) = coordinator.setStarFilterValue(value)
-
     fun setBrowseMode(mode: BrowseMode) = coordinator.setBrowseMode(mode)
 
     override fun updateStar(videoItemId: Long, star: Int) {
@@ -314,37 +338,10 @@ class BrowserViewModel @Inject constructor(
             contentJob.cancel()
             contentJob = SupervisorJob(viewModelScope.coroutineContext[Job])
             _contentSubscriptionFailed.value = false
-            coordinators.value = createCoordinator(previous.currentFolder.value).apply {
-                setStarFilterMode(previous.starFilterMode.value)
-                setStarFilterValue(previous.starFilterValue.value)
-            }
+            coordinators.value = createCoordinator(previous.currentFolder.value)
         } else {
             coordinator.refresh()
         }
-    }
-
-    fun getFolderVideoIds(includeItem: BrowseItem? = null, includeId: Long = -1L): List<Long> {
-        return currentBrowseItems
-            .filter { !it.isDirectory && isVideoFile(it.name) }
-            .mapNotNull { item ->
-                when {
-                    item.videoItemId != null -> item.videoItemId
-                    includeItem != null && item.relativePath == includeItem.relativePath && includeId > 0L -> includeId
-                    else -> null
-                }
-            }
-    }
-
-    fun getFolderImageIds(includeItem: BrowseItem? = null, includeId: Long = -1L): List<Long> {
-        return currentBrowseItems
-            .filter { !it.isDirectory && isImageFile(it.name) }
-            .mapNotNull { item ->
-                when {
-                    item.videoItemId != null -> item.videoItemId
-                    includeItem != null && item.relativePath == includeItem.relativePath && includeId > 0L -> includeId
-                    else -> null
-                }
-            }
     }
 
     override fun toggleTrashed(videoItemId: Long) {
@@ -458,6 +455,9 @@ class BrowserViewModel @Inject constructor(
     override suspend fun buildShareIntent(videoItemId: Long): Intent? =
         fileOps.buildShareIntent(videoItemId)
 
+    override suspend fun buildShareIntent(videoItemIds: List<Long>): Intent? =
+        fileOps.buildShareIntent(videoItemIds)
+
     /**
      * On ViewModel clear (page leave / fragment destroy), commit any pending deferred
      * hard delete so it is never silently lost.
@@ -474,6 +474,7 @@ class BrowserViewModel @Inject constructor(
     companion object {
         private const val TAG = "BrowserViewModel"
         private const val CURRENT_FOLDER_KEY = "browserCurrentFolder"
+        private const val SCROLL_POSITION_LIMIT = 100
         private const val SCROLL_POS_KEY = "browserScrollPositions"
     }
 }
