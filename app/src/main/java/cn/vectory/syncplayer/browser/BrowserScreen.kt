@@ -1,17 +1,21 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package cn.vectory.syncplayer.browser
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -30,16 +34,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import cn.vectory.syncplayer.ui.components.showTrashUndoSnackbar
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.vectory.syncplayer.R
-import cn.vectory.syncplayer.ui.glass.glassCanvas
-import cn.vectory.syncplayer.ui.glass.glassSource
-import cn.vectory.syncplayer.ui.glass.rememberGlassSource
+import cn.vectory.syncplayer.ui.glass.GlassScaffold
+import cn.vectory.syncplayer.ui.glass.GlassAlertDialog
+import cn.vectory.syncplayer.ui.glass.currentGlassSource
 import cn.vectory.syncplayer.data.model.BrowseItem
 import cn.vectory.syncplayer.ui.components.FullScreenError
 import cn.vectory.syncplayer.ui.components.DirectoryTreeDialog
@@ -181,14 +192,35 @@ fun BrowserScreen(
         if (isCurrent) browseItems else emptyList(), isCurrent, folder, browseMode, filters
     )
     BackHandler(enabled = selection.active) { selection.clear() }
-    val glassSource = rememberGlassSource()
-    Scaffold(
-        bottomBar = { selection.Bar(snackbarHostState, glassSource) },
+    var barsVisible by remember(folder) { mutableStateOf(true) }
+    val barsPinned = selection.active || showSortMenu || showContextMenu != null ||
+        showFolderContextMenu != null || showDirectoryTree
+    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
+    val density = LocalDensity.current
+    val bottomInset = WindowInsets.safeDrawing.union(WindowInsets.ime).getBottom(density)
+    LaunchedEffect(
+        barsPinned, browseItems, isCurrent, startup, contentSubscriptionFailed, emptyContentError,
+        viewMode, gridColumns, viewportSize, bottomInset,
+    ) { barsVisible = true }
+    val scrollConnection = remember(folder, barsPinned) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (!barsPinned) {
+                    if (consumed.y < -0.5f) barsVisible = false
+                    if (consumed.y > 0.5f || available.y > 0.5f) barsVisible = true
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    GlassScaffold(
+        modifier = Modifier.onSizeChanged { viewportSize = it }.nestedScroll(scrollConnection),
+        topBarVisible = barsVisible || barsPinned,
+        bottomBar = { selection.Bar(snackbarHostState, currentGlassSource()) },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             Column {
                 BrowserTopBar(
-                    source = glassSource,
                     folder = folder,
                     currentRelationId = currentRelationId,
                     starFilterActive = filtering,
@@ -253,7 +285,7 @@ fun BrowserScreen(
             }
         }
     ) { paddingValues ->
-        Box(Modifier.fillMaxSize().glassSource(glassSource).glassCanvas()) content@{
+        Box(Modifier.fillMaxSize()) content@{
             if (startup == SubscriptionState.Failed || contentSubscriptionFailed) {
                 FullScreenError(
                     message = stringResource(R.string.subscription_load_failed),
@@ -487,7 +519,7 @@ fun BrowserScreen(
         }
         val result = directoryTree
         if (result == DirectoryQueryResult.Failed) {
-            AlertDialog(
+            GlassAlertDialog(
                 onDismissRequest = { showDirectoryTree = false },
                 title = { Text(stringResource(R.string.browser_select_directory)) },
                 text = { Text(stringResource(R.string.subscription_load_failed)) },

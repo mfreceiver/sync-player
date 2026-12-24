@@ -28,6 +28,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import cn.vectory.syncplayer.provider.MediaUris
 import cn.vectory.syncplayer.ui.components.FolderIcon
+import cn.vectory.syncplayer.ui.glass.GlassTokens
 import cn.vectory.syncplayer.ui.glass.GlassRole
 import cn.vectory.syncplayer.ui.glass.glassSurface
 import coil.compose.AsyncImage
@@ -48,7 +49,7 @@ internal fun FolderGridItem(
 ) {
     Column(
         modifier = modifier
-            .glassSurface(GlassRole.Card, 12.dp)
+            .glassSurface(GlassRole.Card, GlassTokens.cardRadius)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
@@ -59,7 +60,7 @@ internal fun FolderGridItem(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(4f / 3f)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)),
             contentAlignment = Alignment.Center
         ) {
             if (videoItemIds.isNotEmpty()) {

@@ -46,11 +46,8 @@ import cn.vectory.syncplayer.ui.util.buildImageMetadataLine
 import cn.vectory.syncplayer.ui.util.isVideoFile
 import cn.vectory.syncplayer.ui.util.isImageFile
 import cn.vectory.syncplayer.R
-import cn.vectory.syncplayer.ui.glass.GlassRole
-import cn.vectory.syncplayer.ui.glass.glassCanvas
-import cn.vectory.syncplayer.ui.glass.glassSource
-import cn.vectory.syncplayer.ui.glass.glassSurface
-import cn.vectory.syncplayer.ui.glass.rememberGlassSource
+import cn.vectory.syncplayer.ui.glass.GlassScaffold
+import cn.vectory.syncplayer.ui.glass.currentGlassSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collect
@@ -197,16 +194,13 @@ fun SearchScreen(
     )
     val leave: () -> Unit = { if (selection.active) selection.clear() else onBack() }
     BackHandler(onBack = leave)
-    val glassSource = rememberGlassSource()
 
-    Scaffold(
-        modifier = Modifier.imePadding(),
-        bottomBar = { selection.Bar(snackbarHostState, glassSource) },
+    GlassScaffold(
+        bottomBar = { selection.Bar(snackbarHostState, currentGlassSource()) },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                    .glassSurface(GlassRole.Floating, 24.dp, glassSource),
+                windowInsets = WindowInsets(0),
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 navigationIcon = {
                     IconButton(onClick = leave) {
@@ -223,7 +217,7 @@ fun SearchScreen(
             )
         }
     ) { paddingValues ->
-        Box(Modifier.fillMaxSize().glassSource(glassSource).glassCanvas()) {
+        Box(Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize().verticalScrollbar(listState),

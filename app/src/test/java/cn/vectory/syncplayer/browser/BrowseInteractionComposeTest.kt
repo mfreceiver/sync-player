@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -130,7 +131,7 @@ class BrowseInteractionComposeTest {
         compose.onNodeWithTag("share_failure").assertIsDisplayed()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         assertEquals(0, menuDismissed)
-        compose.onNodeWithText(realContext.getString(R.string.context_share)).performClick()
+        compose.onNodeWithText(realContext.getString(R.string.context_share)).assertIsFocused().performClick()
         compose.waitForIdle()
         coVerify(exactly = 2) { actions.buildShareIntent(7L) }
     }

@@ -30,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -46,6 +45,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.vectory.syncplayer.R
+import cn.vectory.syncplayer.ui.glass.GlassRole
+import cn.vectory.syncplayer.ui.glass.GlassTokens
+import cn.vectory.syncplayer.ui.glass.glassSurface
 import cn.vectory.syncplayer.provider.MediaUris
 import cn.vectory.syncplayer.ui.theme.LocalExtendedColors
 import cn.vectory.syncplayer.ui.theme.ThumbnailPlaceholder
@@ -95,7 +97,7 @@ internal fun VideoGridItem(
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .glassSurface(GlassRole.Card, GlassTokens.cardRadius)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick

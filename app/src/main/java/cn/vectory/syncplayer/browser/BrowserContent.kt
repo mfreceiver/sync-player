@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -70,6 +71,9 @@ import cn.vectory.syncplayer.ui.components.FileStatusIcon
 import cn.vectory.syncplayer.ui.components.FolderIcon
 import cn.vectory.syncplayer.ui.components.gridVerticalScrollbar
 import cn.vectory.syncplayer.ui.components.staggeredGridVerticalScrollbar
+import cn.vectory.syncplayer.ui.glass.GlassRole
+import cn.vectory.syncplayer.ui.glass.GlassTokens
+import cn.vectory.syncplayer.ui.glass.glassSurface
 import cn.vectory.syncplayer.ui.components.verticalScrollbar
 import cn.vectory.syncplayer.ui.util.buildImageMetadataLine
 import cn.vectory.syncplayer.ui.util.buildMetadataLineWithoutExtension
@@ -978,6 +982,8 @@ private fun FolderItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .glassSurface(GlassRole.Card, GlassTokens.cardRadius)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
@@ -1031,6 +1037,8 @@ private fun FileItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .glassSurface(GlassRole.Card, GlassTokens.cardRadius)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick

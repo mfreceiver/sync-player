@@ -10,6 +10,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -24,6 +26,8 @@ import cn.vectory.syncplayer.R
 import cn.vectory.syncplayer.ui.util.SharePreparation
 import cn.vectory.syncplayer.data.model.BrowseItem
 import cn.vectory.syncplayer.data.model.FolderStats
+import cn.vectory.syncplayer.ui.glass.GlassAlertDialog
+import cn.vectory.syncplayer.ui.glass.GlassTokens
 import cn.vectory.syncplayer.ui.glass.GlassRole
 import cn.vectory.syncplayer.ui.glass.glassSurface
 import java.util.Locale
@@ -135,11 +139,15 @@ fun FileContextMenuDialog(
     var shareFailed by remember(item) { mutableStateOf(false) }
     val sharePreparation = remember(item) { SharePreparation() }
     val shareScope = rememberCoroutineScope()
+    val shareFocus = remember(item) { FocusRequester() }
+    LaunchedEffect(shareFailed, sharePreparation.busy) {
+        if (shareFailed && !sharePreparation.busy) shareFocus.requestFocus()
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.Transparent) {
-        Column(Modifier.fillMaxWidth().glassSurface(GlassRole.Modal, 28.dp)
+        Column(Modifier.fillMaxWidth().glassSurface(GlassRole.Modal, GlassTokens.modalRadius)
             .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             FileMenuTitle(item.name)
-            TextButton(modifier = Modifier.fillMaxWidth(), enabled = !sharePreparation.busy, onClick = {
+            TextButton(modifier = Modifier.fillMaxWidth().focusRequester(shareFocus), enabled = !sharePreparation.busy, onClick = {
                 val id = item.videoItemId
                 shareFailed = false
                 sharePreparation.start(shareScope, onFailure = {
@@ -161,11 +169,7 @@ fun FileContextMenuDialog(
                     onDismiss()
                 }) { Text(stringResource(if (item.isTrashed) R.string.context_restore else R.string.context_trash)) }
             }
-            if (removal.ownership == RemovalOwnership.Unknown) {
-                TextButton(enabled = false, onClick = {}, modifier = Modifier.testTag(MANUAL_REMOVAL_ACTION_TAG)) {
-                    Text(stringResource(R.string.removal_verify_scope))
-                }
-            }
+            FileRemovalUnknownButton(removal.ownership == RemovalOwnership.Unknown)
             if (removal.ownership == RemovalOwnership.Standalone) {
                 HorizontalDivider()
                 TextButton(modifier = Modifier.fillMaxWidth().testTag(MANUAL_REMOVAL_ACTION_TAG), onClick = {
@@ -186,6 +190,15 @@ fun FileContextMenuDialog(
         }
     }
     if (showInfo) FileInfoDialog(item) { showInfo = false }
+}
+
+@Composable
+private fun FileRemovalUnknownButton(show: Boolean) {
+    if (show) {
+        TextButton(enabled = false, onClick = {}, modifier = Modifier.testTag(MANUAL_REMOVAL_ACTION_TAG)) {
+            Text(stringResource(R.string.removal_verify_scope))
+        }
+    }
 }
 
 @Composable
@@ -217,9 +230,7 @@ private fun ShareFailureMessage(shareFailed: Boolean) {
 
 @Composable
 private fun FileInfoDialog(item: BrowseItem, onDismiss: () -> Unit) {
-    AlertDialog(
-        modifier = Modifier.glassSurface(GlassRole.Modal, 28.dp),
-        containerColor = Color.Transparent,
+    GlassAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.browser_file_info)) },
         text = { Column { Text(item.name); Text(item.relativePath); Text(formatFileSize(item.fileSize)) } },
@@ -241,11 +252,11 @@ fun FolderContextMenuDialog(
     if (removal.inSyncRoot) {
         Dialog(onDismissRequest = onDismiss) {
             Card(
-                modifier = Modifier.widthIn(max = 280.dp).glassSurface(GlassRole.Modal, 16.dp),
-                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.widthIn(max = 280.dp).glassSurface(GlassRole.Modal, GlassTokens.modalRadius),
+                shape = RoundedCornerShape(GlassTokens.modalRadius),
                 colors = CardDefaults.cardColors(containerColor = Color.Transparent)
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                     Text(text = item.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(12.dp))
                     var stats by remember { mutableStateOf<FolderStats?>(null) }
@@ -317,9 +328,7 @@ fun FolderContextMenuDialog(
                 stringResource(R.string.removal_prepare_failed)
             else -> null
         }
-        AlertDialog(
-            modifier = Modifier.glassSurface(GlassRole.Modal, 28.dp),
-            containerColor = Color.Transparent,
+        GlassAlertDialog(
             onDismissRequest = onDismiss,
             title = { Text(item.name) },
             text = detail?.let { { Text(it) } },

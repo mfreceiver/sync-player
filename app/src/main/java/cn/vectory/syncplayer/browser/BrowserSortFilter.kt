@@ -1,8 +1,11 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package cn.vectory.syncplayer.browser
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -38,9 +41,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cn.vectory.syncplayer.R
+import cn.vectory.syncplayer.ui.glass.GlassDropdownMenu
 
 /**
  * The sort/filter/view-mode dropdown shown from the browser top bar.
@@ -64,7 +69,7 @@ internal fun SortFilterDropdown(
     onGridColumnsChange: (Int) -> Unit,
     folder: String
 ) {
-    androidx.compose.material3.DropdownMenu(
+    GlassDropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
         modifier = Modifier.widthIn(max = 260.dp)
@@ -107,7 +112,7 @@ private fun SortSection(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 4.dp)
     )
-    Row(
+    FlowRow(
         modifier = Modifier.padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -189,7 +194,7 @@ private fun BrowseModeSection(
     onDismiss: () -> Unit
 ) {
     SectionLabel(stringResource(R.string.browser_browse))
-    Row(
+    FlowRow(
         modifier = Modifier.padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -213,7 +218,7 @@ private fun ViewModeSection(
     onDismiss: () -> Unit
 ) {
     SectionLabel(stringResource(R.string.browser_view))
-    Row(
+    FlowRow(
         modifier = Modifier.padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -256,7 +261,7 @@ private fun GridColumnsSection(
     gridColumns: Int,
     onGridColumnsChange: (Int) -> Unit
 ) {
-    Row(
+    FlowRow(
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -280,8 +285,8 @@ internal fun IconOptionChip(
 ) {
     Surface(
         modifier = modifier
-            .size(40.dp)
-            .semantics { this.contentDescription = contentDescription },
+            .size(48.dp)
+            .semantics { this.contentDescription = contentDescription; this.selected = selected },
         shape = RoundedCornerShape(8.dp),
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
         contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -327,13 +332,13 @@ internal fun GridColumnChip(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = modifier,
+        modifier = modifier.semantics { this.selected = selected },
         shape = RoundedCornerShape(8.dp),
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
         contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
         onClick = onClick
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(28.dp)) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,

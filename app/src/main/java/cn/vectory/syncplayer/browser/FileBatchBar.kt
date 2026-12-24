@@ -3,12 +3,18 @@ package cn.vectory.syncplayer.browser
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,10 +37,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cn.vectory.syncplayer.R
 import cn.vectory.syncplayer.ui.util.SharePreparation
+import cn.vectory.syncplayer.ui.glass.GlassAlertDialog
 import cn.vectory.syncplayer.ui.glass.GlassRole
 import cn.vectory.syncplayer.ui.glass.GlassSource
 import cn.vectory.syncplayer.ui.glass.glassSurface
-import androidx.compose.ui.graphics.Color
 import cn.vectory.syncplayer.data.repository.SyncRelationRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -98,6 +104,7 @@ internal class FileBatchViewModel @Inject constructor(
 
 private data class PendingFileBatch(val action: FileBatchAction, val ids: Set<Long>, val selection: Set<Long>)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FileBatchBar(
     selected: Set<Long>,
@@ -125,8 +132,10 @@ internal fun FileBatchBar(
         }
     }
     val enabled = !state.busy && !sharePreparation.busy && outcome == null && pending == null
-    Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 4.dp)
-        .glassSurface(GlassRole.Floating, 24.dp, source)) {
+    Column(modifier = Modifier.fillMaxWidth().windowInsetsPadding(
+        WindowInsets.safeDrawing.union(WindowInsets.ime).only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+    ).padding(horizontal = 12.dp, vertical = 4.dp)
+        .glassSurface(GlassRole.Floating, 30.dp, source)) {
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -216,9 +225,7 @@ private fun BatchDialogs(
             FileBatchAction.Trash -> stringResource(R.string.file_batch_confirm_trash, request.ids.size)
             FileBatchAction.Restore -> stringResource(R.string.file_batch_confirm_restore, request.ids.size)
         }
-        AlertDialog(
-            modifier = Modifier.glassSurface(GlassRole.Modal, 28.dp),
-            containerColor = Color.Transparent,
+        GlassAlertDialog(
             onDismissRequest = { resolve(null) },
             title = { Text(stringResource(R.string.file_batch_confirm_title)) },
             text = { Text(description) },
@@ -231,9 +238,7 @@ private fun BatchDialogs(
         )
     }
     if (outcome != null && outcome.failed.isNotEmpty()) {
-        AlertDialog(
-            modifier = Modifier.glassSurface(GlassRole.Modal, 28.dp),
-            containerColor = Color.Transparent,
+        GlassAlertDialog(
             onDismissRequest = dismissOutcome,
             title = { Text(stringResource(R.string.file_batch_failure_title)) },
             text = { Text(stringResource(R.string.file_batch_failure, outcome.failed.size)) },
