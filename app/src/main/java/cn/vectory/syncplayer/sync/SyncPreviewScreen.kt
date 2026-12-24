@@ -4,7 +4,15 @@ import androidx.activity.compose.BackHandler
 import cn.vectory.syncplayer.domain.sync.SyncErrorCode
 import cn.vectory.syncplayer.domain.sync.SyncRunOutcome
 import cn.vectory.syncplayer.ui.util.formatFileSize
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -27,11 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.vectory.syncplayer.R
-import cn.vectory.syncplayer.data.model.ActiveDownload
 import cn.vectory.syncplayer.data.model.SyncAction
 import cn.vectory.syncplayer.data.model.SyncActionType
-import cn.vectory.syncplayer.data.model.SyncPhase
-import cn.vectory.syncplayer.data.model.SyncProgress
 import cn.vectory.syncplayer.data.repository.HostFingerprint
 import cn.vectory.syncplayer.ui.glass.GlassScaffold
 import cn.vectory.syncplayer.ui.glass.GlassRole
@@ -44,7 +49,6 @@ import cn.vectory.syncplayer.ui.components.DetailCard
 import cn.vectory.syncplayer.ui.components.ErrorBanner
 import cn.vectory.syncplayer.ui.components.FullScreenError
 import cn.vectory.syncplayer.ui.util.groupSha256Fingerprint
-import kotlinx.coroutines.flow.StateFlow
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -58,8 +62,6 @@ import java.util.Locale
  * 合并计划（ADR-049）：不再区分下载/删除两个 Tab —— 一次扫描的三组动作
  * （两端永久删除 / 移除本机副本 / 下载）同列展示、整份提交，
  * 由引擎按「先删后传」的顺序在一个运行里执行。
- *
- *  - 仅状态驱动适配 + 确认对话框；复用既有组件与样式，不做视觉重设计。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -174,16 +176,7 @@ fun SyncPreviewScreen(
     ) { paddingValues ->
         Box(Modifier.fillMaxSize()) {
             when (val s = state) {
-                is SyncPreviewState.Scanning -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(paddingValues),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator()
-                    }
-                }
+                is SyncPreviewState.Scanning -> SyncWaiting(paddingValues, R.string.sync_notif_private_scanning)
                 is SyncPreviewState.ScanFailed -> {
                     FullScreenError(
                         message = s.issue.code?.let { stringResource(syncPreviewErrorResource(it)) }
@@ -313,16 +306,7 @@ fun SyncPreviewScreen(
                         }
                     }
                 }
-                is SyncPreviewState.Submitting -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(paddingValues),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator()
-                    }
-                }
+                is SyncPreviewState.Submitting -> SyncWaiting(paddingValues, R.string.sync_preview_preparing)
             }
         }
     }
@@ -384,42 +368,73 @@ internal fun SyncPreviewActions(
     if (state is SyncPreviewState.ScanFailed || state is SyncPreviewState.Submitting ||
         state is SyncPreviewState.Cancelling
     ) return
-    Box(
-        Modifier.fillMaxWidth().windowInsetsPadding(
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().windowInsetsPadding(
             WindowInsets.safeDrawing.union(WindowInsets.ime)
                 .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
-        ).padding(horizontal = GlassTokens.gutter, vertical = GlassTokens.gap)
-            .glassSurface(GlassRole.Floating, GlassTokens.islandRadius, currentGlassSource())
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+        ).padding(horizontal = GlassTokens.gutter, vertical = GlassTokens.gap),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            when (state) {
-                is SyncPreviewState.Running, is SyncPreviewState.Scanning -> {
-                    Button(onClick = onStop) { Text(stringResource(R.string.common_stop)) }
-                }
-                is SyncPreviewState.Ready -> {
-                    TextButton(onClick = onScan) { Text(stringResource(R.string.sync_preview_rescan)) }
-                    Button(
-                        onClick = onExecute,
-                        enabled = !state.summary.isEmpty,
-                        colors = if (state.summary.permanentCount > 0) {
-                            ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                        } else {
-                            ButtonDefaults.buttonColors()
-                        },
-                    ) { Text(stringResource(executeLabel(state.summary))) }
-                }
-                SyncPreviewState.Idle -> Button(onClick = onScan) { Text(stringResource(R.string.sync_preview_button)) }
-                else -> {
-                    TextButton(onClick = onBack) { Text(stringResource(R.string.sync_preview_done)) }
-                    Button(onClick = onScan) { Text(stringResource(R.string.sync_preview_rescan)) }
-                }
+        when (state) {
+            is SyncPreviewState.Running, is SyncPreviewState.Scanning ->
+                SyncGlassAction(R.string.common_stop, Icons.Default.Stop, onStop, danger = true)
+            is SyncPreviewState.Ready -> {
+                SyncGlassAction(R.string.sync_preview_rescan, Icons.Default.Refresh, onScan, secondary = true)
+                val permanent = state.summary.permanentCount > 0
+                SyncGlassAction(
+                    executeLabel(state.summary),
+                    if (permanent) Icons.Default.DeleteForever else Icons.Default.Sync,
+                    onExecute, danger = permanent, enabled = !state.summary.isEmpty,
+                )
+            }
+            SyncPreviewState.Idle -> SyncGlassAction(R.string.sync_preview_button, Icons.Default.Search, onScan)
+            else -> {
+                SyncGlassAction(R.string.sync_preview_done, Icons.Default.Check, onBack, secondary = true)
+                SyncGlassAction(R.string.sync_preview_rescan, Icons.Default.Refresh, onScan)
             }
         }
+    }
+}
+
+@Composable
+private fun SyncGlassAction(
+    label: Int,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    danger: Boolean = false,
+    secondary: Boolean = false,
+    enabled: Boolean = true,
+) {
+    val colors = MaterialTheme.colorScheme
+    val ink = when {
+        !enabled -> colors.onSurface.copy(alpha = .38f)
+        danger -> colors.error
+        secondary -> colors.onSurface
+        else -> colors.primary
+    }
+    val accent = if (secondary || !enabled) Color.Transparent else ink.copy(alpha = .14f)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) .95f else 1f, label = "syncActionPress")
+    val sheen = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = .35f),
+        .45f to Color.Transparent,
+        .85f to accent,
+        1f to Color.White.copy(alpha = .16f),
+    )
+    Row(
+        modifier = Modifier.widthIn(min = 120.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .glassSurface(GlassRole.Floating, GlassTokens.islandRadius, currentGlassSource(), accent)
+            .background(sheen)
+            .clickable(enabled = enabled, role = Role.Button, interactionSource = interaction, onClick = onClick)
+            .heightIn(min = 56.dp).padding(horizontal = 22.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+    ) {
+        Icon(icon, null, tint = ink, modifier = Modifier.size(22.dp))
+        Text(stringResource(label), color = ink, style = MaterialTheme.typography.titleMedium)
     }
 }
 
@@ -476,58 +491,6 @@ private fun scanIssueMessage(kind: SyncPreviewIssue): String = when (kind) {
     SyncPreviewIssue.SCAN_INCOMPLETE -> stringResource(R.string.sync_preview_issue_scan_incomplete)
     SyncPreviewIssue.STORAGE -> stringResource(R.string.sync_preview_issue_storage)
     SyncPreviewIssue.UNKNOWN -> stringResource(R.string.sync_preview_issue_unknown)
-}
-
-/**
- * 运行/取消中的内容。[progress] 以 StateFlow 传入并在本 Composable 内订阅：
- * 高频进度只重组这一块，不重组 [SyncPreviewScreen] 顶层。
- *
- * 下载（DOWNLOADING）与删除（DELETING）阶段渲染进度卡：删除阶段只有文件计数、没有字节进度，
- * 卡片显示阶段标签而不是字节行。其余准备阶段显示不定进度 + 阶段文案。
- * 停止中（[stopping]）一律回到不定进度 + 停止文案，不渲染进度卡：停止优先于阶段，
- * 两个阶段的收尾期间表现一致。
- */
-@Composable
-internal fun RunningContent(
-    progress: StateFlow<SyncProgress>,
-    paddingValues: PaddingValues,
-    stopping: Boolean = false
-) {
-    val snapshot by progress.collectAsStateWithLifecycle()
-    val deleting = snapshot.phase == SyncPhase.DELETING
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(paddingValues),
-        contentAlignment = Alignment.Center
-    ) {
-        if (!stopping && (snapshot.phase == SyncPhase.DOWNLOADING || deleting)) {
-            SyncProgressCard(
-                completedFiles = snapshot.completedFiles,
-                totalFiles = snapshot.totalFiles,
-                transferredBytes = snapshot.transferredBytes,
-                totalBytes = snapshot.totalBytes,
-                activeDownloads = snapshot.activeDownloads,
-                speedBytesPerSec = snapshot.speedBytesPerSec,
-                stageLabel = if (deleting) stringResource(R.string.sync_preview_deleting) else null,
-                showBytes = !deleting
-            )
-        } else {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                CircularProgressIndicator()
-                Text(
-                    text = stringResource(
-                        if (stopping) R.string.sync_preview_stopping else R.string.sync_preview_preparing
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
 }
 
 @Composable
@@ -816,136 +779,4 @@ internal fun SyncActionItem(
             )
         }
     )
-}
-
-@Composable
-private fun SyncProgressCard(
-    completedFiles: Int,
-    totalFiles: Int,
-    transferredBytes: Long,
-    totalBytes: Long,
-    activeDownloads: List<ActiveDownload>,
-    speedBytesPerSec: Long = 0,
-    stageLabel: String? = null,
-    showBytes: Boolean = true
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(16.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (stageLabel != null) {
-                Text(
-                    text = stageLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            val overallProgress = if (totalFiles > 0) completedFiles.toFloat() / totalFiles else 0f
-            LinearProgressIndicator(
-                progress = { overallProgress },
-                modifier = Modifier.fillMaxWidth(),
-                gapSize = 0.dp,
-                drawStopIndicator = {}
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                val remaining = totalFiles - completedFiles
-                Text(
-                    text = stringResource(R.string.sync_preview_completed_files, completedFiles, totalFiles),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = stringResource(R.string.sync_preview_remaining, remaining),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            if (showBytes) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "${formatFileSize(transferredBytes)} / ${formatFileSize(totalBytes)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (totalBytes > 0) {
-                        Text(
-                            text = "%.0f%%".format(transferredBytes.toDouble() / totalBytes * 100),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            if (activeDownloads.isNotEmpty()) {
-                HorizontalDivider()
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.sync_preview_downloading, activeDownloads.size),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    if (speedBytesPerSec > 0) {
-                        Text(
-                            text = "${formatSpeed(speedBytesPerSec)}/s",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                activeDownloads.forEach { download ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            progress = { download.progress },
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp
-                        )
-                        Text(
-                            text = download.fileName,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (download.progress > 0) {
-                            Text(
-                                text = "%.0f%%".format(download.progress * 100),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun formatSpeed(bytesPerSec: Long): String = when {
-    bytesPerSec >= 1024L * 1024 * 1024 -> "%.1fGB".format(bytesPerSec / (1024.0 * 1024 * 1024))
-    bytesPerSec >= 1024L * 1024 -> "%.1fMB".format(bytesPerSec / (1024.0 * 1024))
-    bytesPerSec >= 1024L -> "%.0fKB".format(bytesPerSec / 1024.0)
-    else -> "${bytesPerSec}B"
 }

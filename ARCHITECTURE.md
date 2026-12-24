@@ -60,9 +60,9 @@
 | `domain` | `domain.**` |
 | `data` / `storage` | `data.**` / `storage.**`（含 `storage.volume`——现为叶子，只含 `FileVolume` / `MediaVolume`；`MediaVolumeRegistry` / `VolumeResolver` 在 `storage/`） |
 | `crypto` / `provider` | `crypto.**` / `provider.**` |
-| `sync_usecase` | `sync.**` 中除 `SyncPreviewScreen.kt`、`SyncPreviewViewModel.kt`、`HostFingerprintViewModel.kt`、`sync/smb`、`sync/sftp`、`DualVolumeSyncStoragePort` 以外的全部；四个 sync 组件都不得引用 `app_root`——sync 不命名 Activity，后台入口的 PendingIntent 经 `sync/SyncContentIntentFactory.kt` 契约取得，接线在 `di`（ADR-016） |
+| `sync_usecase` | `sync.**` 中除 `SyncPreviewScreen.kt`、`SyncRunningContent.kt`、`SyncPreviewViewModel.kt`、`HostFingerprintViewModel.kt`、`sync/smb`、`sync/sftp`、`DualVolumeSyncStoragePort` 以外的全部；四个 sync 组件都不得引用 `app_root`——sync 不命名 Activity，后台入口的 PendingIntent 经 `sync/SyncContentIntentFactory.kt` 契约取得，接线在 `di`（ADR-016） |
 | `sync_port_impl` / `adapter_remote` | `sync/DualVolumeSyncStoragePort.kt`（端口契约 `SyncStoragePort.kt`、`StorageExceptionTranslatingSink.kt` 归 `sync_usecase`；`RemoteFileClientFactory` 是只含契约的 `fun interface`，构造在 `di/SyncModule.kt`；`LegacySyncStoragePort` 已降级为测试源集替身，位于 `app/src/test`）/ `sync.smb.**`、`sync.sftp.**` |
-| `sync_ui` | `sync/SyncPreviewScreen.kt`、`sync/SyncPreviewViewModel.kt`、`sync/HostFingerprintViewModel.kt` |
+| `sync_ui` | `sync/SyncPreviewScreen.kt`、`sync/SyncRunningContent.kt`、`sync/SyncPreviewViewModel.kt`、`sync/HostFingerprintViewModel.kt` |
 | `ui` | `ui.**`（`glass` 依赖 `theme` 的颜色令牌和外观设置；`components` / `theme` / `util` / `state`——`state` 放跨功能共享的订阅助手与 `ErrorEvent`；`util.MediaShareBuilder` 承载 Android Intent 分享契约，实现在 browser、由 di 绑定；`components` 只放无业务类型的通用组件，如带一次性返回守卫的 `NavigatingBackTopBar`、只提供容器的 `DetailCard`） |
 | `navigation` / `di` | `navigation.**`（`AppNavHost`、`QueueNavigationCoordinator`、`QueueSnapshotStore`、`Route`；只做协调，不含队列契约本体）/ `di.**` |
 | 功能包 | `browser.**`（含 `ItemContextMenu` 与网格项 `FolderGridItem` / `VideoGridItem` / `Thumbnail`）/ `player.**`（含 `player.preview`）/ `imageviewer.**` / `settings.**` |

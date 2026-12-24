@@ -46,7 +46,7 @@ BASELINE_RELPATH = "scripts/arch_baseline.json"
 GENERATED_SYMBOLS = {"R", "BuildConfig"}
 LEGACY_PORT = "LegacySyncStoragePort"
 DUAL_VOLUME_PORT = "DualVolumeSyncStoragePort"
-SYNC_UI_STEMS = {"SyncPreviewScreen", "SyncPreviewViewModel", "HostFingerprintViewModel"}
+SYNC_UI_STEMS = {"SyncPreviewScreen", "SyncRunningContent", "SyncPreviewViewModel", "HostFingerprintViewModel"}
 SCREEN_PROGRESS_FILES = {"sync/SyncPreviewScreen.kt": "SyncPreviewScreen"}
 
 FEATURE_COMPONENTS = ("browser", "player", "imageviewer", "settings")

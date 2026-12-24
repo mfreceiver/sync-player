@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import cn.vectory.syncplayer.NoOpTestApp
+import cn.vectory.syncplayer.data.model.ActiveDownload
 import cn.vectory.syncplayer.data.model.SyncPhase
 import cn.vectory.syncplayer.data.model.SyncProgress
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * 进度订阅位于 [RunningContent] 内部：向传入的 StateFlow 发新值，渲染出的百分比必须跟着变。
@@ -30,6 +32,24 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], application = NoOpTestApp::class)
 class SyncRunningContentComposeTest {
     @get:Rule val composeRule = createComposeRule()
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w360dp-h800dp-mdpi")
+    fun progressStartsBelowHeaderAndCanScroll() {
+        val progress = MutableStateFlow(
+            SyncProgress(phase = SyncPhase.DOWNLOADING, totalFiles = 4, totalBytes = 100, transferredBytes = 25,
+                activeDownloads = listOf(ActiveDownload("sample.mp4")))
+        )
+        composeRule.setContent {
+            MaterialTheme { RunningContent(progress, PaddingValues(top = 80.dp, bottom = 72.dp)) }
+        }
+        val bounds = composeRule.onNodeWithText(percent(25, 100)).fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue("progress bounds $bounds", bounds.top in 80f..200f)
+        val first = composeRule.onNodeWithText("sample.mp4").fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue("first file $first", first.top in 80f..320f)
+        composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).assertExists()
+    }
 
     @Test
     fun runningContentRendersProgressValuesEmittedByTheFlow() {
