@@ -8,14 +8,10 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -44,7 +40,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import cn.vectory.syncplayer.ui.components.showTrashUndoSnackbar
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.vectory.syncplayer.R
@@ -219,70 +214,34 @@ fun BrowserScreen(
         bottomBar = { selection.Bar(snackbarHostState, currentGlassSource()) },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            Column {
-                BrowserTopBar(
-                    folder = folder,
-                    currentRelationId = currentRelationId,
-                    starFilterActive = filtering,
-                    onSelect = { if (selection.active) selection.clear() else selection.start() },
-                    onSettings = { if (selection.active) selection.clear() else onNavigateToPlaybackSettings() },
-                    onHome = { if (selection.active) selection.clear() else viewModel.setFolder("") },
-                    onTitleClick = { showDirectoryTree = true },
-                    onPathClick = viewModel::setFolder,
-                    onSync = { currentRelationId?.let(onNavigateToSyncPreview) },
-                    onSearch = onNavigateToSearch,
-                    onSortFilterClick = { showSortMenu = true },
-                    sortFilterDropdown = {
-                        SortFilterDropdown(
-                            expanded = showSortMenu,
-                            onDismiss = { showSortMenu = false },
-                            sortMode = sortMode,
-                            onSortChange = viewModel::setSortMode,
-                            filter = filter,
-                            onFilterChange = viewModel::setFilter,
-                            browseMode = browseMode,
-                            onBrowseModeChange = viewModel::setBrowseMode,
-                            viewMode = viewMode,
-                            onViewModeChange = viewModel::setViewMode,
-                            gridColumns = gridColumns,
-                            onGridColumnsChange = viewModel::setGridColumns,
-                            folder = folder
-                        )
-                    }
-                )
-                if (filtering) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val filterLabel = when (filter) {
-                            BrowserViewModel.BrowseFilter.ALL -> R.string.browser_filter_all
-                            BrowserViewModel.BrowseFilter.MEDIA_ONLY -> R.string.browser_filter_media_only
-                            BrowserViewModel.BrowseFilter.UNWATCHED -> R.string.browser_filter_unwatched
-                            BrowserViewModel.BrowseFilter.IN_PROGRESS -> R.string.browser_filter_in_progress
-                            BrowserViewModel.BrowseFilter.COMPLETED -> R.string.browser_filter_completed
-                            BrowserViewModel.BrowseFilter.TRASHED -> R.string.browser_filter_trashed
-                        }
-                        val starLabel = when (starFilterMode) {
-                            BrowserViewModel.StarFilterMode.OFF -> ""
-                            BrowserViewModel.StarFilterMode.EQ -> " = $starFilterValue ★"
-                            BrowserViewModel.StarFilterMode.GT -> " > $starFilterValue ★"
-                            BrowserViewModel.StarFilterMode.LT -> " < $starFilterValue ★"
-                        }
-                        Text(
-                            stringResource(
-                                R.string.browser_active_filters, stringResource(filterLabel),
-                                starLabel, hiddenByFilterCount,
-                            ),
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        TextButton(onClick = {
-                            viewModel.setFilter(BrowserViewModel.BrowseFilter.ALL)
-                        }) { Text(stringResource(R.string.browser_clear_filter)) }
-                    }
+            BrowserTopBar(
+                folder = folder,
+                currentRelationId = currentRelationId,
+                filterActive = filtering,
+                onSettings = { if (selection.active) selection.clear() else onNavigateToPlaybackSettings() },
+                onHome = { if (selection.active) selection.clear() else viewModel.setFolder("") },
+                onTitleClick = { showDirectoryTree = true },
+                onSync = { currentRelationId?.let(onNavigateToSyncPreview) },
+                onSearch = onNavigateToSearch,
+                onSortFilterClick = { showSortMenu = true },
+                sortFilterDropdown = {
+                    SortFilterDropdown(
+                        expanded = showSortMenu,
+                        onDismiss = { showSortMenu = false },
+                        sortMode = sortMode,
+                        onSortChange = viewModel::setSortMode,
+                        filter = filter,
+                        onFilterChange = viewModel::setFilter,
+                        browseMode = browseMode,
+                        onBrowseModeChange = viewModel::setBrowseMode,
+                        viewMode = viewMode,
+                        onViewModeChange = viewModel::setViewMode,
+                        gridColumns = gridColumns,
+                        onGridColumnsChange = viewModel::setGridColumns,
+                        folder = folder
+                    )
                 }
-            }
+            )
         }
     ) { paddingValues ->
         Box(Modifier.fillMaxSize()) content@{

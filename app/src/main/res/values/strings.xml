@@ -71,7 +71,6 @@
     <string name="browser_view">视图</string>
     <string name="browser_advanced_filter">高级筛选</string>
     <string name="browser_star_rating">星级</string>
-    <string name="browser_clear_filter">清除</string>
     <string name="browser_sort_filename">按文件名排序</string>
     <string name="browser_sort_duration">按时长排序</string>
     <string name="browser_sort_size">按大小排序</string>

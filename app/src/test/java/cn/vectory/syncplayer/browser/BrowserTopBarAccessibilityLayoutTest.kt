@@ -45,7 +45,7 @@ class BrowserTopBarAccessibilityLayoutTest {
             MaterialTheme {
                 Box(Modifier.width(411.dp)) {
                     GlassScaffold(topBar = {
-                        BrowserTopBar("", null, false, {}, {}, {}, {}, {}, {}, {}, {}, {})
+                        BrowserTopBar("", null, false, {}, {}, {}, {}, {}, {}, {})
                     }) { }
                 }
             }
@@ -53,7 +53,7 @@ class BrowserTopBarAccessibilityLayoutTest {
         val navigation = compose.onNode(
             hasContentDescription(context.getString(R.string.browser_settings)) and hasClickAction(),
         ).fetchSemanticsNode().touchBoundsInRoot
-        listOf(R.string.browser_select_files, R.string.browser_search, R.string.browser_sort_filter).forEach {
+        listOf(R.string.browser_search, R.string.browser_sort_filter).forEach {
             val action = compose.onNode(hasContentDescription(context.getString(it)) and hasClickAction())
                 .fetchSemanticsNode().touchBoundsInRoot
             assertTrue(
@@ -72,22 +72,25 @@ class BrowserTopBarAccessibilityLayoutTest {
                 MaterialTheme {
                     Box(Modifier.width(width.dp)) {
                         GlassScaffold(topBar = {
-                            BrowserTopBar("Folder with a long title", 1, false, {}, {}, {},
-                                { titleClicks++ }, {}, {}, {}, {}, {})
+                            BrowserTopBar("Parent/Folder with a long title", 1, true, {}, {},
+                                { titleClicks++ }, {}, {}, {}, {})
                         }) { }
                     }
                 }
             }
         }
+        compose.onNode(hasText("Parent")).assertDoesNotExist()
+        compose.onNode(hasContentDescription(context.getString(R.string.browser_select_files))).assertDoesNotExist()
         val title = compose.onAllNodes(hasText("Folder with a long title") and hasClickAction())[0]
         val titleBounds = title.fetchSemanticsNode().boundsInRoot
         val min = with(compose.density) { 48.dp.toPx() }
         assertTrue("title width ${titleBounds.width}", titleBounds.width >= min)
-        val targets = listOf(R.string.browser_root_dir, R.string.browser_select_files, R.string.browser_sync,
+        val targets = listOf(R.string.browser_root_dir, R.string.browser_sync,
             R.string.browser_search, R.string.browser_sort_filter).map {
             compose.onNode(hasContentDescription(context.getString(it)) and hasClickAction())
                 .fetchSemanticsNode().touchBoundsInRoot
         }
+        targets.forEach { assertTrue("single row", it.top == targets.first().top) }
         targets.forEach { assertTrue("target $it", it.width >= min && it.height >= min) }
         (targets + titleBounds).forEachIndexed { i, a ->
             (targets + titleBounds).drop(i + 1).forEach { b ->

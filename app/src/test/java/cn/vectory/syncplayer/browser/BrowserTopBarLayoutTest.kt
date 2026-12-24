@@ -30,8 +30,8 @@ class BrowserTopBarLayoutTest {
     @Composable private fun Bar() {
         BrowserTopBar(
             folder = "Folder ".repeat(30), currentRelationId = 1,
-            starFilterActive = false, onSelect = {}, onSettings = {}, onHome = {},
-            onTitleClick = {}, onPathClick = {}, onSync = {}, onSearch = {},
+            filterActive = false, onSettings = {}, onHome = {},
+            onTitleClick = {}, onSync = {}, onSearch = {},
             onSortFilterClick = {}, sortFilterDropdown = {},
         )
     }
