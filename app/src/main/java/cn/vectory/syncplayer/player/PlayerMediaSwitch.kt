@@ -27,15 +27,17 @@ internal fun PlayerMediaLoadEffects(
     exoPlayer: ExoPlayer,
     videoItemId: Long,
     videoItem: VideoItemEntity?,
+    canPrepare: Boolean,
     onBeforePrepare: () -> Unit,
     inForeground: () -> Boolean,
     session: PlayerSessionState,
 ) {
     LaunchedEffect(videoItemId) {
-        viewModel.loadVideo(videoItemId)
+        viewModel.loadInitialVideo(videoItemId)
     }
 
-    LaunchedEffect(videoItem) {
+    LaunchedEffect(videoItem, canPrepare) {
+        if (!canPrepare) return@LaunchedEffect
         val item = videoItem ?: return@LaunchedEffect
         onBeforePrepare()
         val mediaUri = MediaUris.mediaUri(item.id)

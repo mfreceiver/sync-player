@@ -68,7 +68,7 @@ internal fun createPlayerListener(
         override fun onPlaybackStateChanged(playbackState: Int) {
             val playerPos = exoPlayer.currentPosition.coerceAtLeast(0)
             val playerDur = exoPlayer.duration.coerceAtLeast(0)
-            viewModel.updatePlaybackProgress(playerPos, playerDur, videoId = session.currentMediaId.value)
+            session.currentMediaId.value?.let { viewModel.updatePlaybackProgress(playerPos, playerDur, videoId = it) }
             if (playbackState == Player.STATE_IDLE) seekCommitListener.terminate(playerPos)
 
             if (playbackState == Player.STATE_ENDED) {
@@ -77,11 +77,7 @@ internal fun createPlayerListener(
                     session.pendingAutoplay.value =
                         determineAutoplayAfterSwitch(MediaSwitchReason.EOF, exoPlayer.playWhenReady)
                     viewModel.updateAutoSwitchTime()
-                    viewModel.saveProgress(
-                        exoPlayer.currentPosition.coerceAtLeast(0),
-                        exoPlayer.duration.coerceAtLeast(0),
-                        videoId = session.currentMediaId.value,
-                    )
+                    session.currentMediaId.value?.let { viewModel.saveProgress(playerPos, playerDur, videoId = it) }
                     exoPlayer.pause()
                     viewModel.loadVideo(nextId)
                 } else {
@@ -111,11 +107,11 @@ internal fun createPlayerListener(
             if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
                 seekCommitListener.onPositionDiscontinuity(oldPosition, newPosition, reason)
             }
-            viewModel.updatePlaybackProgress(
-                newPosition.positionMs,
-                exoPlayer.duration.coerceAtLeast(0),
-                videoId = session.currentMediaId.value,
-            )
+            session.currentMediaId.value?.let { mediaId ->
+                viewModel.updatePlaybackProgress(
+                    newPosition.positionMs, exoPlayer.duration.coerceAtLeast(0), videoId = mediaId,
+                )
+            }
             // AND-064: keep the gesture-seek base in sync on any real seek —
             // the poller only writes it while playing, so a paused scrub/±10s
             // left a stale anchor for the next gesture. Skip while a gesture
@@ -194,12 +190,13 @@ internal fun PlayerProgressPollEffect(
                 if (!currentIsGestureSeeking && viewModel.seekPresentation.value.phase != SeekPhase.Settling) {
                     gestureView.currentPosition = playerPos
                 }
-                viewModel.updatePlaybackProgress(playerPos, playerDur, videoId = currentMediaId())
+                val mediaId = currentMediaId()
+                if (mediaId != null) viewModel.updatePlaybackProgress(playerPos, playerDur, videoId = mediaId)
 
                 val now = System.currentTimeMillis()
                 if (now - lastCheckpointMs >= 30_000L) {
                     lastCheckpointMs = now
-                    viewModel.saveProgress(playerPos, playerDur, videoId = currentMediaId())
+                    if (mediaId != null) viewModel.saveProgress(playerPos, playerDur, videoId = mediaId)
                 }
                 delay(200L)
             }
@@ -230,11 +227,13 @@ internal fun PlayerStopObserver(
                 // (recents swipe, screen-off interruptions). The
                 // composition's onDispose save may never run on those
                 // paths, and viewModelScope may already be cancelled.
-                viewModel.saveProgress(
-                    exoPlayer.currentPosition.coerceAtLeast(0),
-                    exoPlayer.duration.coerceAtLeast(0),
-                    videoId = currentMediaId()
-                )
+                currentMediaId()?.let { mediaId ->
+                    viewModel.saveProgress(
+                        exoPlayer.currentPosition.coerceAtLeast(0),
+                        exoPlayer.duration.coerceAtLeast(0),
+                        videoId = mediaId,
+                    )
+                }
             }
         }
         lifecycle.addObserver(observer)
@@ -278,11 +277,13 @@ internal fun PlayerWindowEffect(
             val restoreController = WindowCompat.getInsetsController(w, w.decorView)
             restoreController.show(WindowInsetsCompat.Type.systemBars())
             restoreController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-            viewModel.saveProgress(
-                exoPlayer.currentPosition,
-                exoPlayer.duration.coerceAtLeast(0),
-                videoId = currentMediaId(),
-            )
+            currentMediaId()?.let { mediaId ->
+                viewModel.saveProgress(
+                    exoPlayer.currentPosition,
+                    exoPlayer.duration.coerceAtLeast(0),
+                    videoId = mediaId,
+                )
+            }
             gestureView.getPlayerView().player = null
             exoPlayer.release()
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED

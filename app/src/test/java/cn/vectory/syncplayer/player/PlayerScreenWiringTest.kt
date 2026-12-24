@@ -144,6 +144,24 @@ class PlayerScreenWiringTest {
     }
 
     @Test
+    fun `failed switch on reentry never saves an unbound engine on stop or disposal`() {
+        uiState.value = uiState.value.copy(
+            videoItem = VideoItemEntity(id = 7L, relativePath = "dir/7.mp4", fileName = "7.mp4", fileSize = 1L),
+            loadFailure = 8L,
+        )
+        composeRule.waitForIdle()
+        verify(exactly = 0) { exoPlayer.prepare() }
+
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        verify(exactly = 1) { exoPlayer.pause() }
+        verify(exactly = 0) { viewModel.saveProgress(any(), any(), any()) }
+
+        composeRule.activityRule.scenario.close()
+        verify(exactly = 0) { viewModel.saveProgress(any(), any(), any()) }
+        verify(exactly = 1) { exoPlayer.release() }
+    }
+
+    @Test
     fun `EOF advances with autoplay forced on and records the auto switch time`() {
         val listener = screenListener()
         showVideo(7L)

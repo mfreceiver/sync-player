@@ -74,6 +74,8 @@ data class PlayerUiState(
     val isLongPressing: Boolean = false,
     val lastAutoSwitchTime: Long = 0L,
     val hasPlayerError: Boolean = false,
+    val loadFailure: Long? = null,
+    val isLoadingVideo: Boolean = false,
     val error: ErrorEvent? = null,
     // BUG-019: structured queue-exhaustion terminal — normal EOF semantics, not an
     // error (no ErrorEvent, no Context-derived copy). UI consumes it and exits.
@@ -369,8 +371,22 @@ class PlayerViewModel @Inject constructor(
     @Volatile
     private var inFlightSwitchGeneration: Long? = null
 
+    private var initialVideoId: Long? = null
+
+    fun loadInitialVideo(videoItemId: Long) {
+        if (initialVideoId != videoItemId) {
+            initialVideoId = videoItemId
+            loadVideo(videoItemId)
+        }
+    }
+
+    fun retryVideoLoad(expectedId: Long) {
+        if (_uiState.value.loadFailure == expectedId) loadVideo(expectedId)
+    }
+
     fun loadVideo(videoItemId: Long) {
         val generation = loadGeneration.incrementAndGet()   // 发起即占代
+        _uiState.update { it.copy(loadFailure = null, isLoadingVideo = true) }
         val isSameVideo = (videoItemId == _uiState.value.videoItem?.id && _uiState.value.videoItem != null)
 
         if (!isSameVideo) {
@@ -432,6 +448,7 @@ class PlayerViewModel @Inject constructor(
                     val effectiveGain = if (_uiState.value.volumeBalance && video.audioGainDb != null) gain else 0f
                     _uiState.update { it.copy(
                         videoItem = video,
+                        isLoadingVideo = false,
                         playbackRecord = record,
                         currentGainDb = effectiveGain,
                         duration = record?.duration ?: 0L,
@@ -456,7 +473,7 @@ class PlayerViewModel @Inject constructor(
                     // publish the structured terminal; the UI consumes it and exits. No
                     // ErrorEvent (this is normal EOF, not an error) and no Context-derived copy
                     // (i18n: structured state carries the semantics, UI layer owns wording).
-                    _uiState.update { it.copy(queueExhausted = true) }
+                    _uiState.update { it.copy(queueExhausted = true, isLoadingVideo = false) }
                     Log.w(TAG, "loadVideo: target gone and no later queue item exists")
                 }
             } catch (e: CancellationException) {
@@ -465,6 +482,9 @@ class PlayerViewModel @Inject constructor(
                 val gate = inFlightSwitchGeneration
                 if (gate != null && gate <= generation) {
                     inFlightSwitchGeneration = null
+                }
+                if (generation == loadGeneration.get()) {
+                    _uiState.update { it.copy(loadFailure = videoItemId, isLoadingVideo = false) }
                 }
                 Log.e(TAG, "Failed to load video: ${safeErrorDetail(e)}")
             } finally {

@@ -180,6 +180,7 @@ internal fun PlayerScreen(
         exoPlayer = exoPlayer,
         videoItemId = videoItemId,
         videoItem = uiState.videoItem,
+        canPrepare = !uiState.isLoadingVideo && uiState.loadFailure == null,
         onBeforePrepare = { seekCommitListener.resetForMedia() },
         inForeground = {
             val activityLifecycle = (activity as? ComponentActivity)?.lifecycle
@@ -274,7 +275,11 @@ internal fun PlayerScreen(
     // guard stays with the gesture NEXT caller, which is the only place that debounces.
     fun switchToVideo(targetId: Long, overlay: PlayerOverlay) {
         viewModel.showOverlay(overlay)
-        viewModel.saveProgress(exoPlayer.currentPosition.coerceAtLeast(0), exoPlayer.duration.coerceAtLeast(0), videoId = currentMediaId)
+        currentMediaId?.let { mediaId ->
+            viewModel.saveProgress(
+                exoPlayer.currentPosition.coerceAtLeast(0), exoPlayer.duration.coerceAtLeast(0), videoId = mediaId,
+            )
+        }
         pendingAutoplay = determineAutoplayAfterSwitch(MediaSwitchReason.MANUAL, exoPlayer.playWhenReady || pendingAutoplay)
         exoPlayer.pause()
         viewModel.loadVideo(targetId)
@@ -467,7 +472,14 @@ internal fun PlayerScreen(
             onStep = { seekBy(viewModel, exoPlayer, it) },
         )
 
-        if (uiState.hasPlayerError) {
+        uiState.loadFailure?.let { failedId ->
+            PlayerErrorOverlay(
+                onClose = { doExit() },
+                onRetry = { viewModel.retryVideoLoad(failedId) },
+            )
+        }
+
+        if (uiState.hasPlayerError && uiState.loadFailure == null) {
             PlayerErrorOverlay(
                 onClose = { viewModel.clearPlayerError() },
                 onRetry = {

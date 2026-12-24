@@ -82,6 +82,21 @@ class PlayerEngineListenerTest {
     }
 
     @Test
+    fun `unbound engine callbacks do not attribute progress to retained video`() {
+        every { viewModel.uiState } returns MutableStateFlow(PlayerUiState(videoItem = video(7L)))
+        every { viewModel.getNextVideoId() } returns 8L
+
+        listener.onPlaybackStateChanged(Player.STATE_IDLE)
+        listener.onPositionDiscontinuity(positionInfo(0L), positionInfo(4_000L), Player.DISCONTINUITY_REASON_SEEK)
+        listener.onPlaybackStateChanged(Player.STATE_ENDED)
+
+        verify(exactly = 0) { viewModel.updatePlaybackProgress(any(), any(), any()) }
+        verify(exactly = 0) { viewModel.saveProgress(any(), any(), any()) }
+        verify(exactly = 1) { exoPlayer.pause() }
+        verify(exactly = 1) { viewModel.loadVideo(8L) }
+    }
+
+    @Test
     fun `EOF without a next item exits exactly once even if the callback repeats`() {
         every { viewModel.getNextVideoId() } returns null
 

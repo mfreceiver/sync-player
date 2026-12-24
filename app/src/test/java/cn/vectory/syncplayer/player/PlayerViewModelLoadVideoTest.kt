@@ -135,7 +135,7 @@ class PlayerViewModelLoadVideoTest {
     }
 
     @Test
-    fun `loadVideo is a no-op repo failure safe - exception publishes no state change`() = runTest {
+    fun `loadVideo database failure publishes an error`() = runTest {
         val vm = createVm()
         coEvery { videoRepository.getById(1L) } throws RuntimeException("db")
 
@@ -143,6 +143,60 @@ class PlayerViewModelLoadVideoTest {
         advanceUntilIdle()
 
         assertNull(vm.uiState.value.videoItem)
+        assertEquals(1L, vm.uiState.value.loadFailure)
+    }
+
+    @Test
+    fun `reentry does not replace in flight switch with initial video`() = runTest {
+        val vm = createVm()
+        val gate = CompletableDeferred<Unit>()
+        coEvery { videoRepository.getById(1L) } returns videoEntity(1L)
+        coEvery { videoRepository.getById(2L) } coAnswers { gate.await(); videoEntity(2L) }
+        coEvery { playbackRepository.getByVideoId(any()) } returns null
+        vm.loadInitialVideo(1L)
+        advanceUntilIdle()
+        vm.loadVideo(2L)
+        runCurrent()
+        vm.loadInitialVideo(1L)
+        assertTrue(vm.uiState.value.isLoadingVideo)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(2L, vm.uiState.value.videoItem?.id)
+        assertFalse(vm.uiState.value.isLoadingVideo)
+        coVerify(exactly = 1) { videoRepository.getById(1L) }
+    }
+
+    @Test
+    fun `retry reissues failed target and clears failure`() = runTest {
+        val vm = createVm()
+        coEvery { videoRepository.getById(2L) } throws RuntimeException()
+        vm.loadVideo(2L)
+        advanceUntilIdle()
+        assertEquals(2L, vm.uiState.value.loadFailure)
+        coEvery { videoRepository.getById(2L) } returns videoEntity(2L)
+        coEvery { playbackRepository.getByVideoId(2L) } returns null
+        vm.retryVideoLoad(2L)
+        advanceUntilIdle()
+        assertEquals(2L, vm.uiState.value.videoItem?.id)
+        assertNull(vm.uiState.value.loadFailure)
+        coVerify(exactly = 2) { videoRepository.getById(2L) }
+    }
+
+    @Test
+    fun `stale failed load cannot publish failure over newer video`() = runTest {
+        val vm = createVm()
+        val gate = CompletableDeferred<Unit>()
+        coEvery { videoRepository.getById(1L) } coAnswers { gate.await(); throw IllegalArgumentException() }
+        coEvery { videoRepository.getById(2L) } returns videoEntity(2L)
+        coEvery { playbackRepository.getByVideoId(2L) } returns null
+        vm.loadVideo(1L)
+        runCurrent()
+        vm.loadVideo(2L)
+        advanceUntilIdle()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(2L, vm.uiState.value.videoItem?.id)
+        assertNull(vm.uiState.value.loadFailure)
     }
 
     @Test
