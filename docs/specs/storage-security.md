@@ -149,7 +149,7 @@ MediaMetadataRetriever / 分享接收方暴露本地媒体与缩略图：
 ### App Lock
 - 生物识别（BIOMETRIC_WEAK），后台切换自动锁定。
 - `AppLockManager` 进程生命周期观察者。
-- `FLAG_SECURE` 常开（防截屏/录屏）。
+- 应用窗口允许截屏和录屏。应用锁继续控制业务页面是否显示，已解锁的内容可能被系统捕获。
 
 ### SSH Host Key
 - **TOFU (Trust On First Use)** 验证（`known_hosts.properties`，mismatch fail-closed）。

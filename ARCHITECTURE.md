@@ -9,7 +9,7 @@
 | 入口 | 文件 | 职责（只列跨层可见的行为） |
 |---|---|---|
 | Application | `SyncPlayerApp.kt` | Hilt 入口。`initStorage()` 确保 `storage_dataset` 行存在并调 `restoreVolumesAtStartup()`（失败不阻塞启动）；`finally` 开放卷就绪门。注册 Conscrypt `X25519`→`XDH` 别名供 SSHJ 使用。 |
-| Activity | `MainActivity.kt` | 唯一 Activity，`AppCompatActivity` + `FLAG_SECURE`；`setContent { AppNavHost }`。App Lock 门控：导航内容只在 `AppLockState.UNLOCKED` 时组合，锁定时叠 `LockScreenOverlay`。消费通知 Intent（按内容身份去重，防重建重放）。 |
+| Activity | `MainActivity.kt` | 唯一 Activity，`AppCompatActivity`；`setContent { AppNavHost }`。App Lock 门控：导航内容只在 `AppLockState.UNLOCKED` 时组合，锁定时叠 `LockScreenOverlay`。消费通知 Intent（按内容身份去重，防重建重放）。 |
 | 导航 | `navigation/AppNavHost.kt` | `NavHost` 路由（Browser 为起点；Search / Player / ImageViewer / Settings* / SyncPreview / DebugLog）。把 `QueueNavigationCoordinator` 作为 `hiltViewModel()` 持有，并在目标页 ViewModel 构造**之前**回填内存队列（见 §4）。 |
 | ContentProvider | `provider/MediaContentProvider.kt` | 对 ExoPlayer / Coil / MediaMetadataRetriever / 分享暴露 `content://` URI（`MediaUris`）。内部卷直通 FD；外部卷经 `DecryptingFdCallback` 代理 FD 流式解密。冷进程先等卷就绪门（≤5s）。异常边界不泄漏 URI/id/path。 |
 | Service | `sync/SyncService.kt` | 前台 `dataSync` 服务，`START_NOT_STICKY`；经 `SyncServiceDrainCoordinator` 排空 pending 任务（BUG-018 尾部 pending 竞态在此处理）。 |
@@ -171,7 +171,7 @@
 冷启动 / 进程重建
   SyncPlayerApp.onCreate → AppLockManager（READING → LOCKED | UNLOCKED）
                         → initStorage()：dataset 行 + restoreVolumesAtStartup()，finally 开放卷就绪门
-  MainActivity.onCreate → FLAG_SECURE → setContent { AppNavHost }
+  MainActivity.onCreate → setContent { AppNavHost }
       锁定时导航内容整体撤下（不是盖一层），解锁后再组合
 
 进入播放器 / 图片查看器（Browser / Search 回调）

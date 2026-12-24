@@ -67,7 +67,7 @@ python3 scripts/arch_check.py # 仅快速检查 app/src/main/java 依赖方向�
 - **i18n**: 所有用户可见文本在 `strings.xml`；Repository 不依赖 Context 生成文案；日志诊断文本不本地化。→ [conventions.md](docs/specs/conventions.md#i18n--strings)
 - **同步**: `SyncException(code,…)` 结构化错误（message=null）；E8 扫描失败清空 toDownload/toDelete；重试仅瞬态码白名单；缺卡=STORAGE_UNAVAILABLE 整卷停派。→ [sync.md](docs/specs/sync.md)
 - **存储/Provider**: 双卷（内部明文 + 已登记外部 SD 卷 CTR_V2 加密），`MediaFileStore` 门面 + tmp→finalize 两阶段提交 + CAS PENDING→READY；sync 侧只经 `SyncStoragePort`；Provider 异常边界不泄漏 URI/id/path。→ [storage-security.md](docs/specs/storage-security.md)
-- **安全**: 生物识别 App Lock，FLAG_SECURE，SSH TOFU，凭证 EncryptedSharedPreferences。→ [storage-security.md](docs/specs/storage-security.md)
+- **安全**: 生物识别 App Lock，SSH TOFU，凭证 EncryptedSharedPreferences。→ [storage-security.md](docs/specs/storage-security.md)
 - **Database**: Room v6，破坏性迁移（`dropAllTables=true`），`parentPath` 索引。→ [conventions.md](docs/specs/conventions.md#database)
 - **Performance**: ≥300ms debounce 重型 Flow；阻塞 I/O 在 `Dispatchers.IO`（`@IoDispatcher` 注入可测）。→ [conventions.md](docs/specs/conventions.md#performance)
 - **Versioning**: git 派生（versionCode/versionName），**不要手改**；版本规则与发版长流程 → [conventions.md](docs/specs/conventions.md#versioninggit-派生)、[docs/release.md](docs/release.md)

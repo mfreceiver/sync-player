@@ -103,7 +103,7 @@ $ADB shell uiautomator dump /sdcard/ui.xml && $ADB shell cat /sdcard/ui.xml
 $ADB shell input tap X Y          # 点击
 $ADB shell input text "..."       # 输入（特殊字符注意转义/分次）
 $ADB shell input keyevent 4       # 返回键
-$ADB exec-out screencap -p > x.png  # 截图留证（对本应用无效：它设了 FLAG_SECURE，截图是纯黑；界面证据用上面的 uiautomator dump）
+$ADB exec-out screencap -p > x.png  # 仅截取隔离测试内容
 
 # 崩溃采集
 $ADB logcat -c                    # 操作前清缓冲
@@ -143,7 +143,7 @@ cp local.properties "$WORK/sync-vX.Y.Z/"   # scripts/env.sh 要求它存在（sd
 4. **paramiko 客户端线程非 daemon**：自测脚本异常退出前不 `t.close()` 会永久挂住——必须 try/finally。
 5. **SFTP 客户端会把 `../` 规范化**：`listdir("../")` 在客户端就被解析，测不出服务端逃逸防护；防护逻辑在服务端 `_jail()`，手工自测覆盖。
 6. **`10.0.2.2:<端口>` 的 TCP 连接超时**（2026-12-11 实测）：`ping 10.0.2.2` 通，但 `nc 10.0.2.2 2222` 5 s 无数据，宿主机上的服务收不到连接，应用报「连接超时，请检查网络及服务器状态」。原因没有定位（怀疑模拟器进程继承了宿主机的代理环境变量）。绕过办法是 Runbook 1b 的 `adb reverse` 加 `127.0.0.1`，实测可用。
-7. **截图全是黑的**：`MainActivity.kt` 无条件设置 `FLAG_SECURE`（产品的安全特性）。界面证据改用 `uiautomator dump` 的 XML 文本、`dumpsys window`、`logcat`，需要读应用数据时用 `adb root`（userdebug 镜像的 AVD 可用）。
+7. **截图与录屏**：应用允许截屏和录屏。只在隔离样本中留证，避免记录个人媒体或凭据。
 8. **SMB 不要用 impacket 当测试服务端**：`impacket 0.13.1` 的 `smbserver.py` 与应用用的 `jcifs-ng 2.1.10` 不兼容——正确密码在 SESSION_SETUP 返回成功后抛 `SmbException ntStatus=0xc0000001 Signature validation failed`，错误密码时 `jcifs-ng` 解析错误帧越界，会让人误以为应用连不上 SMB。改用真实 Samba：`scripts/dev/smb-test-server.sh start` 用 rootless podman 起一个 `servercontainers/samba`（Samba 4.23.8），只绑定 `127.0.0.1:1445`，账号 `test` / `test123`，共享 `media` 就是 SFTP 的媒体根（只读），所以远端路径只多一层 `/media`（SFTP 的 `/player` 在 SMB 是 `/media/player`）。2026-12-11 用与应用同版本的 `jcifs-ng` 探针对它实测：正确密码 `exists=true`，错密码抛 `SmbAuthException ntStatus=0xc000006d`，共享内不存在的目录 `exists=false`。注意容器端口先于 `smbd` 就绪开始监听，脚本以「容器内能列出共享」为就绪判据，以它的输出为准。
 9. **`$WORK` 若在 `/tmp`（tmpfs）**：容量有限且可能被别的进程共用——生成媒体前先算体积；`ffmpeg` 的 `-t` 必须写在输出端，写在输入端会让码率失控、把 `$WORK` 写满。
 
