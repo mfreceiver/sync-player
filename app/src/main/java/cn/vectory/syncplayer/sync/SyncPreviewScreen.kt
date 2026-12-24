@@ -33,6 +33,12 @@ import cn.vectory.syncplayer.data.model.SyncActionType
 import cn.vectory.syncplayer.data.model.SyncPhase
 import cn.vectory.syncplayer.data.model.SyncProgress
 import cn.vectory.syncplayer.data.repository.HostFingerprint
+import cn.vectory.syncplayer.ui.glass.GlassRole
+import cn.vectory.syncplayer.ui.glass.GlassSource
+import cn.vectory.syncplayer.ui.glass.glassCanvas
+import cn.vectory.syncplayer.ui.glass.glassSource
+import cn.vectory.syncplayer.ui.glass.glassSurface
+import cn.vectory.syncplayer.ui.glass.rememberGlassSource
 import cn.vectory.syncplayer.ui.components.DetailCard
 import cn.vectory.syncplayer.ui.components.ErrorBanner
 import cn.vectory.syncplayer.ui.components.FullScreenError
@@ -81,6 +87,7 @@ fun SyncPreviewScreen(
     }
 
     val readyPlan = state as? SyncPreviewState.Ready
+    val glassSource = rememberGlassSource()
 
     // Keep system and app-bar back behavior identical. A running sync is stopped only by
     // the explicit Stop control so leaving this preview is never a destructive side effect.
@@ -90,6 +97,9 @@ fun SyncPreviewScreen(
         topBar = {
             Column {
                 TopAppBar(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        .glassSurface(GlassRole.Floating, 24.dp, glassSource),
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                     title = {
                         Box {
                             Row(
@@ -156,6 +166,7 @@ fun SyncPreviewScreen(
         bottomBar = {
             SyncPreviewActions(
                 state = state,
+                source = glassSource,
                 onBack = navigateBack,
                 onScan = viewModel::loadPreview,
                 onStop = viewModel::cancelSync,
@@ -163,151 +174,156 @@ fun SyncPreviewScreen(
             )
         },
     ) { paddingValues ->
-        when (val s = state) {
-            is SyncPreviewState.Scanning -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
-            }
-            is SyncPreviewState.ScanFailed -> {
-                FullScreenError(
-                    message = s.issue.code?.let { stringResource(syncPreviewErrorResource(it)) }
-                        ?: scanIssueMessage(s.issue.kind),
-                    onRetry = { viewModel.loadPreview() },
-                    modifier = Modifier.padding(paddingValues)
-                )
-            }
-            SyncPreviewState.Idle -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+        Box(Modifier.fillMaxSize().glassSource(glassSource).glassCanvas()) {
+            when (val s = state) {
+                is SyncPreviewState.Scanning -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(paddingValues),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.PlayCircleOutline,
-                            contentDescription = stringResource(R.string.sync_preview_hint),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = stringResource(R.string.sync_preview_hint),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        CircularProgressIndicator()
                     }
                 }
-            }
-            SyncPreviewState.NoChanges, is SyncPreviewState.NoExecutableActions, SyncPreviewState.ReviewRequired -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val reviewRequired = s == SyncPreviewState.ReviewRequired
-                    OutcomeCard(
-                        detail = (s as? SyncPreviewState.NoExecutableActions)?.diff?.let {
-                            stringResource(R.string.plan_review_diff, it.added, it.changed, it.gone, it.carried)
-                        },
-                        containerColor = if (reviewRequired) MaterialTheme.colorScheme.errorContainer
-                        else MaterialTheme.colorScheme.primaryContainer,
-                        icon = if (reviewRequired) Icons.Default.Warning else Icons.Default.CheckCircle,
-                        iconTint = if (reviewRequired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                        title = stringResource(
-                            when (s) {
-                                SyncPreviewState.NoChanges -> R.string.sync_preview_up_to_date
-                                SyncPreviewState.ReviewRequired -> R.string.plan_review_required
-                                else -> R.string.sync_preview_no_executable_actions
-                            }
-                        ),
+                is SyncPreviewState.ScanFailed -> {
+                    FullScreenError(
+                        message = s.issue.code?.let { stringResource(syncPreviewErrorResource(it)) }
+                            ?: scanIssueMessage(s.issue.kind),
+                        onRetry = { viewModel.loadPreview() },
+                        modifier = Modifier.padding(paddingValues)
                     )
                 }
-            }
-            is SyncPreviewState.Ready -> SyncActionList(
-                viewModel = viewModel,
-                previewState = previewState,
-                planId = s.planId,
-                downloads = toDownload,
-                deletions = toDelete,
-                modifier = Modifier.padding(paddingValues),
-            )
-            is SyncPreviewState.Running -> RunningContent(
-                paddingValues = paddingValues,
-                progress = viewModel.progress
-            )
-            is SyncPreviewState.Cancelling -> RunningContent(
-                paddingValues = paddingValues,
-                progress = viewModel.progress,
-                stopping = true
-            )
-            is SyncPreviewState.Finished -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    when (s.result.outcome) {
-                        SyncRunOutcome.SUCCESS -> OutcomeCard(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            icon = Icons.Default.CheckCircle,
-                            iconTint = MaterialTheme.colorScheme.primary,
-                            title = stringResource(R.string.sync_preview_completed),
-                        )
-                        SyncRunOutcome.PARTIAL_FAILED -> OutcomeCard(
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            icon = Icons.Default.Warning,
-                            iconTint = MaterialTheme.colorScheme.error,
-                            title = s.result.counts?.summary() ?: stringResource(
-                                R.string.sync_preview_result_partial_failed, s.result.failedFiles, s.result.completedFiles
-                            ),
-                            detail = s.result.errorCode?.let { code ->
-                                when (code) {
-                                    SyncErrorCode.REMOTE_DELETE_FAILED -> stringResource(R.string.sync_run_remote_uncertain)
-                                    SyncErrorCode.SCAN_QUARANTINE_BLOCKED,
-                                    SyncErrorCode.SCAN_INCOMPLETE,
-                                    SyncErrorCode.STORAGE_UNAVAILABLE -> stringResource(syncPreviewErrorResource(code))
-                                    else -> null
-                                }
+                SyncPreviewState.Idle -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(paddingValues),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayCircleOutline,
+                                contentDescription = stringResource(R.string.sync_preview_hint),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = stringResource(R.string.sync_preview_hint),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                SyncPreviewState.NoChanges,
+                is SyncPreviewState.NoExecutableActions,
+                SyncPreviewState.ReviewRequired -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(paddingValues),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val reviewRequired = s == SyncPreviewState.ReviewRequired
+                        OutcomeCard(
+                            detail = (s as? SyncPreviewState.NoExecutableActions)?.diff?.let {
+                                stringResource(R.string.plan_review_diff, it.added, it.changed, it.gone, it.carried)
                             },
-                        )
-                        SyncRunOutcome.FAILED -> OutcomeCard(
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            icon = Icons.Default.ErrorOutline,
-                            iconTint = MaterialTheme.colorScheme.error,
-                            // UNKNOWN has no scan-style explanation ("check failed, retry"); the
-                            // execution result wording is the honest one for a failed run.
-                            title = s.result.errorCode?.takeIf { it != SyncErrorCode.UNKNOWN }
-                                ?.let { stringResource(syncPreviewErrorResource(it)) }
-                                ?: stringResource(R.string.sync_preview_result_failed),
-                        )
-                        SyncRunOutcome.CANCELLED -> OutcomeCard(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            icon = Icons.Default.Cancel,
-                            iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            title = stringResource(R.string.sync_preview_result_cancelled),
-                            detail = s.result.counts?.takeIf { it.done > 0 || it.uncertain > 0 }?.summary(),
+                            containerColor = if (reviewRequired) MaterialTheme.colorScheme.errorContainer
+                            else MaterialTheme.colorScheme.primaryContainer,
+                            icon = if (reviewRequired) Icons.Default.Warning else Icons.Default.CheckCircle,
+                            iconTint = if (reviewRequired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                            title = stringResource(
+                                when (s) {
+                                    SyncPreviewState.NoChanges -> R.string.sync_preview_up_to_date
+                                    SyncPreviewState.ReviewRequired -> R.string.plan_review_required
+                                    else -> R.string.sync_preview_no_executable_actions
+                                }
+                            ),
                         )
                     }
                 }
-            }
-            is SyncPreviewState.Submitting -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
+                is SyncPreviewState.Ready -> SyncActionList(
+                    viewModel = viewModel,
+                    previewState = previewState,
+                    planId = s.planId,
+                    downloads = toDownload,
+                    deletions = toDelete,
+                    modifier = Modifier.padding(paddingValues),
+                )
+                is SyncPreviewState.Running -> RunningContent(
+                    paddingValues = paddingValues,
+                    progress = viewModel.progress
+                )
+                is SyncPreviewState.Cancelling -> RunningContent(
+                    paddingValues = paddingValues,
+                    progress = viewModel.progress,
+                    stopping = true
+                )
+                is SyncPreviewState.Finished -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(paddingValues),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        when (s.result.outcome) {
+                            SyncRunOutcome.SUCCESS -> OutcomeCard(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                icon = Icons.Default.CheckCircle,
+                                iconTint = MaterialTheme.colorScheme.primary,
+                                title = stringResource(R.string.sync_preview_completed),
+                            )
+                            SyncRunOutcome.PARTIAL_FAILED -> OutcomeCard(
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                icon = Icons.Default.Warning,
+                                iconTint = MaterialTheme.colorScheme.error,
+                                title = s.result.counts?.summary() ?: stringResource(
+                                    R.string.sync_preview_result_partial_failed, s.result.failedFiles, s.result.completedFiles
+                                ),
+                                detail = s.result.errorCode?.let { code ->
+                                    when (code) {
+                                        SyncErrorCode.REMOTE_DELETE_FAILED -> stringResource(R.string.sync_run_remote_uncertain)
+                                        SyncErrorCode.SCAN_QUARANTINE_BLOCKED,
+                                        SyncErrorCode.SCAN_INCOMPLETE,
+                                        SyncErrorCode.STORAGE_UNAVAILABLE ->
+                                            stringResource(syncPreviewErrorResource(code))
+                                        else -> null
+                                    }
+                                },
+                            )
+                            SyncRunOutcome.FAILED -> OutcomeCard(
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                icon = Icons.Default.ErrorOutline,
+                                iconTint = MaterialTheme.colorScheme.error,
+                                // UNKNOWN has no scan-style explanation ("check failed, retry"); the
+                                // execution result wording is the honest one for a failed run.
+                                title = s.result.errorCode?.takeIf { it != SyncErrorCode.UNKNOWN }
+                                    ?.let { stringResource(syncPreviewErrorResource(it)) }
+                                    ?: stringResource(R.string.sync_preview_result_failed),
+                            )
+                            SyncRunOutcome.CANCELLED -> OutcomeCard(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                icon = Icons.Default.Cancel,
+                                iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                title = stringResource(R.string.sync_preview_result_cancelled),
+                                detail = s.result.counts?.takeIf { it.done > 0 || it.uncertain > 0 }?.summary(),
+                            )
+                        }
+                    }
+                }
+                is SyncPreviewState.Submitting -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(paddingValues),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator()
+                    }
                 }
             }
         }
@@ -364,12 +380,17 @@ internal fun SyncPreviewActions(
     onScan: () -> Unit,
     onStop: () -> Unit,
     onExecute: () -> Unit,
+    source: GlassSource? = null,
 ) {
     // 扫描失败时正文已有重试入口；提交与停止期间不可再发起操作。
     if (state is SyncPreviewState.ScanFailed || state is SyncPreviewState.Submitting ||
         state is SyncPreviewState.Cancelling
     ) return
-    BottomAppBar(containerColor = MaterialTheme.colorScheme.surface) {
+    BottomAppBar(
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+            .glassSurface(GlassRole.Floating, 24.dp, source),
+        containerColor = Color.Transparent,
+    ) {
         Spacer(Modifier.weight(1f))
         when (state) {
             is SyncPreviewState.Running, is SyncPreviewState.Scanning -> {
@@ -414,6 +435,8 @@ internal fun SyncPlanReviewDialog(
     val mirror = summary.deleteCount - summary.permanentCount
     val permanent = summary.permanentCount
     AlertDialog(
+        modifier = Modifier.glassSurface(GlassRole.Modal, 28.dp),
+        containerColor = Color.Transparent,
         onDismissRequest = { onDismiss(ready.planId) },
         title = { Text(stringResource(R.string.sync_preview_confirm_dialog_title)) },
         text = {

@@ -3,8 +3,10 @@ package cn.vectory.syncplayer.settings
 import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import cn.vectory.syncplayer.NoOpTestApp
@@ -149,7 +151,7 @@ class SyncSourceRetrustComposeTest {
         composeRule.waitUntil { viewModel.retrustResult.value == HostKeyRetrustResult.Changed }
         composeRule.onNodeWithText(context.getString(R.string.source_retrust_changed)).assertExists()
 
-        composeRule.onNodeWithText("SMB").performClick()
+        composeRule.onNodeWithText("SMB").performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.runOnIdle { assertNull(viewModel.retrustResult.value) }
         composeRule.onNodeWithText(context.getString(R.string.source_retrust_changed)).assertDoesNotExist()

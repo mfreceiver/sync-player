@@ -156,7 +156,11 @@ fun SyncPlayerTheme(
         )
     }
 
-    CompositionLocalProvider(LocalExtendedColors provides extendedColors) {
+    val glassSettings = remember(context) { GlassSettings(context.applicationContext) }
+    CompositionLocalProvider(
+        LocalExtendedColors provides extendedColors,
+        LocalGlassSettings provides glassSettings,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography(),

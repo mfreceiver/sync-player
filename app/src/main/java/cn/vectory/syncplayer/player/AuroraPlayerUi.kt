@@ -1,5 +1,7 @@
 package cn.vectory.syncplayer.player
 
+import cn.vectory.syncplayer.ui.glass.GlassRole
+import cn.vectory.syncplayer.ui.glass.glassSurface
 import android.graphics.Bitmap
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
@@ -378,9 +380,9 @@ internal fun AuroraTopRow(fileName: String, visible: Boolean, onExit: () -> Unit
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Surface(
-                modifier = Modifier.size(AuroraTokens.AuroraControlSize),
+                modifier = Modifier.size(AuroraTokens.AuroraControlSize).glassSurface(GlassRole.Viewer, 100.dp),
                 shape = CircleShape,
-                color = AuroraTokens.AuroraControlFill,
+                color = Color.Transparent,
             ) {
                 IconButton(onClick = onExit, modifier = Modifier.fillMaxSize().testTag("player_aurora_exit")) {
                     Icon(
@@ -660,9 +662,10 @@ private fun AuroraControlButton(
         label = "aurora_control_press",
     )
     Surface(
-        modifier = Modifier.size(size).graphicsLayer(scaleX = pressedScale, scaleY = pressedScale),
+        modifier = Modifier.size(size).graphicsLayer(scaleX = pressedScale, scaleY = pressedScale)
+            .glassSurface(GlassRole.Viewer, 100.dp),
         shape = CircleShape,
-        color = AuroraTokens.AuroraControlFill,
+        color = Color.Transparent,
     ) {
         IconButton(
             onClick = onClick,
@@ -691,9 +694,10 @@ private fun AuroraPlayButton(isPlaying: Boolean, onClick: () -> Unit) {
     Surface(
         modifier = Modifier
             .size(AuroraTokens.AuroraPlaySize)
-            .graphicsLayer(scaleX = pressedScale, scaleY = pressedScale),
+            .graphicsLayer(scaleX = pressedScale, scaleY = pressedScale)
+            .glassSurface(GlassRole.Viewer, 100.dp),
         shape = CircleShape,
-        color = AuroraTokens.AuroraControlFill,
+        color = Color.Transparent,
     ) {
         IconButton(onClick = onClick, modifier = Modifier.fillMaxSize(), interactionSource = interactionSource) {
             AnimatedContent(

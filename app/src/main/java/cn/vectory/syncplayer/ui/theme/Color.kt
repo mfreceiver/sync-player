@@ -41,3 +41,9 @@ val PlayerTopBarDark = Color(0xFF1565C0)
 val PlayerProgressTrack = Color(0xFF263238)
 val PlayerProgressTrackDark = Color(0xFF1A2332)
 val PlayerProgressFill = Color(0xFF0D47A1)
+
+// Glass surfaces and backdrop accents.
+val GlassViewer = Color(0xFF111A21)
+val GlassLightRim = Color(0xFF345466)
+val GlassMint = Color(0xFF18CDB0)
+val GlassSky = Color(0xFF628DF6)

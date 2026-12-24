@@ -1,5 +1,7 @@
 package cn.vectory.syncplayer.settings
 
+import cn.vectory.syncplayer.ui.glass.glassCanvas
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -57,6 +59,8 @@ fun SyncRelationListScreen(
     val navigatingBack = rememberNavigatingBackState()
 
     Scaffold(
+        modifier = Modifier.glassCanvas(),
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
             NavigatingBackTopBar(
                 title = { Text(stringResource(R.string.relation_list_title)) },

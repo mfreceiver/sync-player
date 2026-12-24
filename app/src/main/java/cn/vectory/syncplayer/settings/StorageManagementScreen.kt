@@ -1,5 +1,9 @@
 package cn.vectory.syncplayer.settings
 
+import cn.vectory.syncplayer.ui.glass.glassCanvas
+import cn.vectory.syncplayer.ui.glass.GlassRole
+import cn.vectory.syncplayer.ui.glass.glassSurface
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -47,9 +51,15 @@ fun StorageManagementScreen(
     }
 
     Scaffold(
+        modifier = Modifier.glassCanvas(),
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).glassSurface(GlassRole.Header),
+                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                ),
                 title = { Text(stringResource(R.string.storage_title)) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {

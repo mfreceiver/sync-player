@@ -1,5 +1,7 @@
 package cn.vectory.syncplayer.settings
 
+import cn.vectory.syncplayer.ui.glass.glassCanvas
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -92,6 +94,8 @@ fun SyncSourceEditScreen(
     }
 
     Scaffold(
+        modifier = Modifier.glassCanvas(),
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
             NavigatingBackTopBar(
                 title = { Text(if (sourceId > 0L) stringResource(R.string.source_edit) else stringResource(R.string.source_new)) },

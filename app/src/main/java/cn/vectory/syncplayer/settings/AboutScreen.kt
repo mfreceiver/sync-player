@@ -1,5 +1,7 @@
 package cn.vectory.syncplayer.settings
 
+import cn.vectory.syncplayer.ui.glass.glassCanvas
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -30,6 +32,8 @@ fun AboutScreen(
     val navigatingBack = rememberNavigatingBackState()
 
     Scaffold(
+        modifier = Modifier.glassCanvas(),
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
             NavigatingBackTopBar(
                 title = { Text(stringResource(R.string.about_title)) },
