@@ -36,6 +36,25 @@ class SyncProgressPublisherTest {
     private fun publisher(clock: () -> Long) = SyncProgressPublisher(currentTimeMs = clock)
 
     @Test
+    fun `download frames reuse completed path snapshot until it changes`() = runTest {
+        var clock = 1_000L
+        val sut = publisher { clock }
+        repeat(10_000) { sut.markDeleted("f$it") }
+        clock += 600L
+        sut.beginDownload("active", "a.mp4", 100L, 0L, 100L, 0, 1)
+        val first = sut.progress.value.completedPaths
+        assertEquals(10_000, first.size)
+        clock += 600L
+        sut.beginDownload("other", "b.mp4", 100L, 0L, 100L, 0, 1)
+        assertSame(first, sut.progress.value.completedPaths)
+        sut.markDeleted("new")
+        clock += 600L
+        sut.beginDownload("third", "c.mp4", 100L, 0L, 100L, 0, 1)
+        assertEquals(10_001, sut.progress.value.completedPaths.size)
+        assertEquals(10_000, first.size)
+    }
+
+    @Test
     fun `completion burst within throttle window emits at most 2 intermediates then flushes on phase change`() = runTest {
         var clock = 1_000L
         val sut = publisher { clock }

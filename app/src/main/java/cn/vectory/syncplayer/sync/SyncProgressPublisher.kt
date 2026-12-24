@@ -126,6 +126,10 @@ internal class SyncProgressPublisher(
 
     /** 当前同步轮次已完成的路径集合（下载成功 / 删除成功）。 */
     private val completedPathsSet = mutableSetOf<String>()
+    private var completedPathsCache: Set<String>? = null
+
+    private fun completedPathsSnapshotLocked(): Set<String> =
+        completedPathsCache ?: completedPathsSet.toSet().also { completedPathsCache = it }
 
     /** 保护 [activeDownloadsMap]、[activeDeletesMap]、[failuresList]、[completedPathsSet] 与待发布状态的并发访问。 */
     private val stateLock = ReentrantLock()
@@ -176,6 +180,7 @@ internal class SyncProgressPublisher(
             activeDeletesMap.clear()
             failuresList.clear()
             completedPathsSet.clear()
+            completedPathsCache = null
             pendingTransferredSoFar = 0L
             pendingTotalDownloadBytes = 0L
             pendingCompletedFiles = 0
@@ -360,7 +365,7 @@ internal class SyncProgressPublisher(
         totalFiles: Int
     ) {
         stateLock.withLock {
-            completedPathsSet.add(relativePath)
+            if (completedPathsSet.add(relativePath)) completedPathsCache = null
             activeDownloadsMap.remove(relativePath)
             stashDownloadStateLocked(transferredSoFar, totalDownloadBytes, completedFiles, totalFiles)
             hasPendingCompletedPaths = true
@@ -383,7 +388,7 @@ internal class SyncProgressPublisher(
      */
     suspend fun markDeleted(relativePath: String) {
         stateLock.withLock {
-            completedPathsSet.add(relativePath)
+            if (completedPathsSet.add(relativePath)) completedPathsCache = null
             hasPendingCompletedPaths = true
             maybeFlushLocked()
         }
@@ -576,7 +581,7 @@ internal class SyncProgressPublisher(
             currentFileName = activeDownloadsMap.values.firstOrNull()?.fileName ?: base.currentFileName,
             currentFileProgress = activeDownloadsMap.values.firstOrNull()?.progress ?: base.currentFileProgress,
             speedBytesPerSec = pendingSpeedBytesPerSec ?: base.speedBytesPerSec,
-            completedPaths = completedPathsSet.toSet(),
+            completedPaths = completedPathsSnapshotLocked(),
             failures = failuresList.toList(),
         )
         hasPendingDownloadState = false
