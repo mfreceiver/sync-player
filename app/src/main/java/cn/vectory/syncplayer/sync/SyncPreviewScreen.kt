@@ -33,12 +33,13 @@ import cn.vectory.syncplayer.data.model.SyncActionType
 import cn.vectory.syncplayer.data.model.SyncPhase
 import cn.vectory.syncplayer.data.model.SyncProgress
 import cn.vectory.syncplayer.data.repository.HostFingerprint
+import cn.vectory.syncplayer.ui.glass.GlassScaffold
 import cn.vectory.syncplayer.ui.glass.GlassRole
-import cn.vectory.syncplayer.ui.glass.GlassSource
-import cn.vectory.syncplayer.ui.glass.glassCanvas
-import cn.vectory.syncplayer.ui.glass.glassSource
+import cn.vectory.syncplayer.ui.glass.GlassTokens
+import cn.vectory.syncplayer.ui.glass.currentGlassSource
 import cn.vectory.syncplayer.ui.glass.glassSurface
-import cn.vectory.syncplayer.ui.glass.rememberGlassSource
+import cn.vectory.syncplayer.ui.glass.GlassAlertDialog
+import cn.vectory.syncplayer.ui.glass.GlassDropdownMenu
 import cn.vectory.syncplayer.ui.components.DetailCard
 import cn.vectory.syncplayer.ui.components.ErrorBanner
 import cn.vectory.syncplayer.ui.components.FullScreenError
@@ -87,18 +88,16 @@ fun SyncPreviewScreen(
     }
 
     val readyPlan = state as? SyncPreviewState.Ready
-    val glassSource = rememberGlassSource()
 
     // Keep system and app-bar back behavior identical. A running sync is stopped only by
     // the explicit Stop control so leaving this preview is never a destructive side effect.
     BackHandler(enabled = !isNavigatingBack, onBack = navigateBack)
 
-    Scaffold(
+    GlassScaffold(
         topBar = {
             Column {
                 TopAppBar(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                        .glassSurface(GlassRole.Floating, 24.dp, glassSource),
+                    windowInsets = WindowInsets(0),
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                     title = {
                         Box {
@@ -113,7 +112,7 @@ fun SyncPreviewScreen(
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
-                            DropdownMenu(
+                            GlassDropdownMenu(
                                 expanded = showRelationDropdown,
                                 onDismissRequest = { showRelationDropdown = false }
                             ) {
@@ -166,7 +165,6 @@ fun SyncPreviewScreen(
         bottomBar = {
             SyncPreviewActions(
                 state = state,
-                source = glassSource,
                 onBack = navigateBack,
                 onScan = viewModel::loadPreview,
                 onStop = viewModel::cancelSync,
@@ -174,7 +172,7 @@ fun SyncPreviewScreen(
             )
         },
     ) { paddingValues ->
-        Box(Modifier.fillMaxSize().glassSource(glassSource).glassCanvas()) {
+        Box(Modifier.fillMaxSize()) {
             when (val s = state) {
                 is SyncPreviewState.Scanning -> {
                     Box(
@@ -252,7 +250,7 @@ fun SyncPreviewScreen(
                     planId = s.planId,
                     downloads = toDownload,
                     deletions = toDelete,
-                    modifier = Modifier.padding(paddingValues),
+                    contentPadding = paddingValues,
                 )
                 is SyncPreviewState.Running -> RunningContent(
                     paddingValues = paddingValues,
@@ -373,6 +371,7 @@ private fun HostFingerprintCard(fingerprint: HostFingerprint, modifier: Modifier
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SyncPreviewActions(
     state: SyncPreviewState,
@@ -380,43 +379,47 @@ internal fun SyncPreviewActions(
     onScan: () -> Unit,
     onStop: () -> Unit,
     onExecute: () -> Unit,
-    source: GlassSource? = null,
 ) {
     // 扫描失败时正文已有重试入口；提交与停止期间不可再发起操作。
     if (state is SyncPreviewState.ScanFailed || state is SyncPreviewState.Submitting ||
         state is SyncPreviewState.Cancelling
     ) return
-    BottomAppBar(
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-            .glassSurface(GlassRole.Floating, 24.dp, source),
-        containerColor = Color.Transparent,
+    Box(
+        Modifier.fillMaxWidth().windowInsetsPadding(
+            WindowInsets.safeDrawing.union(WindowInsets.ime)
+                .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+        ).padding(horizontal = GlassTokens.gutter, vertical = GlassTokens.gap)
+            .glassSurface(GlassRole.Floating, GlassTokens.islandRadius, currentGlassSource())
+            .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
-        Spacer(Modifier.weight(1f))
-        when (state) {
-            is SyncPreviewState.Running, is SyncPreviewState.Scanning -> {
-                Button(onClick = onStop) { Text(stringResource(R.string.common_stop)) }
-            }
-            is SyncPreviewState.Ready -> {
-                TextButton(onClick = onScan) { Text(stringResource(R.string.sync_preview_rescan)) }
-                Spacer(Modifier.width(8.dp))
-                Button(
-                    onClick = onExecute,
-                    enabled = !state.summary.isEmpty,
-                    colors = if (state.summary.permanentCount > 0) {
-                        ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                    } else {
-                        ButtonDefaults.buttonColors()
-                    },
-                ) { Text(stringResource(executeLabel(state.summary))) }
-            }
-            SyncPreviewState.Idle -> Button(onClick = onScan) { Text(stringResource(R.string.sync_preview_button)) }
-            else -> {
-                TextButton(onClick = onBack) { Text(stringResource(R.string.sync_preview_done)) }
-                Spacer(Modifier.width(8.dp))
-                Button(onClick = onScan) { Text(stringResource(R.string.sync_preview_rescan)) }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            when (state) {
+                is SyncPreviewState.Running, is SyncPreviewState.Scanning -> {
+                    Button(onClick = onStop) { Text(stringResource(R.string.common_stop)) }
+                }
+                is SyncPreviewState.Ready -> {
+                    TextButton(onClick = onScan) { Text(stringResource(R.string.sync_preview_rescan)) }
+                    Button(
+                        onClick = onExecute,
+                        enabled = !state.summary.isEmpty,
+                        colors = if (state.summary.permanentCount > 0) {
+                            ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                        } else {
+                            ButtonDefaults.buttonColors()
+                        },
+                    ) { Text(stringResource(executeLabel(state.summary))) }
+                }
+                SyncPreviewState.Idle -> Button(onClick = onScan) { Text(stringResource(R.string.sync_preview_button)) }
+                else -> {
+                    TextButton(onClick = onBack) { Text(stringResource(R.string.sync_preview_done)) }
+                    Button(onClick = onScan) { Text(stringResource(R.string.sync_preview_rescan)) }
+                }
             }
         }
-        Spacer(Modifier.width(12.dp))
     }
 }
 
@@ -434,9 +437,7 @@ internal fun SyncPlanReviewDialog(
     // deleteCount 是全部删除类动作的合计，减去两端永久删除即「移除本机副本」。
     val mirror = summary.deleteCount - summary.permanentCount
     val permanent = summary.permanentCount
-    AlertDialog(
-        modifier = Modifier.glassSurface(GlassRole.Modal, 28.dp),
-        containerColor = Color.Transparent,
+    GlassAlertDialog(
         onDismissRequest = { onDismiss(ready.planId) },
         title = { Text(stringResource(R.string.sync_preview_confirm_dialog_title)) },
         text = {
@@ -712,13 +713,14 @@ private fun SyncActionList(
     downloads: List<SyncAction>,
     deletions: List<SyncAction>,
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(),
 ) {
     val changed = viewModel.changedActions.collectAsStateWithLifecycle()
     val permanent = deletions.filter { it.type == SyncActionType.DELETE_BOTH }
     val mirror = deletions.filter { it.type == SyncActionType.DELETE_LOCAL }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 8.dp),
+        contentPadding = contentPadding,
     ) {
         item(key = "summary") {
             val ready = previewState.value as? SyncPreviewState.Ready
