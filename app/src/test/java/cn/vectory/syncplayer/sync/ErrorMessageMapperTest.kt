@@ -29,6 +29,22 @@ import java.net.UnknownHostException
  */
 class ErrorMessageMapperTest {
 
+    @Test
+    fun failureCodesAreSharedAndCancellationPropagates() {
+        assertEquals(SyncErrorCode.TIMEOUT, SocketTimeoutException().toSyncErrorCode())
+        assertEquals(SyncErrorCode.UNKNOWN_HOST, UnknownHostException().toSyncErrorCode())
+        assertEquals(SyncErrorCode.CONNECTION_REFUSED, ConnectException().toSyncErrorCode())
+        assertEquals(SyncErrorCode.UNKNOWN, IllegalStateException().toSyncErrorCode())
+        val cancellation = kotlinx.coroutines.CancellationException()
+        try {
+            cancellation.toSyncErrorCode()
+            org.junit.Assert.fail("Cancellation must propagate")
+        } catch (caught: kotlinx.coroutines.CancellationException) {
+            org.junit.Assert.assertSame(cancellation, caught)
+        }
+    }
+
+
     private val context = mockk<Context>()
 
     /** 嵌入异常的 host 标记串：任何资源都不得把它作为格式化参数（凭证不泄漏）。 */

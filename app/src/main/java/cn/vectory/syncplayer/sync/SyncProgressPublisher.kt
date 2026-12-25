@@ -116,6 +116,7 @@ internal class SyncProgressPublisher(
     private var lastProgressUpdateMs = 0L
 
     /** 当前同步轮次的活跃下载（key = `action.relativePath`）。 */
+    private var nextTransferId = 0L
     private val activeDownloadsMap = mutableMapOf<String, ActiveDownload>()
 
     /** 当前同步轮次的活跃删除（key = `action.relativePath`, value = `fileName` 仅文件名）。 */
@@ -299,6 +300,7 @@ internal class SyncProgressPublisher(
     ) {
         stateLock.withLock {
             activeDownloadsMap[relativePath] = ActiveDownload(
+                transferId = ++nextTransferId,
                 fileName = fileName,
                 totalBytes = totalBytes
             )
@@ -330,6 +332,7 @@ internal class SyncProgressPublisher(
         if (locked) {
             try {
                 activeDownloadsMap[relativePath] = ActiveDownload(
+                    transferId = activeDownloadsMap[relativePath]?.transferId ?: ++nextTransferId,
                     fileName = fileName,
                     progress = if (total > 0) transferred.toFloat() / total else 0f,
                     transferredBytes = transferred,

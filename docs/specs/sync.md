@@ -44,6 +44,7 @@ consumeAndExecute(key: RunKey) 的统一管线执行路径
   （`cleanUpAttempt` 末尾清零登记）。取消收尾由 `Run.finishCancellation` 处理，见[下载 lane 与入口终态](#下载-lane-与入口终态)。对外签名（`executeSyncLocked`
   的九个参数）与分段前一致；构造参数在分段落地后移除过一次从未被读取的 `mediaFileStoreLazy`（Stage 7b）——管线不再直接
   依赖 `MediaFileStore`，store 只经 `storagePort` 触达。
+- 每次开始下载时，`SyncProgressPublisher` 在锁内分配不含路径的 `transferId`。后续进度帧沿用该编号，界面按编号保留动画，允许不同目录的同名文件并发下载。
 - `SyncProgressPublisher`：进度 `StateFlow<SyncProgress>` + 500ms 节流 + activeDownloadsMap/completedPaths。 下载进度帧复用未变化的已完成路径不可变快照；新增路径或开始新轮时失效，下次发布重建，终态与阶段转换仍保留完整路径。
 - `SyncSpaceChecker`：分卷汇总明文字节，求和溢出饱和为 Long.MAX_VALUE。结果区分空间不足和卷不可用。
 - `SyncStoragePort` 端口层按契约 / 实现分文件：`sync/SyncStoragePort.kt` 只放**契约**（接口 + 值类型

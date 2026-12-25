@@ -34,6 +34,52 @@ class SyncRunningContentComposeTest {
     @get:Rule val composeRule = createComposeRule()
 
     @Test
+    fun stoppingRetainsTheDashboardDuringTransitionOnly() {
+        val state = androidx.compose.runtime.mutableStateOf<SyncPreviewState>(SyncPreviewState.Running(1L))
+        val flow = MutableStateFlow(SyncProgress(
+            phase = SyncPhase.DOWNLOADING, totalFiles = 1, totalBytes = 100, transferredBytes = 25,
+        ))
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            PreviewTransition(state.value) { page ->
+                RunningContent(flow, PaddingValues(), stopping = page is SyncPreviewState.Cancelling)
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(500)
+        composeRule.runOnIdle { state.value = SyncPreviewState.Cancelling(1L) }
+        val bars = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+        repeat(4) {
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.waitForIdle()
+        }
+        composeRule.onNodeWithText(percent(25, 100)).assertExists()
+        assertEquals(2, composeRule.onAllNodes(bars).fetchSemanticsNodes().size)
+        composeRule.mainClock.advanceTimeBy(500)
+        assertEquals(
+            ProgressBarRangeInfo.Indeterminate,
+            composeRule.onNode(bars).fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo],
+        )
+        composeRule.onNodeWithText(percent(25, 100)).assertDoesNotExist()
+    }
+
+    @Test
+    fun removingFirstOfTwoSameNameDownloadsKeepsSecondProgress() {
+        val first = ActiveDownload("same", .9f, 90, 100, transferId = 1)
+        val second = ActiveDownload("same", .1f, 10, 100, transferId = 2)
+        val flow = MutableStateFlow(SyncProgress(
+            phase = SyncPhase.DOWNLOADING, totalFiles = 2, activeDownloads = listOf(first, second),
+        ))
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent { MaterialTheme { RunningContent(flow, PaddingValues()) } }
+        composeRule.mainClock.advanceTimeBy(500)
+        composeRule.runOnIdle { flow.value = flow.value.copy(activeDownloads = listOf(second)) }
+        composeRule.mainClock.advanceTimeBy(64)
+        composeRule.onNode(SemanticsMatcher.expectValue(
+            SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(.1f, 0f..1f)
+        )).assertExists()
+    }
+
+    @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "w360dp-h800dp-mdpi")
     fun progressStartsBelowHeaderAndCanScroll() {

@@ -6,7 +6,9 @@ data class ActiveDownload(
     val fileName: String,
     val progress: Float = 0f,
     val transferredBytes: Long = 0,
-    val totalBytes: Long = 0
+    val totalBytes: Long = 0,
+    /** Opaque identity for a transfer, independent of its display name and path. */
+    val transferId: Long = 0
 )
 
 /**

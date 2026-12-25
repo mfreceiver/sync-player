@@ -19,9 +19,6 @@ import cn.vectory.syncplayer.domain.sync.SyncOperation
 import cn.vectory.syncplayer.domain.sync.SyncRunOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.net.ConnectException
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -848,11 +845,5 @@ private suspend fun readRunErrorCode(
     return SyncErrorCode.entries.firstOrNull { it.name == outcome?.errorCode }
 }
 
-private fun Throwable.toErrorCode(): SyncErrorCode = when (this) {
-    is SyncException -> code
-    is SQLiteException -> SyncErrorCode.DATABASE_ERROR
-    is SocketTimeoutException -> SyncErrorCode.TIMEOUT
-    is UnknownHostException -> SyncErrorCode.UNKNOWN_HOST
-    is ConnectException -> SyncErrorCode.CONNECTION_REFUSED
-    else -> SyncErrorCode.UNKNOWN
-}
+private fun Throwable.toErrorCode(): SyncErrorCode =
+    if (this is SQLiteException) SyncErrorCode.DATABASE_ERROR else toSyncErrorCode()

@@ -6,6 +6,7 @@ import cn.vectory.syncplayer.R
 import cn.vectory.syncplayer.domain.sync.SyncErrorCode
 import cn.vectory.syncplayer.domain.sync.SyncException
 import cn.vectory.syncplayer.ui.util.formatFileSize
+import kotlinx.coroutines.CancellationException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -18,19 +19,11 @@ import java.net.UnknownHostException
  * message is intentionally NOT used — [SyncException] carries no message text, and
  * relying on prose would be fragile across locales/libraries.
  */
-fun classifyRemoteError(e: Throwable): RemoteBrowseError {
-    val code = (e as? SyncException)?.code
-    return when {
-        code == SyncErrorCode.HOST_KEY_MISMATCH -> RemoteBrowseError.HOST_KEY_MISMATCH
-        code == SyncErrorCode.PATH_NOT_FOUND -> RemoteBrowseError.PATH_NOT_FOUND
-        code == SyncErrorCode.TIMEOUT ||
-            code == SyncErrorCode.UNKNOWN_HOST ||
-            code == SyncErrorCode.NETWORK_UNAVAILABLE -> RemoteBrowseError.TIMEOUT
-        e is SocketTimeoutException -> RemoteBrowseError.TIMEOUT
-        e is UnknownHostException -> RemoteBrowseError.TIMEOUT
-        e is ConnectException -> RemoteBrowseError.OTHER
-        else -> RemoteBrowseError.OTHER
-    }
+fun classifyRemoteError(e: Throwable): RemoteBrowseError = when (e.toSyncErrorCode()) {
+    SyncErrorCode.HOST_KEY_MISMATCH -> RemoteBrowseError.HOST_KEY_MISMATCH
+    SyncErrorCode.PATH_NOT_FOUND -> RemoteBrowseError.PATH_NOT_FOUND
+    SyncErrorCode.TIMEOUT, SyncErrorCode.UNKNOWN_HOST, SyncErrorCode.NETWORK_UNAVAILABLE -> RemoteBrowseError.TIMEOUT
+    else -> RemoteBrowseError.OTHER
 }
 
 enum class RemoteBrowseError {
@@ -127,12 +120,7 @@ internal fun syncErrorResources(code: SyncErrorCode): SyncErrorResources = when 
  * when both counts are usable, otherwise the table's generic resource.
  */
 fun syncErrorMessage(e: Throwable, context: Context): String {
-    val code = (e as? SyncException)?.code ?: when (e) {
-        is SocketTimeoutException -> SyncErrorCode.TIMEOUT
-        is UnknownHostException -> SyncErrorCode.UNKNOWN_HOST
-        is ConnectException -> SyncErrorCode.CONNECTION_REFUSED
-        else -> SyncErrorCode.UNKNOWN
-    }
+    val code = e.toSyncErrorCode()
     val resources = syncErrorResources(code)
 
     if (code == SyncErrorCode.INSUFFICIENT_SPACE) {
@@ -144,4 +132,14 @@ fun syncErrorMessage(e: Throwable, context: Context): String {
         }
     }
     return context.getString(resources.message)
+}
+
+/** Converts exceptions to stable codes without exposing underlying messages. */
+fun Throwable.toSyncErrorCode(): SyncErrorCode = when (this) {
+    is CancellationException -> throw this
+    is SyncException -> code
+    is SocketTimeoutException -> SyncErrorCode.TIMEOUT
+    is UnknownHostException -> SyncErrorCode.UNKNOWN_HOST
+    is ConnectException -> SyncErrorCode.CONNECTION_REFUSED
+    else -> SyncErrorCode.UNKNOWN
 }

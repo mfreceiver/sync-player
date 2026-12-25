@@ -1,5 +1,8 @@
 package cn.vectory.syncplayer.sync
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -20,6 +23,7 @@ import cn.vectory.syncplayer.data.model.SyncProgress
 import cn.vectory.syncplayer.ui.glass.GlassTokens
 import cn.vectory.syncplayer.ui.glass.glassSurface
 import cn.vectory.syncplayer.ui.util.formatFileSize
+import cn.vectory.syncplayer.ui.theme.MotionTokens
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 
@@ -31,11 +35,21 @@ internal fun RunningContent(
     stopping: Boolean = false,
 ) {
     val snapshot by progress.collectAsStateWithLifecycle()
-    when {
-        stopping -> SyncWaiting(paddingValues, R.string.sync_preview_stopping)
-        snapshot.phase == SyncPhase.DOWNLOADING || snapshot.phase == SyncPhase.DELETING ->
-            SyncDashboard(snapshot, paddingValues)
-        else -> SyncWaiting(paddingValues, R.string.sync_preview_preparing)
+    val state = when {
+        stopping -> 0
+        snapshot.phase == SyncPhase.DOWNLOADING || snapshot.phase == SyncPhase.DELETING -> 1
+        else -> 2
+    }
+    Crossfade(
+        targetState = state,
+        animationSpec = tween(MotionTokens.FastMs, easing = MotionTokens.StandardEasing),
+        label = "sync state",
+    ) { current ->
+        when (current) {
+            0 -> SyncWaiting(paddingValues, R.string.sync_preview_stopping)
+            1 -> SyncDashboard(snapshot, paddingValues)
+            else -> SyncWaiting(paddingValues, R.string.sync_preview_preparing)
+        }
     }
 }
 
@@ -65,7 +79,9 @@ private fun SyncDashboard(snapshot: SyncProgress, padding: PaddingValues) {
                     stringResource(R.string.sync_preview_downloading, snapshot.activeDownloads.size),
                     style = MaterialTheme.typography.titleMedium,
                 )
-                snapshot.activeDownloads.forEach { DownloadRow(it) }
+                snapshot.activeDownloads.forEach { download ->
+                    androidx.compose.runtime.key(download.transferId) { DownloadRow(download) }
+                }
             }
         } else {
             snapshot.activeDeletes.forEach { name ->
@@ -84,6 +100,11 @@ private fun ProgressOverview(snapshot: SyncProgress, downloading: Boolean) {
         snapshot.totalFiles > 0 -> snapshot.completedFiles.toDouble() / snapshot.totalFiles
         else -> 0.0
     }.coerceIn(0.0, 1.0)
+    val animatedFraction by animateFloatAsState(
+        targetValue = fraction.toFloat(),
+        animationSpec = tween(MotionTokens.StandardMs, easing = MotionTokens.StandardEasing),
+        label = "sync progress",
+    )
     val colors = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxWidth()
@@ -114,7 +135,7 @@ private fun ProgressOverview(snapshot: SyncProgress, downloading: Boolean) {
             }
         }
         LinearProgressIndicator(
-            progress = { fraction.toFloat() },
+            progress = { animatedFraction },
             modifier = Modifier.fillMaxWidth().height(6.dp),
             gapSize = 0.dp, drawStopIndicator = {},
         )
@@ -142,12 +163,17 @@ private fun SummaryLine(start: String, end: String) {
 
 @Composable
 private fun DownloadRow(download: ActiveDownload) {
+    val animatedProgress by animateFloatAsState(
+        targetValue = download.progress.coerceIn(0f, 1f),
+        animationSpec = tween(MotionTokens.StandardMs, easing = MotionTokens.StandardEasing),
+        label = "download progress",
+    )
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(download.fileName, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(percent(download.progress.toDouble()), color = MaterialTheme.colorScheme.primary)
         }
-        LinearProgressIndicator(progress = { download.progress }, modifier = Modifier.fillMaxWidth(),
+        LinearProgressIndicator(progress = { animatedProgress }, modifier = Modifier.fillMaxWidth(),
             gapSize = 0.dp, drawStopIndicator = {})
         if (download.totalBytes > 0) {
             Text(transferSize(download.transferredBytes, download.totalBytes),

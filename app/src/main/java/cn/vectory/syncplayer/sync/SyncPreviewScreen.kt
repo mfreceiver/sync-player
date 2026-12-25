@@ -6,6 +6,12 @@ import cn.vectory.syncplayer.domain.sync.SyncRunOutcome
 import cn.vectory.syncplayer.ui.util.formatFileSize
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import cn.vectory.syncplayer.ui.theme.MotionTokens
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -174,8 +180,8 @@ fun SyncPreviewScreen(
             )
         },
     ) { paddingValues ->
-        Box(Modifier.fillMaxSize()) {
-            when (val s = state) {
+        PreviewTransition(state) { s ->
+            when (s) {
                 is SyncPreviewState.Scanning -> SyncWaiting(paddingValues, R.string.sync_notif_private_scanning)
                 is SyncPreviewState.ScanFailed -> {
                     FullScreenError(
@@ -245,14 +251,11 @@ fun SyncPreviewScreen(
                     deletions = toDelete,
                     contentPadding = paddingValues,
                 )
-                is SyncPreviewState.Running -> RunningContent(
-                    paddingValues = paddingValues,
-                    progress = viewModel.progress
-                )
+                is SyncPreviewState.Running,
                 is SyncPreviewState.Cancelling -> RunningContent(
                     paddingValues = paddingValues,
                     progress = viewModel.progress,
-                    stopping = true
+                    stopping = s is SyncPreviewState.Cancelling
                 )
                 is SyncPreviewState.Finished -> {
                     Box(
@@ -779,4 +782,24 @@ internal fun SyncActionItem(
             )
         }
     )
+}
+
+@Composable
+internal fun PreviewTransition(state: SyncPreviewState, content: @Composable (SyncPreviewState) -> Unit) {
+    AnimatedContent(
+        targetState = state,
+        modifier = Modifier.fillMaxSize(),
+        contentKey = {
+            when (it) {
+                is SyncPreviewState.Running -> it.runId
+                is SyncPreviewState.Cancelling -> it.runId
+                else -> it::class
+            }
+        },
+        transitionSpec = {
+            val spec = tween<Float>(MotionTokens.FastMs, easing = MotionTokens.StandardEasing)
+            (fadeIn(spec) togetherWith fadeOut(spec)).using(null)
+        },
+        label = "sync preview",
+    ) { page -> content(page) }
 }
