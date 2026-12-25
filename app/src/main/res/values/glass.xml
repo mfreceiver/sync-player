@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_reduce_transparency">减少透明效果</string>
-    <string name="settings_reduce_transparency_desc">使用不透明的界面背景，减少视觉效果和资源占用</string>
 </resources>

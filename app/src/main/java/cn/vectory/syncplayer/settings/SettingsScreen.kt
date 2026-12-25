@@ -8,20 +8,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.ScreenRotation
-import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -125,14 +111,12 @@ fun SettingsScreen(
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     headlineContent = { Text(stringResource(R.string.settings_configure_source)) },
-                    leadingContent = { Icon(Icons.Default.Cloud, contentDescription = null) },
                     modifier = Modifier.clickable { onNavigateToSyncSourceList() }
                 )
                 SettingsDivider()
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     headlineContent = { Text(stringResource(R.string.settings_configure_sync)) },
-                    leadingContent = { Icon(Icons.Default.Sync, contentDescription = null) },
                     modifier = Modifier.clickable { onNavigateToSyncRelationList() }
                 )
                 SettingsDivider()
@@ -140,7 +124,6 @@ fun SettingsScreen(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     headlineContent = { Text(stringResource(R.string.storage_management)) },
                     supportingContent = { Text(stringResource(R.string.storage_management_desc, locationLabel)) },
-                    leadingContent = { Icon(Icons.Default.Folder, contentDescription = null) },
                     modifier = Modifier.clickable { onNavigateToStorageManagement() }
                 )
 
@@ -157,20 +140,13 @@ fun SettingsScreen(
                             )
                         )
                     },
-                    leadingContent = { Icon(Icons.Default.Notifications, contentDescription = null) },
-                    modifier = Modifier.clickable { openNotificationSettings(currentContext) },
-                    trailingContent = {
-                        if (!notificationsGranted) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
-                        }
-                    }
+                    modifier = Modifier.clickable { openNotificationSettings(currentContext) }
                 )
                 SettingsDivider()
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     headlineContent = { Text(stringResource(R.string.settings_show_onboarding)) },
                     supportingContent = { Text(stringResource(R.string.settings_show_onboarding_desc)) },
-                    leadingContent = { Icon(Icons.Default.Lightbulb, contentDescription = null) },
                     modifier = Modifier.clickable { viewModel.resetOnboardingDismissed() }
                 )
             }
@@ -187,7 +163,6 @@ fun SettingsScreen(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     headlineContent = { Text(stringResource(R.string.settings_quick_recycle)) },
                     supportingContent = { Text(stringResource(R.string.settings_quick_recycle_desc)) },
-                    leadingContent = { Icon(Icons.Default.Delete, contentDescription = null) },
                     trailingContent = {
                         Switch(
                             checked = state.quickRecycle,
@@ -204,24 +179,8 @@ fun SettingsScreen(
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     headlineContent = { Text(stringResource(R.string.settings_volume_balance)) },
-                    supportingContent = { Text(stringResource(R.string.settings_volume_balance_desc)) },
-                    leadingContent = { Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null) },
                     trailingContent = {
-                        // AND-076: two unrelated actions on one row was ambiguous —
-                        // the row now toggles the setting (matching switch-row
-                        // convention), and the chevron is the navigation affordance.
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Switch(
-                                checked = state.volumeBalance,
-                                onCheckedChange = null
-                            )
-                            IconButton(onClick = onNavigateToGainAnalysis) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = stringResource(R.string.gain_title)
-                                )
-                            }
-                        }
+                        Switch(checked = state.volumeBalance, onCheckedChange = null)
                     },
                     modifier = Modifier.toggleable(
                         value = state.volumeBalance,
@@ -232,9 +191,13 @@ fun SettingsScreen(
                 SettingsDivider()
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    headlineContent = { Text(stringResource(R.string.gain_title)) },
+                    modifier = Modifier.clickable(onClick = onNavigateToGainAnalysis)
+                )
+                SettingsDivider()
+                ListItem(
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     headlineContent = { Text(stringResource(R.string.settings_orientation_follow_system)) },
-                    supportingContent = { Text(stringResource(R.string.settings_orientation_follow_system_desc)) },
-                    leadingContent = { Icon(Icons.Default.ScreenRotation, contentDescription = null) },
                     trailingContent = {
                         Switch(
                             checked = state.followSystemOrientation,
@@ -261,7 +224,6 @@ fun SettingsScreen(
                     ListItem(
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         headlineContent = { Text(stringResource(R.string.settings_reduce_transparency)) },
-                        supportingContent = { Text(stringResource(R.string.settings_reduce_transparency_desc)) },
                         trailingContent = {
                             Switch(checked = glassSettings.reduceTransparency, onCheckedChange = null)
                         },
@@ -278,14 +240,12 @@ fun SettingsScreen(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     headlineContent = { Text(stringResource(R.string.settings_app_lock)) },
                     supportingContent = {
-                        val cap = authCapabilityInfo
-                        if (!cap.canAuthenticate) {
+                        if (!authCapabilityInfo.canAuthenticate) {
                             Text(stringResource(R.string.settings_no_auth), color = MaterialTheme.colorScheme.error)
                         } else {
-                            Text(stringResource(R.string.settings_auth_support, cap.description))
+                            Text(stringResource(R.string.settings_auth_support))
                         }
                     },
-                    leadingContent = { Icon(Icons.Default.Lock, contentDescription = null) },
                     trailingContent = {
                         Switch(
                             checked = state.secureLockEnabled,
@@ -317,25 +277,22 @@ fun SettingsScreen(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     headlineContent = { Text(stringResource(R.string.settings_rebuild_metadata)) },
                     supportingContent = { Text(stringResource(R.string.settings_rebuild_metadata_desc)) },
-                    leadingContent = { Icon(Icons.Default.Build, contentDescription = null) },
                     modifier = Modifier.clickable { onNavigateToMetadataRebuild() }
                 )
                 SettingsDivider()
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     headlineContent = { Text(stringResource(R.string.debug_log_title)) },
-                    leadingContent = { Icon(Icons.Default.BugReport, contentDescription = null) },
                     modifier = Modifier.clickable { onNavigateToDebugLog() }
                 )
                 SettingsDivider()
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     headlineContent = { Text(stringResource(R.string.settings_app_version)) },
-                    leadingContent = { Icon(Icons.Default.Info, contentDescription = null) },
                     trailingContent = {
                         Text(
                             BuildConfig.VERSION_NAME,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     },
