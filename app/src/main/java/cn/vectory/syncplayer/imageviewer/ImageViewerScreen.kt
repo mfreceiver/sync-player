@@ -1,11 +1,16 @@
 package cn.vectory.syncplayer.imageviewer
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,24 +27,11 @@ import androidx.compose.runtime.*
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
-import cn.vectory.syncplayer.ui.components.showTrashUndoSnackbar
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,23 +40,30 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import coil.size.Precision
 import cn.vectory.syncplayer.R
+import cn.vectory.syncplayer.ui.components.showTrashUndoSnackbar
+import androidx.compose.ui.platform.LocalContext
 import cn.vectory.syncplayer.ui.util.SharePreparation
 import cn.vectory.syncplayer.ui.util.launchMediaShare
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
 import cn.vectory.syncplayer.playback.actions.UndoResult
-import cn.vectory.syncplayer.data.local.entity.VideoItemEntity
-import cn.vectory.syncplayer.provider.MediaUris
 import cn.vectory.syncplayer.ui.glass.GlassTokens
 import cn.vectory.syncplayer.ui.glass.GlassRole
 import cn.vectory.syncplayer.ui.glass.glassSurface
-import kotlin.math.abs
-import java.io.File
+import cn.vectory.syncplayer.ui.theme.MotionTokens
+
+/** Top bar: drops in from above and leaves upwards, on the shared control timing. */
+private val ImageControlsEnter: EnterTransition = fadeIn(tween(MotionTokens.FastMs)) +
+    slideInVertically(tween(MotionTokens.StandardMs, easing = MotionTokens.StandardEasing)) { -it }
+private val ImageControlsExit: ExitTransition = fadeOut(tween(MotionTokens.FastMs)) +
+    slideOutVertically(tween(MotionTokens.FastMs, easing = MotionTokens.StandardEasing)) { -it }
+
+/** Transient overlays (page flip, trash action): a short scale+fade in, a plain fade out. */
+private val ImageOverlayEnter: EnterTransition = fadeIn(tween(MotionTokens.FastMs)) +
+    scaleIn(initialScale = 0.92f, animationSpec = tween(MotionTokens.StandardMs, easing = MotionTokens.StandardEasing))
+private val ImageOverlayExit: ExitTransition = fadeOut(tween(MotionTokens.FastMs))
 
 @Composable
 fun ImageViewerScreen(
@@ -186,16 +185,7 @@ fun ImageViewerScreen(
             onSingleTap = viewModel::toggleControls,
             onPrevious = ::showPreviousImage,
             onNext = ::showNextImage,
-            onDoubleTapCenter = {
-                val wasTrashed = uiState.playbackRecord?.isTrashed ?: false
-                viewModel.showOverlay(ImageOverlay.TrashAction(!wasTrashed))
-                // Defer the Snackbar trigger until the async toggle succeeds.
-                // The callback receives the FIXED image id captured at call time.
-                viewModel.toggleTrashed { completedId ->
-                    pendingUndoId = completedId
-                    pendingUndoTrigger++
-                }
-            },
+            onDismiss = { doExit() },
             modifier = Modifier.fillMaxSize()
         )
 
@@ -216,7 +206,12 @@ fun ImageViewerScreen(
             }
         }
 
-        if (uiState.controlsVisible) {
+        AnimatedVisibility(
+            visible = uiState.controlsVisible,
+            modifier = Modifier.align(Alignment.TopCenter),
+            enter = ImageControlsEnter,
+            exit = ImageControlsExit,
+        ) {
             ImageTopBar(
                 filename = uiState.currentImage?.fileName?.substringBeforeLast(".") ?: "",
                 isTrashed = uiState.playbackRecord?.isTrashed == true,
@@ -240,12 +235,11 @@ fun ImageViewerScreen(
                         pendingUndoId = completedId
                         pendingUndoTrigger++
                     }
-                },
-                modifier = Modifier.align(Alignment.TopCenter)
+                }
             )
         }
 
-        ImageOverlayView(uiState.currentOverlay)
+        ImageOverlayHost(uiState.currentOverlay)
 
         SnackbarHost(
             hostState = snackbarHostState,
@@ -253,223 +247,6 @@ fun ImageViewerScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 .padding(horizontal = GlassTokens.gutter)
         )
-    }
-}
-
-@Composable
-private fun ZoomableImage(
-    entity: VideoItemEntity?,
-    request: ImageLoadRequest?,
-    status: ImageLoadStatus,
-    onLoadResult: (ImageLoadRequest, Boolean) -> Unit,
-    controlsVisible: Boolean,
-    onSingleTap: () -> Unit,
-    onPrevious: () -> Boolean,
-    onNext: () -> Boolean,
-    onDoubleTapCenter: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var scale by remember(request) { mutableFloatStateOf(1f) }
-    var offsetX by remember(request) { mutableFloatStateOf(0f) }
-    var offsetY by remember(request) { mutableFloatStateOf(0f) }
-    var canSwipeHorizontal by remember(request) { mutableStateOf(true) }
-    val recycle by rememberUpdatedState(onDoubleTapCenter)
-    val zoomInLabel = stringResource(R.string.image_viewer_zoom_in)
-    val zoomOutLabel = stringResource(R.string.image_viewer_zoom_out)
-    val previousLabel = stringResource(R.string.image_viewer_previous)
-    val nextLabel = stringResource(R.string.image_viewer_next)
-    val controlsLabel = stringResource(
-        if (controlsVisible) R.string.image_viewer_hide_controls else R.string.image_viewer_show_controls
-    )
-    val noImageLabel = stringResource(R.string.image_viewer_no_image)
-
-    fun zoomBy(factor: Float): Boolean {
-        val target = (scale * factor).coerceIn(1f, 5f)
-        if (target == scale) return false
-        scale = target
-        offsetX = 0f
-        offsetY = 0f
-        return true
-    }
-
-    LaunchedEffect(scale) {
-        if (scale <= 1f) {
-            canSwipeHorizontal = true
-        }
-    }
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .semantics(mergeDescendants = true) {
-                if (entity == null) contentDescription = noImageLabel
-                onClick(label = controlsLabel) {
-                    onSingleTap()
-                    true
-                }
-                customActions = buildList {
-                    if (status == ImageLoadStatus.READY) {
-                        if (scale < 5f) add(CustomAccessibilityAction(zoomInLabel) { zoomBy(2f) })
-                        if (scale > 1f) add(CustomAccessibilityAction(zoomOutLabel) { zoomBy(0.5f) })
-                    }
-                    add(CustomAccessibilityAction(previousLabel, onPrevious))
-                    add(CustomAccessibilityAction(nextLabel, onNext))
-                }
-            }
-            .pointerInput(request) {
-                // AND-072: px→dp — 60px is ~20dp at 3x density (too easy to trigger).
-                val swipeThreshold = 60.dp.toPx()
-
-                awaitEachGesture {
-                    val firstDown = awaitFirstDown(requireUnconsumed = false)
-                    var totalDragX = 0f
-                    var previousCenter: Offset? = null
-                    var previousDistance: Float? = null
-                    var pointerCount = 1
-
-                    firstDown.consume()
-
-                    do {
-                        val event = awaitPointerEvent()
-                        val activeChanges = event.changes
-                        pointerCount = event.changes.size
-
-                        if (pointerCount >= 2) {
-                            val ptrs = event.changes.filter { it.pressed }
-                            if (ptrs.size >= 2) {
-                                val currentCenter = (ptrs[0].position + ptrs[1].position) / 2f
-                                val currentDist = (ptrs[0].position - ptrs[1].position).getDistance()
-
-                                if (previousDistance != null && previousCenter != null && previousDistance > 0f) {
-                                    val zoom = currentDist / previousDistance
-                                    val pan = currentCenter - previousCenter
-                                    val newScale = (scale * zoom).coerceIn(1f, 5f)
-
-                                    if (newScale > 1f) {
-                                        val maxOffX = (newScale - 1f) * size.width / 2f
-                                        val maxOffY = (newScale - 1f) * size.height / 2f
-                                        offsetX = (offsetX + pan.x).coerceIn(-maxOffX, maxOffX)
-                                        offsetY = (offsetY + pan.y).coerceIn(-maxOffY, maxOffY)
-                                    }
-                                    scale = newScale
-                                    if (scale <= 1f) {
-                                        offsetX = 0f
-                                        offsetY = 0f
-                                    }
-                                }
-                                previousCenter = currentCenter
-                                previousDistance = currentDist
-                                totalDragX = 0f
-                            } else {
-                                // Pinch baseline must re-arm when a finger rejoins —
-                                // a stale distance would compute a bogus zoom jump.
-                                previousCenter = null
-                                previousDistance = null
-                            }
-                        } else if (pointerCount == 1) {
-                            val change = event.changes.firstOrNull { it.id == firstDown.id }
-                            if (change != null) {
-                                if (!change.pressed) {
-                                    change.consume()
-                                    break
-                                }
-                                val dragX = change.position.x - change.previousPosition.x
-                                val dragY = change.position.y - change.previousPosition.y
-                                totalDragX += dragX
-
-                                if (scale > 1f) {
-                                    val maxOffX = (scale - 1f) * size.width / 2f
-                                    val maxOffY = (scale - 1f) * size.height / 2f
-                                    val atLeftEdge = offsetX <= -maxOffX + 1f
-                                    val atRightEdge = offsetX >= maxOffX - 1f
-                                    canSwipeHorizontal = (atRightEdge && dragX < 0f) || (atLeftEdge && dragX > 0f)
-                                    offsetX = (offsetX + dragX).coerceIn(-maxOffX, maxOffX)
-                                    offsetY = (offsetY + dragY).coerceIn(-maxOffY, maxOffY)
-                                }
-                                previousCenter = null
-                                previousDistance = null
-                                change.consume()
-                            }
-                            // AND-058: the loop used to exit only when firstDown's id
-                            // appeared in a single-pointer event. If the first-down
-                            // finger lifted while another pointer was still down, its
-                            // release lived in a size>=2 event and was never observed —
-                            // the loop spun forever and swipe/zoom died. Terminate on
-                            // all-pointers-up instead.
-                            if (event.changes.none { it.pressed }) break
-                        }
-                    } while (true)
-
-                    if (abs(totalDragX) > swipeThreshold) {
-                        if (scale <= 1f || canSwipeHorizontal) {
-                            if (totalDragX > 0f) onPrevious() else onNext()
-                        }
-                    }
-                    if (scale <= 1f) {
-                        offsetX = 0f
-                        offsetY = 0f
-                    }
-                }
-            }
-            .pointerInput(request) {
-                detectTapGestures(
-                    onTap = { onSingleTap() },
-                    onDoubleTap = { offset ->
-                        if (scale > 1f) {
-                            scale = 1f
-                            offsetX = 0f
-                            offsetY = 0f
-                        } else {
-                            val width = size.width
-                            when {
-                                offset.x < width / 3 -> onPrevious()
-                                offset.x > width * 2 / 3 -> onNext()
-                                else -> recycle()
-                            }
-                        }
-                    }
-                )
-            }
-    ) {
-        if (entity != null && request != null && status != ImageLoadStatus.FAILED) {
-            val ctx = LocalContext.current
-            val configuration = LocalConfiguration.current
-            val density = LocalDensity.current
-            @SuppressLint("ConfigurationScreenWidthHeight")
-            val widthPx = with(density) { configuration.screenWidthDp.dp.roundToPx() }
-            @SuppressLint("ConfigurationScreenWidthHeight")
-            val heightPx = with(density) { configuration.screenHeightDp.dp.roundToPx() }
-            // key(request): every load gets its own AsyncImage instance, so a callback from the
-            // previous image can never be attributed to the new request (rapid swipes where the
-            // new bitmap arrives in the same frame).
-            key(request) {
-                AsyncImage(
-                    model = remember(ctx, request, widthPx, heightPx) {
-                        ImageRequest.Builder(ctx)
-                            .data(MediaUris.mediaUri(request.imageId))
-                            .setParameter("generation", request.generation)
-                            .size(widthPx, heightPx)
-                            .precision(Precision.AUTOMATIC)
-                            .build()
-                    },
-                    onSuccess = { onLoadResult(request, true) },
-                    onError = { onLoadResult(request, false) },
-                    contentDescription = entity.fileName,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                            translationX = offsetX
-                            translationY = offsetY
-                        }
-                )
-            }
-        }
-        if (status == ImageLoadStatus.LOADING) {
-            CircularProgressIndicator()
-        }
     }
 }
 
@@ -494,7 +271,8 @@ internal fun ImageTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = GlassTokens.gutter)
-                .height(48.dp)
+                // A minimum, not a fixed height: a large-font title grows the island instead of being clipped.
+                .heightIn(min = 48.dp)
                 .glassSurface(GlassRole.Viewer, GlassTokens.islandRadius)
                 .testTag("image_top_island")
                 .padding(horizontal = 4.dp),
@@ -520,32 +298,43 @@ internal fun ImageTopBar(
                 modifier = Modifier
                     .weight(1f)
                     .padding(horizontal = 4.dp)
+                    .testTag("image_top_title")
             )
-            ImageShareButton(sharing, onShare, onCancelShare)
-            IconButton(
-                onClick = onTrashToggle,
-                modifier = Modifier.size(48.dp)
-            ) {
-                Icon(
-                    imageVector = if (isTrashed) Icons.Filled.Delete else Icons.Outlined.DeleteOutline,
-                    contentDescription = if (isTrashed) stringResource(R.string.player_restore) else stringResource(R.string.player_trash),
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
+            ImageTrailingActions(isTrashed, onTrashToggle, sharing, onShare, onCancelShare)
         }
     }
 }
 
+/**
+ * Fixed two-slot tail of the top bar, 48dp each: [share | preparing spinner] and [trash | cancel].
+ * Neither slot ever disappears, so the title keeps its width while a share is being prepared.
+ */
 @Composable
-private fun ImageShareButton(sharing: Boolean, onShare: () -> Unit, onCancelShare: () -> Unit) {
+private fun ImageTrailingActions(
+    isTrashed: Boolean,
+    onTrashToggle: () -> Unit,
+    sharing: Boolean,
+    onShare: () -> Unit,
+    onCancelShare: () -> Unit,
+) {
+    Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        if (sharing) {
+            val preparingDescription = stringResource(R.string.share_preparing)
+            CircularProgressIndicator(
+                modifier = Modifier.size(24.dp).semantics { contentDescription = preparingDescription },
+                color = Color.White,
+                strokeWidth = 2.dp,
+            )
+        } else {
+            IconButton(onClick = onShare, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    Icons.Filled.Share, contentDescription = stringResource(R.string.context_share),
+                    tint = Color.White,
+                )
+            }
+        }
+    }
     if (sharing) {
-        val preparingDescription = stringResource(R.string.share_preparing)
-        CircularProgressIndicator(
-            modifier = Modifier.size(24.dp).semantics { contentDescription = preparingDescription },
-            color = Color.White,
-            strokeWidth = 2.dp,
-        )
         IconButton(onClick = onCancelShare, modifier = Modifier.size(48.dp)) {
             Icon(
                 Icons.Filled.Close, contentDescription = stringResource(R.string.common_cancel),
@@ -553,19 +342,35 @@ private fun ImageShareButton(sharing: Boolean, onShare: () -> Unit, onCancelShar
             )
         }
     } else {
-        IconButton(onClick = onShare, modifier = Modifier.size(48.dp)) {
+        IconButton(onClick = onTrashToggle, modifier = Modifier.size(48.dp)) {
             Icon(
-                Icons.Filled.Share, contentDescription = stringResource(R.string.context_share),
+                imageVector = if (isTrashed) Icons.Filled.Delete else Icons.Outlined.DeleteOutline,
+                contentDescription = if (isTrashed) stringResource(R.string.player_restore) else stringResource(R.string.player_trash),
                 tint = Color.White,
+                modifier = Modifier.size(24.dp)
             )
         }
     }
 }
 
 @Composable
-private fun ImageOverlayView(overlay: ImageOverlay?) {
-    if (overlay == null) return
+private fun ImageOverlayHost(overlay: ImageOverlay?) {
+    // Keep the last overlay for the exit fade: AnimatedVisibility still composes content while
+    // the leave animation runs.
+    var retained by remember { mutableStateOf<ImageOverlay?>(null) }
+    SideEffect { if (overlay != null) retained = overlay }
+    AnimatedVisibility(
+        visible = overlay != null,
+        modifier = Modifier.fillMaxSize(),
+        enter = ImageOverlayEnter,
+        exit = ImageOverlayExit,
+    ) {
+        retained?.let { ImageOverlayView(it) }
+    }
+}
 
+@Composable
+private fun ImageOverlayView(overlay: ImageOverlay) {
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
