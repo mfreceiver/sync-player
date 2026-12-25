@@ -130,8 +130,8 @@
    → ScanStorageProbe 本地 final 探针（900 条/批）→ 与本地 DB、回收站比较（一次远端枚举）
    → 同一 relativePath 互斥产出 DryRunResult(toDownload, toDelete, toDeleteBoth)
         失败路径：E8 扫描失败保护（三类计划与 DELETE_BOTH 授权一并清空）与扫描器收尾
-   ② 完整计划只读预览 → 含删除或证据过期时重扫 → 有差异先展示整份新计划 → 确认绑定新 planId
-   ③ 确认 → SyncEngine.setPendingTask → pending_sync_action 落库 → SyncService.start（前台 dataSync）
+   ② 完整计划只读预览 → 含删除或证据过期时先确认当前 planId → 重扫一致则提交新计划，有差异则停留预览
+   ③ 提交 → SyncEngine.setPendingTask → pending_sync_action 落库 → SyncService.start（前台 dataSync）
         计划单次消费；Submitting 失败 → Finished(FAILED)，尽力回收 pending
    ④ SyncService → SyncServiceDrainCoordinator → SyncEngine.consumeAndExecute(key: RunKey)
         统一管线执行路径（ADR-045）：行身份核验 → 确认计划核验与消费、配置核验 → markRunning → runPipeline

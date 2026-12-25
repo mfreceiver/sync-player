@@ -86,6 +86,10 @@ fun SyncPreviewScreen(
     val pendingExecuteConfirm by viewModel.pendingExecuteConfirm.collectAsStateWithLifecycle()
     val allRelations by viewModel.allRelations.collectAsStateWithLifecycle()
     val currentRelationName by viewModel.currentRelationName.collectAsStateWithLifecycle()
+    val notifySubmission by rememberUpdatedState(onBackgroundSyncRequested)
+    LaunchedEffect(viewModel) {
+        viewModel.backgroundSyncRequests.collect { notifySubmission() }
+    }
     var isNavigatingBack by remember { mutableStateOf(false) }
     var showRelationDropdown by remember { mutableStateOf(false) }
     val navigateBack: () -> Unit = {
@@ -176,7 +180,7 @@ fun SyncPreviewScreen(
                 onBack = navigateBack,
                 onScan = viewModel::loadPreview,
                 onStop = viewModel::cancelSync,
-                onExecute = { if (viewModel.requestExecute()) onBackgroundSyncRequested() },
+                onExecute = { viewModel.requestExecute() },
             )
         },
     ) { paddingValues ->
@@ -317,9 +321,7 @@ fun SyncPreviewScreen(
     SyncPlanReviewDialog(
         ready = readyPlan,
         reviewId = pendingExecuteConfirm,
-        onConfirm = {
-            if (viewModel.confirmExecute(it)) onBackgroundSyncRequested()
-        },
+        onConfirm = { viewModel.confirmExecute(it) },
         onDismiss = viewModel::dismissExecuteConfirm,
     )
 

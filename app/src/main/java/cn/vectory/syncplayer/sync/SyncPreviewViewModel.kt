@@ -23,6 +23,8 @@ import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -139,8 +141,11 @@ class SyncPreviewViewModel @Inject constructor(
     private val _error = MutableStateFlow<SyncPreviewError?>(null)
     val error = _error.asStateFlow()
 
+    private val submissions = Channel<Unit>(Channel.CONFLATED)
+    val backgroundSyncRequests = submissions.receiveAsFlow()
+
     /**
-     * 含删除项或经重校验的计划的执行确认门。
+     * 含删除项或需要复核的计划在重扫前确认。
      * 保存待确认的 planId —— 确认时要求仍与当前 Ready.planId 一致；
      * 扫描/计划消费/进入终态时清空，旧确认不可能落到新计划上。
      */
@@ -184,8 +189,6 @@ class SyncPreviewViewModel @Inject constructor(
         val id: Long,
         val downloads: List<SyncAction>,
         val deletions: List<SyncAction>,
-        val revalidated: Boolean = false,
-        val needsRecheck: Boolean = false,
         val evidence: PreviewPlanEvidence? = null,
         val diff: PlanDiff? = null,
         val visibleKeys: Set<String> = (downloads + deletions).mapTo(hashSetOf()) { it.selectionKey },
@@ -389,7 +392,7 @@ class SyncPreviewViewModel @Inject constructor(
                 }
                 val plan = Plan(
                     planIdSeq.incrementAndGet(), planDownloads, planDeletions,
-                    revalidated = recheck != null, evidence = result.evidence, diff = diff,
+                    evidence = result.evidence, diff = diff,
                 )
                 when {
                     recheck != null && plan.summary.isEmpty -> {
@@ -417,8 +420,9 @@ class SyncPreviewViewModel @Inject constructor(
                         currentPlan = plan
                         _changedActions.value = changed
                         publishPlan(plan)
-                        if (diff?.hasChanges == false) {
-                            _pendingExecuteConfirm.value = plan.id
+                        // Only a confirmed, unchanged plan can carry consent across this scan.
+                        if (diff?.hasChanges == false && plan.evidence?.isFresh() != false) {
+                            performExecute()
                         }
                     }
                 }
@@ -508,41 +512,26 @@ class SyncPreviewViewModel @Inject constructor(
         return plan
     }
 
-    /**
-     * 执行入口。含删除项或证据过期时先重扫完整计划；
-     * 重校验的计划必须确认。新鲜的纯下载计划直通执行。
-     *
-     * @return 是否已直接提交执行（false = 进了确认门 / 重扫 / 无可执行计划）。
-     */
+    /** 删除、过期或变更计划先确认当前预览；新鲜的纯下载计划直接提交。 */
     fun requestExecute(): Boolean {
         val s = _state.value as? SyncPreviewState.Ready ?: return false
         val plan = currentPlan?.takeIf { it.id == s.planId && !it.summary.isEmpty } ?: return false
-        if (_pendingExecuteConfirm.value == plan.id) return false
-        val unverifiedDeletes = !plan.revalidated && plan.summary.deleteCount > 0
-        if (plan.needsRecheck || plan.evidence?.isFresh() == false || unverifiedDeletes) {
-            scanPreview(recheck = plan)
-            return false
-        }
-        if (plan.revalidated) {
+        if (plan.deletions.isNotEmpty() || plan.diff != null || plan.evidence?.isFresh() == false) {
             _pendingExecuteConfirm.value = plan.id
             return false
         }
         return performExecute()
     }
 
-    /** 确认门：仅确认当前仍 Ready 的同一份计划；过期确认静默丢弃。 */
+    /** 返回是否接受了本次确认。重扫有差异时留在新预览，不沿用旧授权。 */
     fun confirmExecute(planId: Long? = _pendingExecuteConfirm.value): Boolean {
         if (planId == null || planId != _pendingExecuteConfirm.value) return false
         val s = _state.value as? SyncPreviewState.Ready ?: return false
         if (s.planId != planId) return false
         val plan = currentPlan?.takeIf { it.id == planId } ?: return false
-        if (plan.evidence?.isFresh() == false) {
-            _pendingExecuteConfirm.value = null
-            scanPreview(recheck = plan)
-            return false
-        }
         _pendingExecuteConfirm.value = null
-        return performExecute()
+        scanPreview(recheck = plan)
+        return true
     }
 
     fun dismissExecuteConfirm(planId: Long? = _pendingExecuteConfirm.value) {
@@ -550,7 +539,7 @@ class SyncPreviewViewModel @Inject constructor(
         val plan = currentPlan?.takeIf { it.id == planId } ?: return
         _pendingExecuteConfirm.value = null
         planRevision++
-        val updated = plan.copy(id = planIdSeq.incrementAndGet(), revalidated = false, needsRecheck = true)
+        val updated = plan.copy(id = planIdSeq.incrementAndGet())
         currentPlan = updated
         publishPlan(updated)
     }
@@ -562,6 +551,7 @@ class SyncPreviewViewModel @Inject constructor(
     private fun performExecute(): Boolean {
         val plan = consumeReadyPlan() ?: return false
         submitPlan(plan)
+        submissions.trySend(Unit)
         return true
     }
 

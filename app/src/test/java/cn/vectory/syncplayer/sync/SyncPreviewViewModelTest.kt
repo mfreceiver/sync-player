@@ -152,16 +152,12 @@ class SyncPreviewViewModelTest {
         )
         assertNull(vm.pendingExecuteConfirm.value)
 
-        assertFalse("含删除项：先重扫，不直接提交", vm.requestExecute())
-        val gated = vm.state.value as SyncPreviewState.Ready
-        assertTrue(ready.planId != gated.planId)
-        // 重校验完成即进确认门，无需再点一次执行。
-        assertEquals(gated.planId, vm.pendingExecuteConfirm.value)
-        assertEquals(2, gated.summary.downloadCount)
-        assertEquals(2, gated.summary.deleteCount)
-        assertEquals(1, gated.summary.permanentCount)
-        assertEquals(PlanDiff(added = 0, changed = 0, gone = 0, carried = 4), gated.summary.diff)
-        assertTrue(vm.confirmExecute())
+        assertFalse(vm.requestExecute())
+        assertEquals(ready.planId, vm.pendingExecuteConfirm.value)
+        coVerify(exactly = 1) { syncEngine.dryRunReview(1L) }
+        assertTrue(vm.confirmExecute(ready.planId))
+        assertNull(vm.pendingExecuteConfirm.value)
+        assertFalse(vm.confirmExecute(ready.planId))
         coVerify(exactly = 2) { syncEngine.dryRunReview(1L) }
         coVerify(exactly = 1) {
             syncEngine.setPendingTask(match {
@@ -183,6 +179,7 @@ class SyncPreviewViewModelTest {
         vm.loadPreview()
         val oldId = (vm.state.value as SyncPreviewState.Ready).planId
         assertFalse(vm.requestExecute())
+        assertTrue(vm.confirmExecute(oldId))
         val ready = vm.state.value as SyncPreviewState.Ready
         assertTrue(ready.planId != oldId)
         assertEquals(2, ready.summary.deleteCount)
@@ -205,11 +202,12 @@ class SyncPreviewViewModelTest {
         val vm = createVm()
         vm.loadPreview()
         vm.requestExecute()
+        vm.confirmExecute()
         vm.requestExecute()
         assertTrue(vm.pendingExecuteConfirm.value != null)
         vm.dismissExecuteConfirm()
         assertFalse(vm.requestExecute())
-        coVerify(exactly = 3) { syncEngine.dryRunReview(1L) }
+        coVerify(exactly = 2) { syncEngine.dryRunReview(1L) }
         assertTrue(vm.pendingExecuteConfirm.value != null)
         coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
     }
@@ -228,10 +226,11 @@ class SyncPreviewViewModelTest {
         val vm = createVm()
         vm.loadPreview()
         vm.requestExecute()
+        vm.confirmExecute()
         vm.requestExecute()
         val id = checkNotNull(vm.pendingExecuteConfirm.value)
         fresh = false
-        assertFalse(vm.confirmExecute(id))
+        assertTrue(vm.confirmExecute(id))
         coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
         coVerify(exactly = 3) { syncEngine.dryRunReview(1L) }
     }
@@ -245,6 +244,7 @@ class SyncPreviewViewModelTest {
         val vm = createVm()
         vm.loadPreview()
         vm.requestExecute()
+        vm.confirmExecute()
         val state = vm.state.value as SyncPreviewState.NoExecutableActions
         assertEquals(PlanDiff(0, 0, 1, 0), state.diff)
         coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
@@ -261,6 +261,7 @@ class SyncPreviewViewModelTest {
         val vm = createVm()
         vm.loadPreview()
         vm.requestExecute()
+        vm.confirmExecute()
         assertTrue(vm.state.value is SyncPreviewState.ScanFailed)
         coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
     }
@@ -277,6 +278,7 @@ class SyncPreviewViewModelTest {
         val vm = createVm()
         vm.loadPreview()
         vm.requestExecute()
+        vm.confirmExecute()
         val ready = vm.state.value as SyncPreviewState.Ready
         assertEquals(PlanDiff(0, 1, 1, 0), ready.summary.diff)
         assertEquals(setOf(updated.selectionKey), vm.changedActions.value)
@@ -318,6 +320,7 @@ class SyncPreviewViewModelTest {
         advanceUntilIdle()
 
         vm.requestExecute()
+        vm.confirmExecute()
         runCurrent()
         assertTrue(vm.state.value is SyncPreviewState.Scanning)
 
@@ -467,15 +470,10 @@ class SyncPreviewViewModelTest {
         assertEquals(listOf(permanent, localCopy), vm.toDelete.value)
         coVerify(exactly = 0) { syncRelationRepository.updateLastSync(any(), any()) }
 
-        assertFalse("含删除项：先进重扫", vm.requestExecute())
+        assertFalse(vm.requestExecute())
         coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
-        val gated = vm.state.value as SyncPreviewState.Ready
-        assertEquals(gated.planId, vm.pendingExecuteConfirm.value)
-        assertEquals(
-            PlanSummary(1, 100L, 2, 20L, permanentCount = 1, permanentSize = 10L, diff = PlanDiff(0, 0, 0, 3)),
-            gated.summary,
-        )
-
+        assertEquals(ready.planId, vm.pendingExecuteConfirm.value)
+        coVerify(exactly = 1) { syncEngine.dryRunReview(1L) }
         assertTrue(vm.confirmExecute())
         coVerify(exactly = 2) { syncEngine.dryRunReview(1L) }
         coVerify(exactly = 1) {
@@ -855,7 +853,7 @@ class SyncPreviewViewModelTest {
         val planId = (vm.state.value as SyncPreviewState.Ready).planId
 
         vm.startSync()
-        assertTrue(planId != vm.pendingExecuteConfirm.value)
+        assertEquals(planId, vm.pendingExecuteConfirm.value)
         assertEquals((vm.state.value as SyncPreviewState.Ready).planId, vm.pendingExecuteConfirm.value)
         assertTrue("plan stays Ready until confirmed", vm.state.value is SyncPreviewState.Ready)
         coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
@@ -868,7 +866,7 @@ class SyncPreviewViewModelTest {
         val planId = (vm.state.value as SyncPreviewState.Ready).planId
 
         vm.startDelete()
-        assertTrue(planId != vm.pendingExecuteConfirm.value)
+        assertEquals(planId, vm.pendingExecuteConfirm.value)
         assertEquals((vm.state.value as SyncPreviewState.Ready).planId, vm.pendingExecuteConfirm.value)
         coVerify(exactly = 0) { syncEngine.setPendingTask(any()) }
 

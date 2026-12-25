@@ -17,7 +17,7 @@ dryRun(relationId)
   同一 relativePath 互斥产出 DOWNLOAD / DELETE_LOCAL / DELETE_BOTH：DryRunResult
   失败路径：E8（三类计划与 DELETE_BOTH 授权一并清空）与扫描器收尾
 
-用户确认 → PendingSyncActionDao 持久化
+用户确认 → 含删除、过期或已变更的计划重扫一致后提交 → PendingSyncActionDao 持久化
 
 consumeAndExecute(key: RunKey) 的统一管线执行路径
   行身份核验 → 确认计划核验与消费、配置核验 → markRunning → runPipeline
@@ -28,7 +28,7 @@ consumeAndExecute(key: RunKey) 的统一管线执行路径
   → 管线结果交付 → 世代清扫（StaleGenerationSweeper.sweep）
   → RunKey 正常结清与回执交付；异常出口见下方“待执行行的终态”
 
-预览始终展示并执行完整计划；selectionKey(TYPE:relativePath) 仅标识动作。删除或证据过期时提交前重跑 dryRun，生成新 planId；计划有变化时停留预览并展示差异，用户再次点击后才显示绑定新 ID 的确认框。新计划为空时不执行。重建时忽略旧版保存的选择；执行层拒绝计划子集。
+预览始终展示并执行完整计划；selectionKey(TYPE:relativePath) 仅标识动作。含删除、证据过期或计划已变化时，先对当前 planId 确认一次，再重跑 dryRun。范围、动作和版本一致且证据新鲜时，直接使用新 planId 和新授权提交，不再弹窗。计划变化时停留预览并展示差异，旧确认失效，只有用户主动执行新计划时才重新确认。新计划为空时不执行。重建时忽略旧版保存的选择；执行层拒绝计划子集。
 ```
 
 普通干跑见[扫描器接线](#扫描器接线)。生产服务接 RunKey，legacy relation-only drain 未接线，两入口见[待执行行的终态](#待执行行的终态runkey-运行)。
