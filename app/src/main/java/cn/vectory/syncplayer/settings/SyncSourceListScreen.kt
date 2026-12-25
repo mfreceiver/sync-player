@@ -84,7 +84,8 @@ fun SyncSourceListScreen(
                                 )
                             }
                         },
-                        modifier = Modifier.padding(horizontal = GlassTokens.gutter, vertical = GlassTokens.gap / 2)
+                        modifier = Modifier.animateItem()
+                            .padding(horizontal = GlassTokens.gutter, vertical = GlassTokens.gap / 2)
                             .glassSurface(GlassRole.Card, GlassTokens.cardRadius)
                             .clickable { onNavigateToEdit(source.id) }
                     )

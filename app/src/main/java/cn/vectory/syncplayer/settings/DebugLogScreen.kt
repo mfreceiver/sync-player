@@ -1,5 +1,6 @@
 package cn.vectory.syncplayer.settings
 
+import cn.vectory.syncplayer.ui.glass.GlassAlertDialog
 import cn.vectory.syncplayer.ui.glass.GlassScaffold
 import androidx.compose.foundation.layout.WindowInsets
 
@@ -27,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,28 +44,37 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.vectory.syncplayer.R
 import cn.vectory.syncplayer.debug.DebugLogger
-import cn.vectory.syncplayer.ui.theme.LogLevelWarn
-import kotlinx.coroutines.delay
+import cn.vectory.syncplayer.ui.theme.LocalExtendedColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DebugLogScreen(onNavigateBack: () -> Unit) {
     var selectedLevel by remember { mutableStateOf<DebugLogger.Level?>(null) }
-    var refreshKey by remember { mutableIntStateOf(0) }
-
-    // Poll the in-memory ring buffer every 500ms. No disk I/O.
-    LaunchedEffect(Unit) {
-        while (true) {
-            refreshKey++
-            delay(500)
-        }
-    }
-
-    val allEntries = remember(refreshKey) { DebugLogger.snapshot() }
+    var showClearConfirm by remember { mutableStateOf(false) }
+    val logVersion by DebugLogger.version.collectAsStateWithLifecycle()
+    val allEntries = remember(logVersion) { DebugLogger.snapshot() }
     val filteredEntries = remember(allEntries, selectedLevel) {
         if (selectedLevel != null) allEntries.filter { it.level == selectedLevel } else allEntries
+    }
+
+    if (showClearConfirm) {
+        GlassAlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = { Text(stringResource(R.string.debug_log_clear_confirm_title)) },
+            text = { Text(stringResource(R.string.debug_log_clear_confirm_description)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showClearConfirm = false
+                    DebugLogger.clear()
+                }) { Text(stringResource(R.string.debug_log_clear), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) { Text(stringResource(R.string.common_cancel)) }
+            },
+        )
     }
 
     GlassScaffold(
@@ -83,7 +94,7 @@ fun DebugLogScreen(onNavigateBack: () -> Unit) {
                     }
                 },
                 actions = {
-                    IconButton(onClick = { DebugLogger.clear() }) {
+                    IconButton(onClick = { showClearConfirm = true }, enabled = allEntries.isNotEmpty()) {
                         Icon(
                             Icons.Default.Delete,
                             contentDescription = stringResource(R.string.debug_log_clear)
@@ -175,7 +186,7 @@ private fun LogEntryRow(entry: DebugLogger.LogEntry) {
     val levelColor = when (entry.level) {
         DebugLogger.Level.DEBUG -> MaterialTheme.colorScheme.onSurfaceVariant
         DebugLogger.Level.INFO -> MaterialTheme.colorScheme.onSurface
-        DebugLogger.Level.WARN -> LogLevelWarn
+        DebugLogger.Level.WARN -> LocalExtendedColors.current.logLevelWarn
         DebugLogger.Level.ERROR -> MaterialTheme.colorScheme.error
     }
     Row(modifier = Modifier.fillMaxWidth()) {

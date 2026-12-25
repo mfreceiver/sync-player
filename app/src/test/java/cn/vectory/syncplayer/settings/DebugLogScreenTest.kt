@@ -3,6 +3,8 @@ package cn.vectory.syncplayer.settings
 import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
@@ -28,6 +30,19 @@ class DebugLogScreenTest {
     }
 
     @After fun tearDown() = DebugLogger.clear()
+
+    @Test fun clearRequiresConfirmation() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val clear = context.getString(R.string.debug_log_clear)
+        composeRule.setContent { MaterialTheme { DebugLogScreen(onNavigateBack = {}) } }
+        val count = DebugLogger.snapshot().size
+        composeRule.onNodeWithContentDescription(clear).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.common_cancel)).performClick()
+        org.junit.Assert.assertEquals(count, DebugLogger.snapshot().size)
+        composeRule.onNodeWithContentDescription(clear).performClick()
+        composeRule.onNodeWithText(clear).performClick()
+        org.junit.Assert.assertEquals(0, DebugLogger.snapshot().size)
+    }
 
     @Test fun filtersRemainVisibleWhenFollowingLogTail() {
         val context = ApplicationProvider.getApplicationContext<Context>()

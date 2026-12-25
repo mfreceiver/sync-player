@@ -1,6 +1,9 @@
 package cn.vectory.syncplayer.debug
 
 import android.util.Log
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -19,6 +22,9 @@ object DebugLogger {
     private const val MAX_ENTRIES = 1000
     private val entries = ArrayDeque<LogEntry>()
     private val lock = Any()
+    private val _version = MutableStateFlow(0L)
+    /** Monotonic counter incremented on every log append or clear. */
+    val version: StateFlow<Long> = _version.asStateFlow()
     // Diagnostic format: pattern is ASCII digits/separators only, so Locale.ROOT keeps
     // the output stable across device locales (no stale captured default locale).
     private val timeFmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT)
@@ -69,11 +75,15 @@ object DebugLogger {
                 tag = tag,
                 message = message,
             ))
+            _version.value += 1L
         }
     }
 
     /** Returns a snapshot of current entries (oldest first). Thread-safe. */
     fun snapshot(): List<LogEntry> = synchronized(lock) { entries.toList() }
 
-    fun clear() = synchronized(lock) { entries.clear() }
+    fun clear() = synchronized(lock) {
+        entries.clear()
+        _version.value += 1L
+    }
 }

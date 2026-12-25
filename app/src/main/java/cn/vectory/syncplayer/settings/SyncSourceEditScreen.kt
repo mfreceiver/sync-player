@@ -3,6 +3,9 @@ package cn.vectory.syncplayer.settings
 import cn.vectory.syncplayer.ui.glass.GlassScaffold
 import cn.vectory.syncplayer.ui.glass.GlassAlertDialog
 
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -14,6 +17,8 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -53,9 +58,15 @@ fun SyncSourceEditScreen(
 ) {
     val extendedColors = LocalExtendedColors.current
     val name by viewModel.name.collectAsStateWithLifecycle()
+    val hostFocus = remember { FocusRequester() }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    var nameTouched by remember { mutableStateOf(false) }
+    var hostTouched by remember { mutableStateOf(false) }
+    var portTouched by remember { mutableStateOf(false) }
     val protocol by viewModel.protocol.collectAsStateWithLifecycle()
     val host by viewModel.host.collectAsStateWithLifecycle()
     val port by viewModel.port.collectAsStateWithLifecycle()
+    val validPort = validSourcePort(port) != null
     val username by viewModel.username.collectAsStateWithLifecycle()
     val password by viewModel.password.collectAsStateWithLifecycle()
     val isTesting by viewModel.isTesting.collectAsStateWithLifecycle()
@@ -160,7 +171,13 @@ fun SyncSourceEditScreen(
                         onValueChange = { viewModel.setName(it) },
                         label = { Text(stringResource(R.string.source_name)) },
                         placeholder = { Text(stringResource(R.string.source_name_placeholder), color = extendedColors.placeholderGrey) },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) nameTouched = true },
+                        isError = nameTouched && name.isBlank(),
+                        supportingText = {
+                            if (nameTouched && name.isBlank()) Text(stringResource(R.string.settings_field_required))
+                        },
+                        keyboardActions = KeyboardActions(onNext = { hostFocus.requestFocus() }),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                         singleLine = true
                     )
 
@@ -187,7 +204,13 @@ fun SyncSourceEditScreen(
                         onValueChange = { viewModel.setHost(it) },
                         label = { Text(stringResource(R.string.source_server)) },
                         placeholder = { Text(stringResource(R.string.source_server_placeholder), color = extendedColors.placeholderGrey) },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().focusRequester(hostFocus)
+                            .onFocusChanged { if (it.isFocused) hostTouched = true },
+                        isError = hostTouched && host.isBlank(),
+                        supportingText = {
+                            if (hostTouched && host.isBlank()) Text(stringResource(R.string.settings_field_required))
+                        },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                         singleLine = true
                     )
 
@@ -197,9 +220,15 @@ fun SyncSourceEditScreen(
                         enabled = !isSaving,
                         onValueChange = { viewModel.setPort(it) },
                         label = { Text(stringResource(R.string.source_port)) },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) portTouched = true },
+                        isError = portTouched && !validPort,
+                        supportingText = {
+                            if (portTouched && !validPort) Text(stringResource(R.string.settings_port_invalid))
+                        },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number, imeAction = ImeAction.Next
+                        )
                     )
 
                     Spacer(Modifier.height(8.dp))
@@ -209,6 +238,7 @@ fun SyncSourceEditScreen(
                         onValueChange = { viewModel.setUsername(it) },
                         label = { Text(stringResource(R.string.source_username)) },
                         modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                         singleLine = true
                     )
 
@@ -218,6 +248,8 @@ fun SyncSourceEditScreen(
                         enabled = !isSaving,
                         onValueChange = { viewModel.setPassword(it) },
                         label = { Text(stringResource(R.string.source_password)) },
+                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         singleLine = true,
                         visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
@@ -251,7 +283,7 @@ fun SyncSourceEditScreen(
                     ) {
                         OutlinedButton(
                             onClick = viewModel::testConnection,
-                            enabled = !isTesting && !isSaving && credentialInputReady && host.isNotBlank(),
+                            enabled = !isTesting && !isSaving && credentialInputReady && host.isNotBlank() && validPort,
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(if (isTesting) stringResource(R.string.source_testing) else stringResource(R.string.source_test_connection))
@@ -263,7 +295,7 @@ fun SyncSourceEditScreen(
                             // repeat tap must not insert a duplicate row (@Upsert
                             // with autoGenerate id=0 inserts each time).
                             enabled = !isSaving && saveResult !is SourceSaveResult.Saved
-                                && credentialInputReady && name.isNotBlank() && host.isNotBlank(),
+                                && credentialInputReady && name.isNotBlank() && host.isNotBlank() && validPort,
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(if (isSaving) stringResource(R.string.common_saving) else stringResource(R.string.common_save))
@@ -288,14 +320,14 @@ fun SyncSourceEditScreen(
                         }
                     }
 
-                    testResult?.let { result ->
+                    AnimatedFormResult(testResult) { result ->
                         Spacer(Modifier.height(8.dp))
                         FormResultText(
                             message = sourceTestResultText(result),
                             isSuccess = result is SourceTestResult.Connected
                         )
                     }
-                    saveResult?.let { result ->
+                    AnimatedFormResult(saveResult) { result ->
                         Spacer(Modifier.height(4.dp))
                         FormResultText(
                             message = sourceSaveResultText(result),

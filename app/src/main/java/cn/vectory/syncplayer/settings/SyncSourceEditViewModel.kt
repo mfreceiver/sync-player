@@ -11,11 +11,8 @@ import cn.vectory.syncplayer.data.repository.SyncSourceRepository
 import cn.vectory.syncplayer.data.repository.SyncSourceCredentialUncertainException
 import cn.vectory.syncplayer.sync.RemoteFileClientFactory
 import cn.vectory.syncplayer.domain.sync.SyncErrorCode
-import cn.vectory.syncplayer.domain.sync.SyncException
+import cn.vectory.syncplayer.sync.toSyncErrorCode
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.net.ConnectException
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineStart
@@ -55,19 +52,7 @@ sealed interface SourceSaveResult {
 
 enum class SourceEditLoadState { LOADING, READY, CREDENTIAL_RECOVERY, FAILED }
 
-/**
- * F09: 失败码归一（file-private，仅本页类型化结果使用）。对 SyncException 直接取 code；
- * 对非 SyncException 的回退分类镜像 [cn.vectory.syncplayer.sync.syncErrorMessage]
- * （SocketTimeout/UnknownHost→超时族、ConnectException→CONNECTION_REFUSED、其余→UNKNOWN），
- * 以便 Screen 按 F02 模式用码重建既有资源文案。
- */
-private fun resolveFailureCode(e: Throwable): SyncErrorCode =
-    (e as? SyncException)?.code ?: when (e) {
-        is SocketTimeoutException -> SyncErrorCode.TIMEOUT
-        is UnknownHostException -> SyncErrorCode.UNKNOWN_HOST
-        is ConnectException -> SyncErrorCode.CONNECTION_REFUSED
-        else -> SyncErrorCode.UNKNOWN
-    }
+internal fun validSourcePort(value: String) = value.toIntOrNull()?.takeIf { it in 1..65535 }
 
 @HiltViewModel
 class SyncSourceEditViewModel @Inject constructor(
@@ -252,7 +237,7 @@ class SyncSourceEditViewModel @Inject constructor(
     fun testConnection() {
         if (!canUseForm() || _isTesting.value || _isSaving.value) return
         val generation = ++testGeneration
-        val source = buildSource()
+        val source = buildSource(validSourcePort(_port.value) ?: return)
         _isTesting.value = true
         _testResult.value = null
         val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
@@ -263,7 +248,7 @@ class SyncSourceEditViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (generation == testGeneration) _testResult.value = SourceTestResult.TestFailed(resolveFailureCode(e))
+                if (generation == testGeneration) _testResult.value = SourceTestResult.TestFailed(e.toSyncErrorCode())
             } finally {
                 if (generation == testGeneration) _isTesting.value = false
             }
@@ -276,7 +261,7 @@ class SyncSourceEditViewModel @Inject constructor(
         if (!canUseForm() || _isSaving.value) return
         if (_loadState.value == SourceEditLoadState.CREDENTIAL_RECOVERY &&
             (_name.value.isBlank() || _host.value.isBlank())) return
-        val source = buildSource()
+        val source = buildSource(validSourcePort(_port.value) ?: return)
         _isSaving.value = true
         _saveResult.value = null
         invalidateTest()
@@ -289,7 +274,7 @@ class SyncSourceEditViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _saveResult.value = SourceSaveResult.SaveFailed(resolveFailureCode(e))
+                _saveResult.value = SourceSaveResult.SaveFailed(e.toSyncErrorCode())
             } finally {
                 _isSaving.value = false
             }
@@ -313,19 +298,19 @@ class SyncSourceEditViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _saveResult.value = SourceSaveResult.DeleteFailed(resolveFailureCode(e))
+                _saveResult.value = SourceSaveResult.DeleteFailed(e.toSyncErrorCode())
             } finally {
                 _isSaving.value = false
             }
         }
     }
 
-    private fun buildSource() = SyncSource(
+    private fun buildSource(port: Int) = SyncSource(
         id = if (sourceId > 0L) sourceId else 0L,
         name = _name.value.trim(),
         protocol = _protocol.value,
         host = _host.value.trim(),
-        port = _port.value.toIntOrNull() ?: if (_protocol.value == SyncProtocol.SMB) 445 else 22,
+        port = port,
         username = _username.value.trim(),
         password = _password.value
     )
@@ -372,7 +357,7 @@ class SyncSourceEditViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 if (generation == retrustGeneration && currentEndpoint() == initiatedEndpoint) {
-                    _retrustResult.value = HostKeyRetrustResult.Failed(resolveFailureCode(e))
+                    _retrustResult.value = HostKeyRetrustResult.Failed(e.toSyncErrorCode())
                 }
             } finally {
                 _isRetrusting.value = false

@@ -1,5 +1,6 @@
 package cn.vectory.syncplayer.settings
 
+import cn.vectory.syncplayer.ui.glass.GlassAlertDialog
 import cn.vectory.syncplayer.ui.glass.GlassScaffold
 import cn.vectory.syncplayer.ui.glass.GlassBottomBar
 
@@ -39,6 +40,30 @@ fun MetadataRebuildScreen(
     val currentFile by viewModel.currentFile.collectAsStateWithLifecycle()
     val cleanupSummary by viewModel.cleanupSummary.collectAsStateWithLifecycle()
     val navigatingBack = rememberNavigatingBackState()
+    var showConfirm by remember { mutableStateOf(false) }
+
+    if (showConfirm) {
+        GlassAlertDialog(
+            onDismissRequest = { showConfirm = false },
+            title = { Text(stringResource(R.string.metadata_confirm_title)) },
+            text = {
+                Text(stringResource(
+                    R.string.metadata_confirm_description,
+                    discoveryResult?.orphanedRecords?.size ?: 0,
+                    discoveryResult?.incompleteRecords?.size ?: 0,
+                ))
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showConfirm = false
+                    viewModel.startRebuild()
+                }) { Text(stringResource(R.string.metadata_process)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirm = false }) { Text(stringResource(R.string.common_cancel)) }
+            },
+        )
+    }
 
     GlassScaffold(
         topBar = {
@@ -88,7 +113,7 @@ fun MetadataRebuildScreen(
                         && ((discoveryResult?.orphanedRecords?.size ?: 0)
                             + (discoveryResult?.incompleteRecords?.size ?: 0) > 0)
                     Button(
-                        onClick = { viewModel.startRebuild() },
+                        onClick = { showConfirm = true },
                         enabled = canRebuild
                     ) {
                         if (isRebuilding) {
@@ -151,6 +176,32 @@ fun MetadataRebuildScreen(
             }
             else -> {
                 Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(paddingValues)) {
+                    error?.let { errorMessage ->
+                        SettingsGlassCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
+                                Text(
+                                    text = errorMessage,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+
                     if (isRebuilding) {
                         SettingsGlassCard(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

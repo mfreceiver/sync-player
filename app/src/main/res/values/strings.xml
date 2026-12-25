@@ -569,4 +569,10 @@
     <string name="sync_notif_private_partial">同步完成（部分失败）</string>
     <string name="sync_notif_private_failed">同步失败</string>
     <string name="sync_notif_private_cancelled">同步已取消</string>
+    <string name="metadata_confirm_title">确认处理元数据？</string>
+    <string name="metadata_confirm_description">将处理 %1$d 条损坏记录并补全 %2$d 个文件的元数据。此操作会修改记录，是否继续？</string>
+    <string name="debug_log_clear_confirm_title">清空调试日志？</string>
+    <string name="debug_log_clear_confirm_description">清空后将无法查看当前日志，是否继续？</string>
+    <string name="settings_field_required">此项为必填项</string>
+    <string name="settings_port_invalid">请输入 1 到 65535 之间的端口</string>
 </resources>

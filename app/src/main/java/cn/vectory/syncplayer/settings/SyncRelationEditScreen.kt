@@ -5,6 +5,10 @@ import cn.vectory.syncplayer.ui.glass.GlassAlertDialog
 import cn.vectory.syncplayer.ui.glass.GlassDropdownMenu
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -23,6 +27,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import cn.vectory.syncplayer.ui.theme.LocalExtendedColors
@@ -51,9 +57,20 @@ fun SyncRelationEditScreen(
 ) {
     val extendedColors = LocalExtendedColors.current
     val name by viewModel.name.collectAsStateWithLifecycle()
+    val remotePathFocus = remember { FocusRequester() }
+    val localBasePathFocus = remember { FocusRequester() }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    var nameTouched by remember { mutableStateOf(false) }
+    var remotePathTouched by remember { mutableStateOf(false) }
+    var localBasePathTouched by remember { mutableStateOf(false) }
     val sources by viewModel.availableSources.collectAsStateWithLifecycle()
     val selectedSourceId by viewModel.selectedSourceId.collectAsStateWithLifecycle()
     val remotePath by viewModel.remotePath.collectAsStateWithLifecycle()
+    val protocol = sources.find { it.id == selectedSourceId }?.protocol
+    val invalidRemote = remember(protocol, remotePath) {
+        protocol != null && normalizeRemotePath(remotePath, protocol) == null
+    }
+    val basePathIssue by viewModel.basePathIssue.collectAsStateWithLifecycle()
     val localBasePath by viewModel.localBasePath.collectAsStateWithLifecycle()
     val remoteDirs by viewModel.remoteDirectories.collectAsStateWithLifecycle()
     val currentRemotePath by viewModel.currentRemoteBrowsePath.collectAsStateWithLifecycle()
@@ -161,7 +178,13 @@ fun SyncRelationEditScreen(
                 onValueChange = { viewModel.setName(it) },
                 label = { Text(stringResource(R.string.relation_friendly_name)) },
                 placeholder = { Text(stringResource(R.string.relation_name_placeholder), color = extendedColors.placeholderGrey) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) nameTouched = true },
+                isError = nameTouched && name.isBlank(),
+                supportingText = {
+                    if (nameTouched && name.isBlank()) Text(stringResource(R.string.settings_field_required))
+                },
+                keyboardActions = KeyboardActions(onNext = { remotePathFocus.requestFocus() }),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 singleLine = true
             )
 
@@ -205,7 +228,20 @@ fun SyncRelationEditScreen(
                     onValueChange = { viewModel.setRemotePath(it) },
                     label = { Text(stringResource(R.string.relation_remote_dir)) },
                     placeholder = { Text(stringResource(R.string.relation_remote_dir_placeholder), color = extendedColors.placeholderGrey) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).focusRequester(remotePathFocus)
+                        .onFocusChanged { if (it.isFocused) remotePathTouched = true },
+                    isError = remotePathTouched && (remotePath.isBlank() || invalidRemote),
+                    supportingText = {
+                        if (remotePathTouched) {
+                            when {
+                                remotePath.isBlank() -> Text(stringResource(R.string.settings_field_required))
+                                invalidRemote -> Text(stringResource(R.string.relation_invalid_remote_path))
+                                else -> Unit
+                            }
+                        }
+                    },
+                    keyboardActions = KeyboardActions(onNext = { localBasePathFocus.requestFocus() }),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     singleLine = true
                 )
                 IconButton(enabled = !isSaving, onClick = {
@@ -222,8 +258,19 @@ fun SyncRelationEditScreen(
                 onValueChange = { viewModel.setLocalBasePath(it) },
                 label = { Text(stringResource(R.string.relation_local_base_dir)) },
                 placeholder = { Text(stringResource(R.string.relation_local_dir_placeholder), color = extendedColors.placeholderGrey) },
-                supportingText = { Text(stringResource(R.string.relation_local_path_supporting)) },
-                modifier = Modifier.fillMaxWidth(),
+                supportingText = {
+                    val message = basePathIssue ?: if (localBasePathTouched && localBasePath.isBlank()) {
+                        R.string.settings_field_required
+                    } else {
+                        R.string.relation_local_path_supporting
+                    }
+                    Text(stringResource(message))
+                },
+                modifier = Modifier.fillMaxWidth().focusRequester(localBasePathFocus)
+                    .onFocusChanged { if (it.isFocused) localBasePathTouched = true },
+                isError = basePathIssue != null || (localBasePathTouched && localBasePath.isBlank()),
+                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 singleLine = true
             )
 
@@ -264,7 +311,8 @@ fun SyncRelationEditScreen(
             ) {
                 OutlinedButton(
                     onClick = { viewModel.testRemotePath() },
-                    enabled = !isSaving && !isTesting && selectedSourceId > 0L && remotePath.isNotBlank(),
+                    enabled = !isSaving && !isTesting && selectedSourceId > 0L
+                        && !invalidRemote && remotePath.isNotBlank(),
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(if (isTesting) stringResource(R.string.relation_testing) else stringResource(R.string.relation_test_remote))
@@ -275,7 +323,7 @@ fun SyncRelationEditScreen(
                     // after a successful save must not insert duplicates.
                     enabled = !isSaving && saveResult !is RelationSaveResult.Saved
                             && name.isNotBlank() && selectedSourceId > 0L
-                            && remotePath.isNotBlank() && localBasePath.isNotBlank(),
+                            && !invalidRemote && remotePath.isNotBlank() && localBasePath.isNotBlank(),
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(if (isSaving) stringResource(R.string.common_saving) else stringResource(R.string.common_save))
@@ -298,16 +346,16 @@ fun SyncRelationEditScreen(
                 }
             }
 
-            testResult?.let { result ->
+            AnimatedFormResult(testResult) { result ->
                 FormResultText(
                     message = relationTestResultText(result),
                     isSuccess = result is RelationTestResult.DirAccessible
                 )
             }
-            error?.let {
+            AnimatedFormResult(error.takeIf { basePathIssue == null }) {
                 FormResultText(message = it, isSuccess = false)
             }
-            saveResult?.let { result ->
+            AnimatedFormResult(saveResult) { result ->
                 FormResultText(
                     message = relationSaveResultText(result),
                     isSuccess = result is RelationSaveResult.Saved || result is RelationSaveResult.Deleted

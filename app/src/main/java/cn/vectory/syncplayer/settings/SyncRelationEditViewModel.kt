@@ -22,13 +22,10 @@ import cn.vectory.syncplayer.sync.RemoteFileClientFactory
 import cn.vectory.syncplayer.sync.classifyRemoteError
 import cn.vectory.syncplayer.sync.RemoteBrowseError
 import cn.vectory.syncplayer.domain.sync.SyncErrorCode
-import cn.vectory.syncplayer.domain.sync.SyncException
+import cn.vectory.syncplayer.sync.toSyncErrorCode
 import cn.vectory.syncplayer.sync.syncErrorMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.net.ConnectException
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineStart
@@ -159,6 +156,8 @@ class SyncRelationEditViewModel @Inject constructor(
     val remotePath = _remotePath.asStateFlow()
 
     private val _localBasePath = MutableStateFlow("")
+    private val _basePathIssue = MutableStateFlow<Int?>(null)
+    val basePathIssue = _basePathIssue.asStateFlow()
     val localBasePath = _localBasePath.asStateFlow()
 
     private val _availableSources = MutableStateFlow<List<SyncSource>>(emptyList())
@@ -224,6 +223,7 @@ class SyncRelationEditViewModel @Inject constructor(
         _remoteDirectories.value = emptyList()
         _browseError.value = null
         _error.value = null
+        _basePathIssue.value = null
         _credentialsRequired.value = false
         _testResult.value = null
         _isBrowsing.value = false
@@ -311,7 +311,13 @@ class SyncRelationEditViewModel @Inject constructor(
         _currentRemoteBrowsePath.value = value
         updateUnsaved()
     }
-    fun setLocalBasePath(value: String) { if (!_isSaving.value) { _localBasePath.value = value; updateUnsaved() } }
+    fun setLocalBasePath(value: String) {
+        if (_isSaving.value) return
+        if (_basePathIssue.value != null) _error.value = null
+        _basePathIssue.value = null
+        _localBasePath.value = value
+        updateUnsaved()
+    }
     fun selectSource(id: Long) {
         if (_isSaving.value || _selectedSourceId.value == id) return
         invalidateRemote()
@@ -465,12 +471,7 @@ class SyncRelationEditViewModel @Inject constructor(
                         // 与原失败合流后抛出，原失败不被替换。
                         CleanupBoundary.handling(e) {
                             if (isCurrent(request, false)) _testResult.value = RelationTestResult.AccessFailed(
-                                (e as? SyncException)?.code ?: when (e) {
-                                    is SocketTimeoutException -> SyncErrorCode.TIMEOUT
-                                    is UnknownHostException -> SyncErrorCode.UNKNOWN_HOST
-                                    is ConnectException -> SyncErrorCode.CONNECTION_REFUSED
-                                    else -> SyncErrorCode.UNKNOWN
-                                }
+                                e.toSyncErrorCode()
                             )
                         }
                     }
@@ -546,10 +547,12 @@ class SyncRelationEditViewModel @Inject constructor(
                 val normalizedBasePath = try {
                     withContext(ioDispatcher) { storagePaths.normalizeAndValidateRelativePath(localBasePath) }
                 } catch (_: SecurityException) {
+                    _basePathIssue.value = R.string.relation_invalid_base_path
                     _error.value = context.getString(R.string.relation_invalid_base_path)
                     return@launch
                 }
                 if (syncRelationRepository.checkBasePathConflict(normalizedBasePath, id).isNotEmpty()) {
+                    _basePathIssue.value = R.string.relation_base_dir_conflict
                     _error.value = context.getString(R.string.relation_base_dir_conflict)
                     return@launch
                 }

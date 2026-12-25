@@ -90,6 +90,18 @@ class SyncSourceEditViewModelResultTest {
         Dispatchers.resetMain()
     }
 
+    @Test
+    fun invalidPortsNeverReachConnectionOrSave() = runTest {
+        for (port in listOf("", "0", "65536", "bad")) {
+            vm.setPort(port)
+            vm.testConnection()
+            vm.save()
+            advanceUntilIdle()
+        }
+        coVerify(exactly = 0) { client.testConnection(any(), any()) }
+        coVerify(exactly = 0) { syncSourceRepository.save(any()) }
+    }
+
     // --- testConnection typed emissions ---
 
     private fun editVm() = SyncSourceEditViewModel(

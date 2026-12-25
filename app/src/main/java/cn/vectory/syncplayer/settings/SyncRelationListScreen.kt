@@ -94,7 +94,7 @@ fun SyncRelationListScreen(
                         val lastSync = item.relation.lastSyncTime
                         val outcome = item.relation.lastSyncOutcome
                         ListItem(
-                        colors = ListItemDefaults.colors(
+                            colors = ListItemDefaults.colors(
                                 containerColor = androidx.compose.ui.graphics.Color.Transparent,
                             ),
                             headlineContent = { Text(item.relation.name) },
@@ -173,7 +173,8 @@ fun SyncRelationListScreen(
                                     Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.relation_edit_label), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             },
-                            modifier = Modifier.padding(horizontal = GlassTokens.gutter, vertical = GlassTokens.gap / 2)
+                            modifier = Modifier.animateItem()
+                                .padding(horizontal = GlassTokens.gutter, vertical = GlassTokens.gap / 2)
                                 .glassSurface(GlassRole.Card, GlassTokens.cardRadius)
                                 .clickable { onNavigateToSyncPreview(item.relation.id) }
                         )
