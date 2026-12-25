@@ -29,12 +29,22 @@ val BlueSurfaceDark = Color(0xFF101C26)
 val BlueSurfaceVariantDark = Color(0xFF43474E)
 
 // ── Semantic / Extended colors ──
+// Dark-mode values keep high luminance against BlueSurfaceDark; light-mode pairs are darkened
+// so text and status icons meet WCAG contrast on BlueSurface.
 val FolderAmber = Color(0xFFFFB300)
+val FolderAmberLight = Color(0xFFB26A00)
+val StarGold = Color(0xFFFFC107)
+val StarGoldLight = Color(0xFFA16207)
 val SuccessGreen = Color(0xFF4CAF50)
+val SuccessGreenLight = Color(0xFF2E7D32)
 val PlaceholderGrey = Color(0xFF9E9E9E)
+val PlaceholderGreyLight = Color(0xFF616161)
 val TrashRed = Color(0xFFFF4081)
+val TrashRedLight = Color(0xFFC2185B)
 val SyncCompleted = Color(0xFF69F0AE)
+val SyncCompletedLight = Color(0xFF00796B)
 val LogLevelWarn = Color(0xFFFF9800)
+val LogLevelWarnLight = Color(0xFFBF360C)
 val ThumbnailPlaceholder = Color(0xFF1A1A1A)
 val PlayerTopBar = Color(0xFF0D47A1)
 val PlayerTopBarDark = Color(0xFF1565C0)

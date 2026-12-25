@@ -9,10 +9,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import cn.vectory.syncplayer.ui.theme.MotionTokens
 
 private val LocalScaffoldGlassSource = staticCompositionLocalOf<GlassSource?> { null }
 
@@ -31,7 +33,11 @@ fun GlassScaffold(
     val source = rememberGlassSource()
     val topInsets = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout)
         .union(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-    val hidden by animateFloatAsState(if (topBarVisible) 0f else 1f, tween(200), label = "glassHeader")
+    val hidden by animateFloatAsState(
+        targetValue = if (topBarVisible) 0f else 1f,
+        animationSpec = tween(MotionTokens.StandardMs),
+        label = "glassHeader",
+    )
     CompositionLocalProvider(LocalScaffoldGlassSource provides source) {
         Scaffold(
             modifier = modifier,
@@ -47,6 +53,13 @@ fun GlassScaffold(
                         .background(Brush.verticalGradient(listOf(tint.copy(alpha = .85f), tint.copy(alpha = .28f)))))
                     Column(Modifier.fillMaxWidth()
                         .graphicsLayer { translationY = -(size.height + 12.dp.toPx()) * hidden }
+                        .then(
+                            if (!topBarVisible) {
+                                Modifier.focusProperties { canFocus = false }
+                            } else {
+                                Modifier
+                            }
+                        )
                         .windowInsetsPadding(topInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                         .padding(horizontal = GlassTokens.gutter, vertical = GlassTokens.gap)
                         .glassSurface(GlassRole.Floating, GlassTokens.islandRadius, source)) { topBar() }

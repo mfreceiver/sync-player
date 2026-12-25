@@ -16,26 +16,42 @@ data class ExtendedColors(
     val placeholderGrey: Color,
     val trashRed: Color,
     val syncCompleted: Color,
+    val logLevelWarn: Color,
     val scrollbarColor: Color,
     val playerTopBar: Color,
     val playerProgressTrack: Color,
     val playerProgressFill: Color,
 )
 
-val LocalExtendedColors = staticCompositionLocalOf {
-    ExtendedColors(
-        folderAmber = FolderAmber,
-        starGold = Color(0xFFFFC107),
-        successGreen = SuccessGreen,
-        placeholderGrey = PlaceholderGrey,
-        trashRed = TrashRed,
-        syncCompleted = SyncCompleted,
-        scrollbarColor = BluePrimary,
-        playerTopBar = PlayerTopBar,
-        playerProgressTrack = PlayerProgressTrack,
-        playerProgressFill = PlayerProgressFill,
-    )
-}
+private val DarkExtendedColors = ExtendedColors(
+    folderAmber = FolderAmber,
+    starGold = StarGold,
+    successGreen = SuccessGreen,
+    placeholderGrey = PlaceholderGrey,
+    trashRed = TrashRed,
+    syncCompleted = SyncCompleted,
+    logLevelWarn = LogLevelWarn,
+    scrollbarColor = BluePrimaryDark,
+    playerTopBar = PlayerTopBarDark,
+    playerProgressTrack = PlayerProgressTrackDark,
+    playerProgressFill = BluePrimaryDark,
+)
+
+private val LightExtendedColors = ExtendedColors(
+    folderAmber = FolderAmberLight,
+    starGold = StarGoldLight,
+    successGreen = SuccessGreenLight,
+    placeholderGrey = PlaceholderGreyLight,
+    trashRed = TrashRedLight,
+    syncCompleted = SyncCompletedLight,
+    logLevelWarn = LogLevelWarnLight,
+    scrollbarColor = BluePrimary,
+    playerTopBar = PlayerTopBar,
+    playerProgressTrack = PlayerProgressTrack,
+    playerProgressFill = PlayerProgressFill,
+)
+
+val LocalExtendedColors = staticCompositionLocalOf { LightExtendedColors }
 
 private val LightColorScheme = lightColorScheme(
     primary = BluePrimary,
@@ -128,33 +144,7 @@ fun SyncPlayerTheme(
         }
     }
 
-    val extendedColors = if (darkTheme) {
-        ExtendedColors(
-            folderAmber = FolderAmber,
-            starGold = Color(0xFFFFC107),
-            successGreen = SuccessGreen,
-            placeholderGrey = PlaceholderGrey,
-            trashRed = TrashRed,
-            syncCompleted = SyncCompleted,
-            scrollbarColor = BluePrimaryDark,
-            playerTopBar = PlayerTopBarDark,
-            playerProgressTrack = PlayerProgressTrackDark,
-            playerProgressFill = BluePrimaryDark,
-        )
-    } else {
-        ExtendedColors(
-            folderAmber = FolderAmber,
-            starGold = Color(0xFFFFC107),
-            successGreen = SuccessGreen,
-            placeholderGrey = PlaceholderGrey,
-            trashRed = TrashRed,
-            syncCompleted = SyncCompleted,
-            scrollbarColor = BluePrimary,
-            playerTopBar = PlayerTopBar,
-            playerProgressTrack = PlayerProgressTrack,
-            playerProgressFill = PlayerProgressFill,
-        )
-    }
+    val extendedColors = if (darkTheme) DarkExtendedColors else LightExtendedColors
 
     val glassSettings = remember(context) { GlassSettings(context.applicationContext) }
     CompositionLocalProvider(
