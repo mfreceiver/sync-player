@@ -28,6 +28,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.WeakHashMap
 
@@ -124,7 +126,12 @@ internal fun PlayerScreen(
     val context = LocalContext.current
     val activity = context as? android.app.Activity ?: return
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val gestureSeekState by viewModel.gestureSeekState.collectAsStateWithLifecycle()
+    // Collect only the low-frequency boolean at screen root so drag ticks on targetMs
+    // stay scoped to PlayerBottomChrome / PlayerPreviewLayer instead of recomposing the
+    // whole PlayerScreen body.
+    val isGestureSeeking by remember(viewModel) {
+        viewModel.gestureSeekState.map { it.isSeeking }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
     val overlayState by viewModel.overlayState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val pendingUndoTriggerState = remember { mutableIntStateOf(0) }
@@ -239,7 +246,7 @@ internal fun PlayerScreen(
 
     PlayerProgressPollEffect(
         isPlaying = uiState.isPlaying,
-        isGestureSeeking = gestureSeekState.isSeeking,
+        isGestureSeeking = isGestureSeeking,
         exoPlayer = exoPlayer,
         gestureView = gestureView,
         viewModel = viewModel,
@@ -342,7 +349,7 @@ internal fun PlayerScreen(
     }
     val seekSource = resolveSeekSource(
         isUserSeeking = uiState.isUserSeeking,
-        isGestureSeeking = gestureSeekState.isSeeking,
+        isGestureSeeking = isGestureSeeking,
     )
     val chromeVisibility = resolveAuroraChromeVisibility(
         isFullscreen = uiState.isFullscreen,
@@ -401,7 +408,6 @@ internal fun PlayerScreen(
             chromeVisibility = chromeVisibility,
             seekSource = seekSource,
             durationMs = uiState.duration,
-            gesturePositionMs = gestureSeekState.targetMs,
             isPlaying = uiState.isPlaying,
             onOpenSettings = { showSettingsPopup = true },
             onBack10 = { seekBy(viewModel, exoPlayer, -10_000L) },
@@ -461,7 +467,6 @@ internal fun PlayerScreen(
         PlayerPreviewLayer(
             seekSource = seekSource,
             progressScrubState = viewModel.progressScrubState,
-            gesturePositionMs = gestureSeekState.targetMs,
             durationMs = uiState.duration,
             bottomChromeHeightPx = bottomChromeHeightPx,
             videoUri = videoUri,

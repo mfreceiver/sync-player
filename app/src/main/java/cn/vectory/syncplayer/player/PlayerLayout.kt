@@ -20,6 +20,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,6 +29,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.exoplayer.ExoPlayer
 import cn.vectory.syncplayer.R
 import kotlinx.coroutines.flow.StateFlow
@@ -60,7 +62,6 @@ internal fun BoxScope.PlayerBottomChrome(
     chromeVisibility: AuroraChromeVisibility,
     seekSource: SeekSource,
     durationMs: Long,
-    gesturePositionMs: Long,
     isPlaying: Boolean,
     onOpenSettings: () -> Unit,
     onBack10: () -> Unit,
@@ -88,13 +89,14 @@ internal fun BoxScope.PlayerBottomChrome(
                 // not add the nav-bar inset again.
                 .onSizeChanged { onBottomChromeHeight(it.height) },
         ) {
+            val gestureSeekState by viewModel.gestureSeekState.collectAsStateWithLifecycle()
             AuroraBottomArea(
                 visibility = chromeVisibility,
                 viewModel = viewModel,
                 exoPlayer = exoPlayer,
                 seekSource = seekSource,
                 durationMs = durationMs,
-                gesturePositionMs = gesturePositionMs,
+                gesturePositionMs = gestureSeekState.targetMs,
                 isPlaying = isPlaying,
                 onOpenSettings = onOpenSettings,
                 onBack10 = onBack10,
@@ -158,7 +160,6 @@ internal fun PlayerSettingsModalHost(
 internal fun BoxScope.PlayerPreviewLayer(
     seekSource: SeekSource,
     progressScrubState: StateFlow<ProgressScrubUiState>,
-    gesturePositionMs: Long,
     durationMs: Long,
     bottomChromeHeightPx: Int,
     videoUri: String?,
@@ -169,10 +170,11 @@ internal fun BoxScope.PlayerPreviewLayer(
     snackbarHostState: SnackbarHostState,
     onStep: (Long) -> Unit,
 ) {
+    val gestureSeekState by viewModel.gestureSeekState.collectAsStateWithLifecycle()
     AuroraSeekPreviewHost(
         seekSource = seekSource,
         progressScrubState = progressScrubState,
-        gesturePositionMs = gesturePositionMs,
+        gesturePositionMs = gestureSeekState.targetMs,
         durationMs = durationMs,
         bottomChromeHeightPx = bottomChromeHeightPx,
         videoUri = videoUri,

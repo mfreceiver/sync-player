@@ -3,6 +3,7 @@ package cn.vectory.syncplayer.player
 import cn.vectory.syncplayer.ui.glass.GlassTokens
 import cn.vectory.syncplayer.ui.glass.GlassRole
 import cn.vectory.syncplayer.ui.glass.glassSurface
+import cn.vectory.syncplayer.ui.theme.MotionTokens
 import android.graphics.Bitmap
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
@@ -235,27 +236,40 @@ internal object AuroraTokens {
 
     const val AuroraRevealStaggerMs = 40
     val AuroraControlSlideSpring: FiniteAnimationSpec<IntOffset> = spring(dampingRatio = 0.78f, stiffness = 600f)
-    val AuroraControlSlideOut: FiniteAnimationSpec<IntOffset> = tween(durationMillis = 160, easing = androidx.compose.animation.core.FastOutLinearInEasing)
-    val AuroraTopSlideIn: FiniteAnimationSpec<IntOffset> = tween(durationMillis = 260, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-    val AuroraTopSlideOut: FiniteAnimationSpec<IntOffset> = tween(durationMillis = 160, easing = androidx.compose.animation.core.FastOutLinearInEasing)
-    val AuroraFadeIn: FiniteAnimationSpec<Float> = tween(durationMillis = 160, easing = androidx.compose.animation.core.FastOutLinearInEasing)
+    // Durations come from the shared MotionTokens (150/200/280ms); the curves stay Aurora's own.
+    // The remaining literals (ripple, press, micro fades) are deliberately below that scale.
+    val AuroraControlSlideOut: FiniteAnimationSpec<IntOffset> =
+        tween(durationMillis = MotionTokens.FastMs, easing = androidx.compose.animation.core.FastOutLinearInEasing)
+    val AuroraTopSlideIn: FiniteAnimationSpec<IntOffset> =
+        tween(durationMillis = MotionTokens.EmphasisMs, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+    val AuroraTopSlideOut: FiniteAnimationSpec<IntOffset> =
+        tween(durationMillis = MotionTokens.FastMs, easing = androidx.compose.animation.core.FastOutLinearInEasing)
+    val AuroraFadeIn: FiniteAnimationSpec<Float> =
+        tween(durationMillis = MotionTokens.FastMs, easing = androidx.compose.animation.core.FastOutLinearInEasing)
     val AuroraFadeOut: FiniteAnimationSpec<Float> = tween(durationMillis = 120, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
     val AuroraOverlayAlpha: FiniteAnimationSpec<Float> = tween(durationMillis = 90, easing = LinearEasing)
-    val AuroraOverlayFadeOut: FiniteAnimationSpec<Float> = tween(durationMillis = 160, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-    val AuroraPanelAlpha: FiniteAnimationSpec<Float> = tween(durationMillis = 180, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+    val AuroraOverlayFadeOut: FiniteAnimationSpec<Float> =
+        tween(durationMillis = MotionTokens.FastMs, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+    val AuroraPanelAlpha: FiniteAnimationSpec<Float> =
+        tween(durationMillis = MotionTokens.StandardMs, easing = androidx.compose.animation.core.FastOutSlowInEasing)
     val AuroraPanelExpandSpring: FiniteAnimationSpec<IntSize> = spring(dampingRatio = 0.82f, stiffness = 520f)
     val AuroraPanelScaleSpring: FiniteAnimationSpec<Float> = spring(dampingRatio = 0.82f, stiffness = 520f)
-    val AuroraPanelShrink: FiniteAnimationSpec<IntSize> = tween(durationMillis = 180, easing = androidx.compose.animation.core.FastOutLinearInEasing)
+    val AuroraPanelShrink: FiniteAnimationSpec<IntSize> =
+        tween(durationMillis = MotionTokens.StandardMs, easing = androidx.compose.animation.core.FastOutLinearInEasing)
     val AuroraMagnifierExpandSpring: FiniteAnimationSpec<IntSize> = spring(dampingRatio = 0.82f, stiffness = 520f)
     val AuroraMagnifierScaleSpring: FiniteAnimationSpec<Float> = spring(dampingRatio = 0.82f, stiffness = 520f)
-    val AuroraMagnifierShrink: FiniteAnimationSpec<IntSize> = tween(durationMillis = 140, easing = androidx.compose.animation.core.FastOutLinearInEasing)
-    val AuroraIconMorph: FiniteAnimationSpec<Float> = tween(durationMillis = 180, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+    val AuroraMagnifierShrink: FiniteAnimationSpec<IntSize> =
+        tween(durationMillis = MotionTokens.FastMs, easing = androidx.compose.animation.core.FastOutLinearInEasing)
+    val AuroraIconMorph: FiniteAnimationSpec<Float> =
+        tween(durationMillis = MotionTokens.StandardMs, easing = androidx.compose.animation.core.FastOutSlowInEasing)
     val AuroraIconExit: FiniteAnimationSpec<Float> = tween(durationMillis = 90, easing = androidx.compose.animation.core.FastOutLinearInEasing)
-    val AuroraPillEnter: FiniteAnimationSpec<Float> = tween(durationMillis = 150, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
+    val AuroraPillEnter: FiniteAnimationSpec<Float> =
+        tween(durationMillis = MotionTokens.FastMs, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
     val AuroraPillExit: FiniteAnimationSpec<Float> = tween(durationMillis = 110, easing = androidx.compose.animation.core.FastOutLinearInEasing)
     val AuroraRipple: FiniteAnimationSpec<Float> = tween(durationMillis = 360, easing = androidx.compose.animation.core.FastOutSlowInEasing)
 
-    val AuroraProgressFill: FiniteAnimationSpec<Float> = tween(durationMillis = 180, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
+    val AuroraProgressFill: FiniteAnimationSpec<Float> =
+        tween(durationMillis = MotionTokens.StandardMs, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
     val AuroraPress: FiniteAnimationSpec<Float> = tween(durationMillis = 80, easing = androidx.compose.animation.core.FastOutSlowInEasing)
 }
 
