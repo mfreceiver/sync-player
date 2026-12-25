@@ -1,10 +1,9 @@
 package cn.vectory.syncplayer.settings
 
 import cn.vectory.syncplayer.ui.glass.GlassScaffold
-import cn.vectory.syncplayer.ui.glass.GlassBottomBar
+import cn.vectory.syncplayer.ui.glass.GlassAction
+import cn.vectory.syncplayer.ui.glass.GlassActions
 
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -67,56 +66,28 @@ fun GainAnalysisScreen(
             )
         },
         bottomBar = {
-            GlassBottomBar {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(onClick = {
-                            if (isAnalyzing) {
-                                viewModel.cancelAnalysis()
-                            } else {
-                                onBack()
-                            }
-                        }) {
-                            Text(if (isAnalyzing) stringResource(R.string.common_stop) else stringResource(R.string.common_cancel))
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = { viewModel.discover() },
-                            enabled = !isDiscovering && !isAnalyzing
-                        ) {
-                            if (isDiscovering) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            } else {
-                                Text(stringResource(R.string.gain_discover))
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = { viewModel.startAnalysis() },
-                            enabled = discoveredFiles.isNotEmpty() && !isAnalyzing && !isDiscovering
-                        ) {
-                            if (isAnalyzing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            } else {
-                                Text(stringResource(R.string.gain_process))
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(16.dp))
-                    }
-                }
+            GlassActions {
+                GlassAction(
+                    label = if (isAnalyzing) R.string.common_stop else R.string.common_cancel,
+                    onClick = { if (isAnalyzing) viewModel.cancelAnalysis() else onBack() },
+                    danger = isAnalyzing,
+                    secondary = !isAnalyzing,
+                )
+                GlassAction(
+                    label = R.string.gain_discover,
+                    onClick = { viewModel.discover() },
+                    enabled = !isDiscovering && !isAnalyzing,
+                    busy = isDiscovering,
+                )
+                GlassAction(
+                    label = R.string.gain_process,
+                    onClick = { viewModel.startAnalysis() },
+                    enabled = discoveredFiles.isNotEmpty() && !isAnalyzing && !isDiscovering,
+                    busy = isAnalyzing,
+                )
             }
-        ) { paddingValues ->
+        }
+    ) { paddingValues ->
             when {
                 error != null && discoveredFiles.isEmpty() -> {
                     FullScreenError(

@@ -17,6 +17,9 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasClickAction
+import cn.vectory.syncplayer.sync.SyncPreviewActions
+import cn.vectory.syncplayer.sync.SyncPreviewState
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
@@ -29,6 +32,22 @@ import org.junit.Test
 
 class GlassRenderingTest {
     @get:Rule val rule = createComposeRule()
+
+    @Test fun previewActionHasNoBrightBandOnAUniformBackdrop() {
+        rule.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                GlassScaffold(topBar = {}, bottomBar = {
+                    SyncPreviewActions(SyncPreviewState.Idle, {}, {}, {}, {})
+                }) {
+                    Box(Modifier.fillMaxSize().background(Color.Black))
+                }
+            }
+        }
+        val pixels = rule.onNode(hasClickAction()).captureToImage().toPixelMap()
+        // Sample inside the rim, clear of the centered icon and label.
+        val x = pixels.width / 6
+        assertTrue(distance(pixels[x, pixels.height / 5], pixels[x, pixels.height / 2]) < .12f)
+    }
 
     @Test fun sampledSurfaceRespondsToBackdropAndReducedTransparencyDoesNot() {
         val changed = mutableStateOf(false)

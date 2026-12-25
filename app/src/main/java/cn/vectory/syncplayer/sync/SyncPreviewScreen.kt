@@ -4,21 +4,13 @@ import androidx.activity.compose.BackHandler
 import cn.vectory.syncplayer.domain.sync.SyncErrorCode
 import cn.vectory.syncplayer.domain.sync.SyncRunOutcome
 import cn.vectory.syncplayer.ui.util.formatFileSize
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import cn.vectory.syncplayer.ui.theme.MotionTokens
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -44,11 +36,9 @@ import cn.vectory.syncplayer.R
 import cn.vectory.syncplayer.data.model.SyncAction
 import cn.vectory.syncplayer.data.model.SyncActionType
 import cn.vectory.syncplayer.data.repository.HostFingerprint
+import cn.vectory.syncplayer.ui.glass.GlassAction
+import cn.vectory.syncplayer.ui.glass.GlassActions
 import cn.vectory.syncplayer.ui.glass.GlassScaffold
-import cn.vectory.syncplayer.ui.glass.GlassRole
-import cn.vectory.syncplayer.ui.glass.GlassTokens
-import cn.vectory.syncplayer.ui.glass.currentGlassSource
-import cn.vectory.syncplayer.ui.glass.glassSurface
 import cn.vectory.syncplayer.ui.glass.GlassAlertDialog
 import cn.vectory.syncplayer.ui.glass.GlassDropdownMenu
 import cn.vectory.syncplayer.ui.components.DetailCard
@@ -86,10 +76,6 @@ fun SyncPreviewScreen(
     val pendingExecuteConfirm by viewModel.pendingExecuteConfirm.collectAsStateWithLifecycle()
     val allRelations by viewModel.allRelations.collectAsStateWithLifecycle()
     val currentRelationName by viewModel.currentRelationName.collectAsStateWithLifecycle()
-    val notifySubmission by rememberUpdatedState(onBackgroundSyncRequested)
-    LaunchedEffect(viewModel) {
-        viewModel.backgroundSyncRequests.collect { notifySubmission() }
-    }
     var isNavigatingBack by remember { mutableStateOf(false) }
     var showRelationDropdown by remember { mutableStateOf(false) }
     val navigateBack: () -> Unit = {
@@ -100,6 +86,10 @@ fun SyncPreviewScreen(
     }
 
     val readyPlan = state as? SyncPreviewState.Ready
+    val notifySubmission by rememberUpdatedState(onBackgroundSyncRequested)
+    LaunchedEffect(viewModel) {
+        viewModel.backgroundSyncRequests.collect { notifySubmission() }
+    }
 
     // Keep system and app-bar back behavior identical. A running sync is stopped only by
     // the explicit Stop control so leaving this preview is never a destructive side effect.
@@ -360,7 +350,6 @@ private fun HostFingerprintCard(fingerprint: HostFingerprint, modifier: Modifier
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SyncPreviewActions(
     state: SyncPreviewState,
@@ -373,73 +362,25 @@ internal fun SyncPreviewActions(
     if (state is SyncPreviewState.ScanFailed || state is SyncPreviewState.Submitting ||
         state is SyncPreviewState.Cancelling
     ) return
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().windowInsetsPadding(
-            WindowInsets.safeDrawing.union(WindowInsets.ime)
-                .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
-        ).padding(horizontal = GlassTokens.gutter, vertical = GlassTokens.gap),
-        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    GlassActions {
         when (state) {
             is SyncPreviewState.Running, is SyncPreviewState.Scanning ->
-                SyncGlassAction(R.string.common_stop, Icons.Default.Stop, onStop, danger = true)
+                GlassAction(R.string.common_stop, Icons.Default.Stop, onStop, danger = true)
             is SyncPreviewState.Ready -> {
-                SyncGlassAction(R.string.sync_preview_rescan, Icons.Default.Refresh, onScan, secondary = true)
+                GlassAction(R.string.sync_preview_rescan, Icons.Default.Refresh, onScan, secondary = true)
                 val permanent = state.summary.permanentCount > 0
-                SyncGlassAction(
+                GlassAction(
                     executeLabel(state.summary),
                     if (permanent) Icons.Default.DeleteForever else Icons.Default.Sync,
                     onExecute, danger = permanent, enabled = !state.summary.isEmpty,
                 )
             }
-            SyncPreviewState.Idle -> SyncGlassAction(R.string.sync_preview_button, Icons.Default.Search, onScan)
+            SyncPreviewState.Idle -> GlassAction(R.string.sync_preview_button, Icons.Default.Search, onScan)
             else -> {
-                SyncGlassAction(R.string.sync_preview_done, Icons.Default.Check, onBack, secondary = true)
-                SyncGlassAction(R.string.sync_preview_rescan, Icons.Default.Refresh, onScan)
+                GlassAction(R.string.sync_preview_done, Icons.Default.Check, onBack, secondary = true)
+                GlassAction(R.string.sync_preview_rescan, Icons.Default.Refresh, onScan)
             }
         }
-    }
-}
-
-@Composable
-private fun SyncGlassAction(
-    label: Int,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    danger: Boolean = false,
-    secondary: Boolean = false,
-    enabled: Boolean = true,
-) {
-    val colors = MaterialTheme.colorScheme
-    val ink = when {
-        !enabled -> colors.onSurface.copy(alpha = .38f)
-        danger -> colors.error
-        secondary -> colors.onSurface
-        else -> colors.primary
-    }
-    val accent = if (secondary || !enabled) Color.Transparent else ink.copy(alpha = .14f)
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) .95f else 1f, label = "syncActionPress")
-    val sheen = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = .35f),
-        .45f to Color.Transparent,
-        .85f to accent,
-        1f to Color.White.copy(alpha = .16f),
-    )
-    Row(
-        modifier = Modifier.widthIn(min = 120.dp)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .glassSurface(GlassRole.Floating, GlassTokens.islandRadius, currentGlassSource(), accent)
-            .background(sheen)
-            .clickable(enabled = enabled, role = Role.Button, interactionSource = interaction, onClick = onClick)
-            .heightIn(min = 56.dp).padding(horizontal = 22.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-    ) {
-        Icon(icon, null, tint = ink, modifier = Modifier.size(22.dp))
-        Text(stringResource(label), color = ink, style = MaterialTheme.typography.titleMedium)
     }
 }
 
