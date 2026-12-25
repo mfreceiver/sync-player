@@ -8,7 +8,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -117,7 +119,6 @@ internal fun dispatchFileDeleteAction(
  * @param onDeleted Called with the video item id when the user taps the delete action.
  *   The host is responsible for performing the deferred delete (with undo support) and showing a snackbar.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FileContextMenuDialog(
     item: BrowseItem,
@@ -140,53 +141,76 @@ fun FileContextMenuDialog(
     LaunchedEffect(shareFailed, sharePreparation.busy) {
         if (shareFailed && !sharePreparation.busy) shareFocus.requestFocus()
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.Transparent) {
-        Column(Modifier.fillMaxWidth().glassSurface(GlassRole.Modal, GlassTokens.modalRadius)
-            .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            FileMenuTitle(item.name)
-            TextButton(modifier = Modifier.fillMaxWidth().focusRequester(shareFocus), enabled = !sharePreparation.busy, onClick = {
+    FileMenuSheet(item.name, onDismiss) {
+        TextButton(modifier = Modifier.fillMaxWidth().focusRequester(shareFocus), enabled = !sharePreparation.busy, onClick = {
+            val id = item.videoItemId
+            shareFailed = false
+            sharePreparation.start(shareScope, onFailure = {
+                shareFailed = true
+            }) {
+                val intent = id?.let { actions.buildShareIntent(it) }
+                coroutineContext.ensureActive()
+                launchMediaShare(context, intent).also { if (it) onDismiss() }
+            }
+        }) { Text(stringResource(if (sharePreparation.busy) R.string.share_preparing else R.string.context_share)) }
+        ShareFailureMessage(shareFailed)
+        FileSelectButton(item.videoItemId, onSelect, onDismiss)
+        TextButton(modifier = Modifier.fillMaxWidth(), onClick = { showInfo = true }) {
+            Text(stringResource(R.string.browser_file_info))
+        }
+        if (removal.inSyncRoot) {
+            TextButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                item.videoItemId?.let { dispatchFileTrashAction(it, onTrashed, actions) }
+                onDismiss()
+            }) { Text(stringResource(if (item.isTrashed) R.string.context_restore else R.string.context_trash)) }
+        }
+        FileRemovalUnknownButton(removal.ownership == RemovalOwnership.Unknown)
+        if (removal.ownership == RemovalOwnership.Standalone) {
+            HorizontalDivider()
+            TextButton(modifier = Modifier.fillMaxWidth().testTag(MANUAL_REMOVAL_ACTION_TAG), onClick = {
                 val id = item.videoItemId
-                shareFailed = false
-                sharePreparation.start(shareScope, onFailure = {
-                    shareFailed = true
-                }) {
-                    val intent = id?.let { actions.buildShareIntent(it) }
-                    coroutineContext.ensureActive()
-                    launchMediaShare(context, intent).also { if (it) onDismiss() }
-                }
-            }) { Text(stringResource(if (sharePreparation.busy) R.string.share_preparing else R.string.context_share)) }
-            ShareFailureMessage(shareFailed)
-            FileSelectButton(item.videoItemId, onSelect, onDismiss)
-            TextButton(modifier = Modifier.fillMaxWidth(), onClick = { showInfo = true }) {
-                Text(stringResource(R.string.browser_file_info))
+                if (id == null) scope.launch { snackbarHostState.showSnackbar(noRecord) }
+                else dispatchFileDeleteAction(id, onDeleted, actions)
+                onDismiss()
+            }) {
+                Text(
+                    stringResource(
+                        if (onDeleted != null) R.string.context_delete_with_undo else R.string.common_delete
+                    ),
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
-            if (removal.inSyncRoot) {
-                TextButton(modifier = Modifier.fillMaxWidth(), onClick = {
-                    item.videoItemId?.let { dispatchFileTrashAction(it, onTrashed, actions) }
-                    onDismiss()
-                }) { Text(stringResource(if (item.isTrashed) R.string.context_restore else R.string.context_trash)) }
-            }
-            FileRemovalUnknownButton(removal.ownership == RemovalOwnership.Unknown)
-            if (removal.ownership == RemovalOwnership.Standalone) {
-                HorizontalDivider()
-                TextButton(modifier = Modifier.fillMaxWidth().testTag(MANUAL_REMOVAL_ACTION_TAG), onClick = {
-                    val id = item.videoItemId
-                    if (id == null) scope.launch { snackbarHostState.showSnackbar(noRecord) }
-                    else dispatchFileDeleteAction(id, onDeleted, actions)
-                    onDismiss()
-                }) {
-                    Text(
-                        stringResource(
-                            if (onDeleted != null) R.string.context_delete_with_undo else R.string.common_delete
-                        ),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-            Spacer(Modifier.height(16.dp))
         }
     }
     if (showInfo) FileInfoDialog(item) { showInfo = false }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FileMenuSheet(name: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = Color.Transparent,
+        sheetMaxWidth = 352.dp,
+        dragHandle = null,
+        shape = RoundedCornerShape(0.dp),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = GlassTokens.gutter).padding(bottom = GlassTokens.gap)
+                .glassSurface(GlassRole.Modal, GlassTokens.modalRadius)
+                .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                name, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
+                style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))
+            Spacer(Modifier.height(4.dp))
+            content()
+        }
+    }
 }
 
 @Composable
@@ -196,11 +220,6 @@ private fun FileRemovalUnknownButton(show: Boolean) {
             Text(stringResource(R.string.removal_verify_scope))
         }
     }
-}
-
-@Composable
-private fun FileMenuTitle(name: String) {
-    Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable

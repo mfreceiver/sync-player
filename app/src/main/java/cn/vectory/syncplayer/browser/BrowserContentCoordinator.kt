@@ -122,22 +122,21 @@ internal class BrowserContentCoordinator(
             } catch (_: Exception) {
                 ViewMode.LIST
             }
-            _gridColumns.value = try {
-                userPrefs.getGridColumns()
+            regularColumns = try {
+                userPrefs.getGridColumns().coerceIn(BROWSE_COLUMNS)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 3 // AND-059: keep parity with the default — an unguarded read here crashed the launch.
             }
-            regularColumns = _gridColumns.value.coerceIn(1, 5)
             staggeredColumns = try {
-                userPrefs.getStaggeredColumns().coerceIn(1, 5)
+                userPrefs.getStaggeredColumns().coerceIn(BROWSE_COLUMNS)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 regularColumns
             }
-            if (_viewMode.value == ViewMode.STAGGERED_GRID) _gridColumns.value = staggeredColumns
+            _gridColumns.value = if (_viewMode.value == ViewMode.STAGGERED_GRID) staggeredColumns else regularColumns
             _browseMode.value = try {
                 BrowseMode.valueOf(userPrefs.getBrowseMode())
             } catch (e: CancellationException) {
@@ -415,7 +414,7 @@ internal class BrowserContentCoordinator(
     }
 
     fun setGridColumns(columns: Int) {
-        val value = columns.coerceIn(1, 5)
+        val value = columns.coerceIn(BROWSE_COLUMNS)
         val staggered = _viewMode.value == ViewMode.STAGGERED_GRID
         if (staggered) staggeredColumns = value else regularColumns = value
         _gridColumns.value = value
@@ -475,3 +474,5 @@ internal class BrowserContentCoordinator(
         private const val TAG = "BrowserContentCoordinator"
     }
 }
+
+internal val BROWSE_COLUMNS = 3..5

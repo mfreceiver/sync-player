@@ -396,6 +396,17 @@ class BrowserContentCoordinatorTest {
     }
 
     @Test
+    fun legacyGridColumnsAreClampedToAvailableChoices() = runTest {
+        stubQueries()
+        coEvery { userPrefs.getGridColumns() } returns 1
+        val sut = sut()
+        advanceTimeBy(10)
+        assertEquals(3, sut.gridColumns.value)
+        sut.setGridColumns(2)
+        assertEquals(3, sut.gridColumns.value)
+    }
+
+    @Test
     fun gridLayoutsRememberColumnsIndependently() = runTest {
         stubQueries()
         coEvery { userPrefs.getStaggeredColumns() } returns 2
@@ -403,7 +414,7 @@ class BrowserContentCoordinatorTest {
         advanceTimeBy(10)
         assertEquals(4, sut.gridColumns.value)
         sut.setViewMode(ViewMode.STAGGERED_GRID)
-        assertEquals(2, sut.gridColumns.value)
+        assertEquals(3, sut.gridColumns.value)
         sut.setGridColumns(5)
         sut.setViewMode(ViewMode.GRID)
         assertEquals(4, sut.gridColumns.value)

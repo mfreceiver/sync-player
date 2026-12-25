@@ -265,7 +265,7 @@ private fun GridColumnsSection(
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        listOf(1, 2, 3, 4, 5).forEach { col ->
+        BROWSE_COLUMNS.forEach { col ->
             GridColumnChip(
                 selected = gridColumns == col,
                 onClick = { onGridColumnsChange(col) },
