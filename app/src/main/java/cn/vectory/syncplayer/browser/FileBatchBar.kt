@@ -1,9 +1,9 @@
 package cn.vectory.syncplayer.browser
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -29,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import cn.vectory.syncplayer.data.model.BrowseItem
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -115,6 +115,7 @@ internal fun FileBatchBar(
     scopeKey: Any = Unit,
     snackbarHostState: androidx.compose.material3.SnackbarHostState,
     source: GlassSource? = null,
+    onExit: () -> Unit = { onSelectionChange(emptySet()) },
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
@@ -136,16 +137,15 @@ internal fun FileBatchBar(
         WindowInsets.safeDrawing.union(WindowInsets.ime).only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
     ).padding(horizontal = 12.dp, vertical = 4.dp)
         .glassSurface(GlassRole.Floating, 30.dp, source)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
+        // Fixed row: the count and the exit never wrap or scroll off-screen.
+        BatchBarHeader(selectedCount = selected.size, enabled = enabled, onExit = onExit)
+        // Actions wrap instead of scrolling, and share/trash come first so a narrow
+        // width or a large font never hides the primary action off-screen.
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = stringResource(R.string.file_batch_selected, selected.size),
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
-                style = MaterialTheme.typography.labelLarge,
-            )
-            BatchSelectionButtons(selected, visible, enabled, onSelectionChange)
             if (selected.isNotEmpty()) {
                 TextButton(enabled = enabled, onClick = {
                     val ids = visible.filter { it in selected }
@@ -159,6 +159,7 @@ internal fun FileBatchBar(
                 }) { Text(stringResource(R.string.context_share)) }
                 BatchTrashButtons(selectedItems, selected, enabled) { pending = it }
             }
+            BatchSelectionButtons(selected, visible, enabled, onSelectionChange)
             if (sharePreparation.busy) {
                 Text(stringResource(R.string.share_preparing), modifier = Modifier.padding(8.dp))
                 TextButton(onClick = sharePreparation::cancel) { Text(stringResource(R.string.common_cancel)) }
@@ -169,6 +170,32 @@ internal fun FileBatchBar(
     BatchDialogs(pending, selected, outcome, viewModel::dismissOutcome) { request ->
         pending = null
         if (request != null) viewModel.execute(request.ids, request.action, owner)
+    }
+}
+
+/**
+ * Count plus the explicit 「完成」 exit of selection mode. Kept on one unwrapped row and
+ * ordered before the action chips, so the way out of multi-select stays reachable even when
+ * the actions below wrap onto several lines.
+ */
+@Composable
+private fun BatchBarHeader(
+    selectedCount: Int,
+    enabled: Boolean,
+    onExit: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.file_batch_selected, selectedCount),
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 12.dp),
+            style = MaterialTheme.typography.labelLarge,
+        )
+        TextButton(enabled = enabled, onClick = onExit) {
+            Text(stringResource(R.string.browser_selection_done))
+        }
     }
 }
 

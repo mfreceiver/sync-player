@@ -45,7 +45,7 @@
     <string name="onboarding_needs_sync_desc">新文件会保存到设置中的默认存储位置。本机存储为应用私有明文，已登记的外部存储卡使用加密存储。</string>
     <string name="onboarding_action_configure_source">配置数据源</string>
     <string name="onboarding_action_configure_relation">配置同步关系</string>
-    <string name="onboarding_action_sync_now">立即同步</string>
+    <string name="onboarding_action_sync_now">预览并同步</string>
     <string name="source_fingerprint_trusted">%1$s:%2$d · 首次连接时已信任</string>
     <string name="source_fingerprint_value">%1$s · %2$s</string>
     <string name="source_fingerprint_accepted_at">信任时间：%1$s</string>
@@ -99,6 +99,7 @@
     <string name="search_scope_all">全部</string>
     <string name="search_scope_files">仅文件</string>
     <string name="search_scope_folders">仅文件夹</string>
+    <string name="search_cannot_open_file">无法打开此类型的文件</string>
     <string name="search_empty_hint">输入关键词开始搜索</string>
     <string name="search_no_results">未找到匹配的结果</string>
 

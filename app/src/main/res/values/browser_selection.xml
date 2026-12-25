@@ -2,4 +2,7 @@
 <resources>
     <string name="browser_select_files">多选</string>
     <string name="browser_file_info">文件信息</string>
+    <string name="browser_selection_done">完成</string>
+    <string name="browser_selection_state_on">多选模式已开启</string>
+    <string name="browser_selection_state_off">多选模式未开启</string>
 </resources>

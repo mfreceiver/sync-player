@@ -35,8 +35,10 @@ import org.junit.Test
  * the helper keeps its production structure and stays fully driven by virtual time. resetMain
  * in finally keeps the global TestMainDispatcher clean across tests.
  *
- * Timing asserts use inclusive windows (e.g. 1_000..1_020) because display detection is
+ * Timing asserts use inclusive windows (e.g. 4_500..4_520) because display detection is
  * poll-based with a 10 ms interval: completion lands within one poll cycle of the deadline.
+ * The default duration under test is 4 500 ms (TRASH_UNDO_SNACKBAR_DURATION_MS); it is
+ * also the Phase 1 slot budget, so "budget deadline" below means t=4500.
  * Only enums / state / identity / timing are asserted, never user-facing copy (project
  * testing convention).
  */
@@ -52,19 +54,28 @@ class TrashUndoSnackbarTest {
         }
     }
 
-    /** 1) Idle host: displays, survives to 999 ms, then times out as Dismissed at ~1000 ms. */
+    /**
+     * 1) Idle host: displays, survives to 4499 ms, then times out as Dismissed at ~4500 ms
+     * (the default duration; earlier checkpoints at 1 s and 4 s must still be displayed).
+     */
     @Test
     fun idleHostDisplaysThenTimesOutWithDismissed() = runTestWithMain {
         val host = SnackbarHostState()
         val job = async { host.showTrashUndoSnackbar(MESSAGE, ACTION) }
         runCurrent()
         assertNotNull(host.currentSnackbarData)
-        advanceTimeBy(999)
+        advanceTimeBy(1_000)
+        assertFalse("old 1 s default must no longer expire the bar", job.isCompleted)
+        assertNotNull(host.currentSnackbarData)
+        advanceTimeBy(3_000) // t=4000
         assertFalse(job.isCompleted)
         assertNotNull(host.currentSnackbarData)
-        advanceTimeBy(11)
+        advanceTimeBy(499) // t=4499
+        assertFalse(job.isCompleted)
+        assertNotNull(host.currentSnackbarData)
+        advanceTimeBy(11) // t=4510
         assertEquals(SnackbarResult.Dismissed, job.await())
-        assertTrue("t=$currentTime", currentTime in 1_000L..1_020L)
+        assertTrue("t=$currentTime", currentTime in 4_500L..4_520L)
         assertNull(host.currentSnackbarData)
     }
 
@@ -106,11 +117,11 @@ class TrashUndoSnackbarTest {
         val bData = host.currentSnackbarData
         assertNotNull(bData) // B holds the slot
         assertFalse(oursJob.isCompleted) // ours still queued
-        advanceTimeBy(999)
+        advanceTimeBy(4_499)
         assertFalse(oursJob.isCompleted)
-        advanceTimeBy(1) // t=1000: budget deadline, slot never won
+        advanceTimeBy(1) // t=4500: budget deadline, slot never won
         assertEquals(SnackbarResult.Dismissed, oursJob.await())
-        assertTrue("t=$currentTime", currentTime in 1_000L..1_100L)
+        assertTrue("t=$currentTime", currentTime in 4_500L..4_600L)
         assertSame(bData, host.currentSnackbarData) // B untouched
         bData!!.dismiss()
         bJob.join()
@@ -118,7 +129,7 @@ class TrashUndoSnackbarTest {
 
     /**
      * 4) Slot arriving midway (B released at t=500): the display timer starts only from
-     * observed display time, granting the full duration (Dismissed ~t=1510, not ~t=1000).
+     * observed display time, granting the full duration (Dismissed ~t=5010, not ~t=4500).
      */
     @Test
     fun slotArrivingMidwayGrantsFullDisplayFromObservation() = runTestWithMain {
@@ -141,12 +152,12 @@ class TrashUndoSnackbarTest {
         val oursData = host.currentSnackbarData
         assertNotNull(oursData)
         assertNotSame(bData, oursData)
-        advanceTimeBy(999) // t=1499
+        advanceTimeBy(4_499) // t=4999
         assertNotNull(host.currentSnackbarData)
         assertFalse(oursJob.isCompleted)
-        advanceTimeBy(12) // t=1511
+        advanceTimeBy(12) // t=5011
         assertEquals(SnackbarResult.Dismissed, oursJob.await())
-        assertTrue("t=$currentTime", currentTime in 1_500L..1_520L)
+        assertTrue("t=$currentTime", currentTime in 5_000L..5_020L)
         assertNull(host.currentSnackbarData)
     }
 
@@ -172,17 +183,17 @@ class TrashUndoSnackbarTest {
         assertEquals(SnackbarResult.Dismissed, aJob.await()) // preempted
         runCurrent()
         assertNotNull(host.currentSnackbarData) // ours is displayed
-        advanceTimeBy(1_011)
+        advanceTimeBy(4_511)
         assertEquals(SnackbarResult.Dismissed, oursJob.await())
-        assertTrue("t=$currentTime", currentTime in 1_000L..1_020L)
+        assertTrue("t=$currentTime", currentTime in 4_500L..4_520L)
         assertNull(host.currentSnackbarData)
     }
 
     /**
      * 7) Regression (fourth review): display published in the gap between the last poll and
-     * the budget deadline (B released at t=995, deadline t=1000). The synchronous final-state
+     * the budget deadline (B released at t=4495, deadline t=4500). The synchronous final-state
      * recheck must keep the displayed snackbar and grant the full Phase 2 duration
-     * (Dismissed ~t=2000), never kill it at the old deadline.
+     * (Dismissed ~t=9000), never kill it at the old deadline.
      */
     @Test
     fun displayJustBeforeBudgetDeadlineKeepsFullPhase2Duration() = runTestWithMain {
@@ -198,19 +209,19 @@ class TrashUndoSnackbarTest {
         val bData = host.currentSnackbarData
         assertNotNull(bData)
         assertFalse(oursJob.isCompleted)
-        advanceTimeBy(995) // t=995: released just before our deadline
+        advanceTimeBy(4_495) // t=4495: released just before our deadline
         bData!!.dismiss()
         bJob.join()
-        runCurrent() // ours published at ~t=995; timeout task (t=1000) already enqueued
+        runCurrent() // ours published at ~t=4495; timeout task (t=4500) already enqueued
         val oursData = host.currentSnackbarData
         assertNotNull(oursData)
         assertNotSame(bData, oursData)
-        advanceTimeBy(999) // t=1994: past any single-deadline kill, before t=2000
+        advanceTimeBy(4_499) // t=8994: past any single-deadline kill, before t=9000
         assertNotNull(host.currentSnackbarData) // still displayed thanks to the recheck
         assertFalse(oursJob.isCompleted)
-        advanceTimeBy(11) // t=2005
+        advanceTimeBy(11) // t=9005
         assertEquals(SnackbarResult.Dismissed, oursJob.await())
-        assertTrue("t=$currentTime", currentTime in 2_000L..2_020L)
+        assertTrue("t=$currentTime", currentTime in 9_000L..9_020L)
         assertNull(host.currentSnackbarData)
     }
 

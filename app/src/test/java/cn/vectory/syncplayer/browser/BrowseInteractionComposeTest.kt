@@ -70,7 +70,7 @@ class BrowseInteractionComposeTest {
             val scope = rememberCoroutineScope()
             val snackbar = remember { SnackbarHostState() }
             MaterialTheme {
-                SelectableFile(item, onMenu = { menuOpened++; showMenu = true }, state = selection) { longPress, _ ->
+                SelectableFile(item, onMenu = { menuOpened++; showMenu = true }, state = selection) { longPress, _, _ ->
                     Box(Modifier.size(100.dp).testTag("file").combinedClickable(onClick = {}, onLongClick = longPress))
                 }
                 if (showMenu) {

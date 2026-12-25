@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import cn.vectory.syncplayer.ui.components.showTrashUndoSnackbar
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -184,6 +186,11 @@ fun BrowserScreen(
     val isCurrent = browseSnapshot.matches(folder, browseMode, filters)
     val interactive = isCurrent && liveSnapshot.ready
     val stillCurrent = { interactive && viewModel.acceptsInteraction(browseSnapshot) }
+    // Anti-flicker: remember the last actionable rows so the next same-folder transition can
+    // keep drawing them under the refresh indicator instead of the centered spinner.
+    SideEffect {
+        if (interactive && browseSnapshot.items.isNotEmpty()) viewModel.recordDisplayedSnapshot(browseSnapshot)
+    }
     val filtering = filter != BrowserViewModel.BrowseFilter.ALL || starFilterMode != BrowserViewModel.StarFilterMode.OFF
     val selection = rememberFileSelection(
         if (interactive) browseItems else emptyList(), interactive, folder, browseMode, filters
@@ -199,12 +206,30 @@ fun BrowserScreen(
         barsPinned, browseItems, isCurrent, startup, contentSubscriptionFailed, emptyContentError,
         viewMode, gridColumns, viewportSize, bottomInset,
     ) { barsVisible = true }
-    val scrollConnection = remember(folder, barsPinned) {
+    val scrollThresholdPx = with(density) { 12.dp.toPx() }
+    val scrollConnection = remember(folder, barsPinned, scrollThresholdPx) {
+        var accumulatedY = 0f
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (!barsPinned) {
-                    if (consumed.y < -0.5f) barsVisible = false
-                    if (consumed.y > 0.5f || available.y > 0.5f) barsVisible = true
+                    if (available.y > 0.5f) {
+                        accumulatedY = 0f
+                        barsVisible = true
+                    } else if (consumed.y != 0f) {
+                        if (accumulatedY != 0f && consumed.y * accumulatedY < 0f) {
+                            accumulatedY = 0f
+                        }
+                        accumulatedY += consumed.y
+                        if (accumulatedY <= -scrollThresholdPx) {
+                            barsVisible = false
+                            accumulatedY = 0f
+                        } else if (accumulatedY >= scrollThresholdPx) {
+                            barsVisible = true
+                            accumulatedY = 0f
+                        }
+                    }
+                } else {
+                    accumulatedY = 0f
                 }
                 return Offset.Zero
             }
@@ -288,6 +313,15 @@ fun BrowserScreen(
                 }
             }
 
+            // Anti-flicker: with no ready snapshot for the current folder/mode, keep the last
+            // actionable rows of this very folder under the refresh indicator. Folder/mode
+            // switches and an empty history still resolve to the centered spinner.
+            val retainedItems = if (isCurrent) emptyList()
+                else viewModel.retainedListItems(folder, browseMode).orEmpty()
+            val listState = if (isCurrent) contentState
+                else if (retainedItems.isNotEmpty()) BrowserContentState.Content
+                else BrowserContentState.Loading
+
             if (showOnboardingCard) {
                 FirstRunOnboardingCard(
                     state = resolvedState,
@@ -302,9 +336,9 @@ fun BrowserScreen(
                 CompositionLocalProvider(LocalFileSelection provides selection) {
                     BrowserContent(
                         viewMode = viewMode,
-                        browseItems = if (isCurrent) browseItems else emptyList(),
+                        browseItems = if (isCurrent) browseItems else retainedItems,
                         folder = folder,
-                        browseItemsFolder = browseItemsFolder,
+                        browseItemsFolder = if (isCurrent) browseItemsFolder else folder,
                         browseMode = browseMode,
                         gridColumns = gridColumns,
                         contentPadding = paddingValues,
@@ -320,12 +354,14 @@ fun BrowserScreen(
                             viewModel.saveScrollPosition(scrollPrefix + path, index, offset)
                         },
                         onGetScrollPosition = { path -> viewModel.getScrollPosition(scrollPrefix + path) },
-                        pendingReturnFocus = pendingReturnFocus.takeIf { liveSnapshot.ready },
+                        // Never fulfilled against retained or preview rows: only the live,
+                        // matching list may consume a return-focus request.
+                        pendingReturnFocus = pendingReturnFocus.takeIf { interactive },
                         onResolveReturnFocusIndex = { items, target ->
                             viewModel.resolveReturnFocusIndex(items, target, browseSnapshot.sortMode)
                         },
                         onConsumeReturnFocus = onConsumeReturnFocus,
-                        contentState = if (isCurrent) contentState else BrowserContentState.Loading,
+                        contentState = listState,
                         onClearFilters = {
                             viewModel.setFilter(BrowserViewModel.BrowseFilter.ALL)
                         },
@@ -340,6 +376,11 @@ fun BrowserScreen(
                     )
                 }
             }
+            // Refresh line over rows that were kept on screen; drawn only while they are retained.
+            BrowseRefreshIndicator(
+                visible = !interactive && listState == BrowserContentState.Content,
+                topPadding = paddingValues.calculateTopPadding(),
+            )
         }
     }
 

@@ -390,7 +390,7 @@ private fun GridContent(
                     descendantCount = item.descendantCount
                 )
             } else {
-                SelectableFile(item, { onFileLongClick(item) }, grid = true) { toggle, selecting ->
+                SelectableFile(item, { onFileLongClick(item) }, grid = true) { toggle, selecting, itemModifier ->
                     VideoGridItem(
                         videoItemId = item.videoItemId,
                         fileName = item.name,
@@ -403,6 +403,7 @@ private fun GridContent(
                         isTrashed = item.isTrashed,
                         isVideo = isVideoFile(item.name),
                         isImage = isImageFile(item.name),
+                        modifier = itemModifier,
                         onClick = {
                             if (selecting) toggle() else when {
                                 isVideoFile(item.name) -> {
@@ -466,7 +467,7 @@ private fun StaggeredContent(
                     descendantCount = item.descendantCount
                 )
             } else {
-                SelectableFile(item, { onFileLongClick(item) }, grid = true) { toggle, selecting ->
+                SelectableFile(item, { onFileLongClick(item) }, grid = true) { toggle, selecting, itemModifier ->
                     VideoGridItem(
                         videoItemId = item.videoItemId,
                         fileName = item.name,
@@ -480,6 +481,7 @@ private fun StaggeredContent(
                         isVideo = isVideoFile(item.name),
                         isImage = isImageFile(item.name),
                         staggeredMode = true,
+                        modifier = itemModifier,
                         onClick = {
                             if (!selecting) onSaveScrollPosition(
                                 folder, staggeredState.firstVisibleItemIndex,
@@ -537,10 +539,11 @@ private fun ListContent(
                     onLongClick = { onFolderLongClick(item) }
                 )
             } else {
-                SelectableFile(item, { onFileLongClick(item) }, grid = false) { toggle, selecting ->
+                SelectableFile(item, { onFileLongClick(item) }, grid = false) { toggle, selecting, itemModifier ->
                     FileItem(
                         compact = compact,
                         item = item,
+                        modifier = itemModifier,
                         onClick = {
                             if (selecting) toggle() else when {
                                 isVideoFile(item.name) -> {
@@ -1031,11 +1034,12 @@ private fun FolderItem(
 private fun FileItem(
     compact: Boolean = false,
     item: BrowseItem,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .glassSurface(GlassRole.Card, GlassTokens.cardRadius)

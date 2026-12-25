@@ -12,7 +12,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-private const val TRASH_UNDO_SNACKBAR_DURATION_MS = 1_000L
+/**
+ * Default display time for the trash undo confirmation. One second was too short to read
+ * the message and reach the action; 4.5 s keeps the undo window comfortably reachable
+ * without leaving the bar parked on screen the way an indefinite or ~10 s duration would.
+ */
+private const val TRASH_UNDO_SNACKBAR_DURATION_MS = 4_500L
 
 /** Poll granularity for detecting that this request's snackbar actually got displayed. */
 private const val DISPLAY_POLL_INTERVAL_MS = 10L
@@ -33,6 +38,9 @@ private class TrashSnackbarVisuals(
 /**
  * Shows the reversible trash-state confirmation briefly while retaining its undo action.
  * A timeout is treated exactly like a normal dismissal: the state change is already applied.
+ * The default [durationMillis] is 4 500 ms (see [TRASH_UNDO_SNACKBAR_DURATION_MS]); it
+ * doubles as the Phase 1 slot budget below, so a busy host can delay the drop by at most
+ * that long as well.
  *
  * The whole body runs on [Dispatchers.Main.immediate]: the host must be touched from a
  * single thread, and keeping every check/dismiss pair suspension-free makes state reads

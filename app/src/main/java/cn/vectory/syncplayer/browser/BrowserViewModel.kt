@@ -136,6 +136,19 @@ class BrowserViewModel @Inject constructor(
     internal fun displaySnapshot(live: BrowserContentCoordinator.BrowseItemsSnapshot) =
         if (live.ready) live else preLaunchList ?: live
 
+    // Anti-flicker: the last actionable rows stay drawable while the next snapshot for the same
+    // folder/mode is still loading (filter debounce, resume, return from another destination).
+    private val listRetention = BrowseListRetention()
+
+    /** Called by the screen with the snapshot it just showed as actionable content. */
+    internal fun recordDisplayedSnapshot(snapshot: BrowserContentCoordinator.BrowseItemsSnapshot) {
+        listRetention.record(snapshot)
+    }
+
+    /** Rows of the last actionable list for [folder] in [browseMode], or `null` when there is none. */
+    internal fun retainedListItems(folder: String, browseMode: BrowseMode): List<BrowseItem>? =
+        listRetention.retainedItems(folder, browseMode)
+
     private var preLaunchMediaSnapshot: Map<Long, BrowseItem> = emptyMap()
 
     init {
