@@ -3,12 +3,18 @@ package cn.vectory.syncplayer.ui.glass
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -25,6 +31,37 @@ import org.junit.Test
 
 class GlassScaffoldInsetsTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun partialDragHoldsUntilReleaseThenReturnsToRest() {
+        rule.setContent {
+            val scope = rememberCoroutineScope()
+            val header = remember { GlassHeaderScroll(scope) }
+            GlassScaffold(
+                headerScroll = header,
+                modifier = Modifier.nestedScroll(header),
+                topBar = { Box(Modifier.fillMaxWidth().height(56.dp).testTag("topBar")) },
+            ) { padding ->
+                LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = padding) {
+                    items(50) { Box(Modifier.fillMaxWidth().height(64.dp)) }
+                }
+            }
+        }
+        fun bottom() = rule.onNodeWithTag("topBar").fetchSemanticsNode().boundsInRoot.bottom
+        val start = bottom()
+        val list = rule.onNodeWithTag("list")
+        list.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -viewConfiguration.touchSlop - 36f))
+        }
+        rule.mainClock.advanceTimeBy(400)
+        assertEquals(start - 36f, bottom(), 2f)
+        list.performTouchInput {
+            move(delayMillis = 400)
+            up()
+        }
+        rule.waitForIdle()
+        assertEquals(start, bottom(), 2f)
+    }
 
     @Test fun topBarRespectsSystemInsetsAndOuterSpacingInBothTransparencyModes() {
         rule.runOnUiThread { rule.activity.enableEdgeToEdge() }

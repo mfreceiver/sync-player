@@ -31,20 +31,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
 import cn.vectory.syncplayer.ui.components.showTrashUndoSnackbar
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.vectory.syncplayer.R
+import cn.vectory.syncplayer.ui.glass.GlassHeaderScroll
 import cn.vectory.syncplayer.ui.glass.GlassScaffold
 import cn.vectory.syncplayer.ui.glass.GlassAlertDialog
 import cn.vectory.syncplayer.ui.glass.currentGlassSource
@@ -196,48 +193,20 @@ fun BrowserScreen(
         if (interactive) browseItems else emptyList(), interactive, folder, browseMode, filters
     )
     BackHandler(enabled = selection.active) { selection.clear() }
-    var barsVisible by remember(folder) { mutableStateOf(true) }
     val barsPinned = selection.active || showSortMenu || showContextMenu != null ||
         showFolderContextMenu != null || showDirectoryTree
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
     val bottomInset = WindowInsets.safeDrawing.union(WindowInsets.ime).getBottom(density)
+    val header = remember { GlassHeaderScroll(scope) }
     LaunchedEffect(
-        barsPinned, browseItems, isCurrent, startup, contentSubscriptionFailed, emptyContentError,
+        folder, barsPinned, browseItems, isCurrent, startup, contentSubscriptionFailed, emptyContentError,
         viewMode, gridColumns, viewportSize, bottomInset,
-    ) { barsVisible = true }
-    val scrollThresholdPx = with(density) { 12.dp.toPx() }
-    val scrollConnection = remember(folder, barsPinned, scrollThresholdPx) {
-        var accumulatedY = 0f
-        object : NestedScrollConnection {
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (!barsPinned) {
-                    if (available.y > 0.5f) {
-                        accumulatedY = 0f
-                        barsVisible = true
-                    } else if (consumed.y != 0f) {
-                        if (accumulatedY != 0f && consumed.y * accumulatedY < 0f) {
-                            accumulatedY = 0f
-                        }
-                        accumulatedY += consumed.y
-                        if (accumulatedY <= -scrollThresholdPx) {
-                            barsVisible = false
-                            accumulatedY = 0f
-                        } else if (accumulatedY >= scrollThresholdPx) {
-                            barsVisible = true
-                            accumulatedY = 0f
-                        }
-                    }
-                } else {
-                    accumulatedY = 0f
-                }
-                return Offset.Zero
-            }
-        }
-    }
+    ) { header.show() }
     GlassScaffold(
-        modifier = Modifier.onSizeChanged { viewportSize = it }.nestedScroll(scrollConnection),
-        topBarVisible = barsVisible || barsPinned,
+        modifier = Modifier.onSizeChanged { viewportSize = it }
+            .then(if (barsPinned) Modifier else Modifier.nestedScroll(header)),
+        headerScroll = header,
         bottomBar = { selection.Bar(snackbarHostState, currentGlassSource()) },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {

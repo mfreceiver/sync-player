@@ -1,6 +1,7 @@
 package cn.vectory.syncplayer.browser
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -91,6 +92,24 @@ class BrowserChromeResetTest {
         compose.runOnIdle { snapshot.value = preview.copy(items = emptyList()) }
         compose.onNode(hasScrollAction()).assertDoesNotExist()
         assertSearchWorks()
+    }
+
+    @Test fun headerTracksSmallReversalBeforeFingerLifts() {
+        showScreen()
+        val list = compose.onNode(hasScrollAction())
+        fun headerBottom() = compose.onNodeWithContentDescription(searchDescription)
+            .fetchSemanticsNode().boundsInRoot.bottom
+        val initial = headerBottom()
+        list.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -viewConfiguration.touchSlop - 24f))
+        }
+        val dragged = headerBottom()
+        list.performTouchInput { moveBy(Offset(0f, 8f)) }
+        val reversed = headerBottom()
+        list.performTouchInput { up() }
+        assertEquals(initial - 24f, dragged, 2f)
+        assertEquals(dragged + 8f, reversed, 2f)
     }
 
     @Test fun emptySameFolderRestoresSearch() {

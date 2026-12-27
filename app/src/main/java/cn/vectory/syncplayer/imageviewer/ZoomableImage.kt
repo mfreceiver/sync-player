@@ -1,6 +1,8 @@
 package cn.vectory.syncplayer.imageviewer
 
 import android.annotation.SuppressLint
+import android.view.ViewConfiguration
+import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -23,6 +25,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -42,6 +46,7 @@ import cn.vectory.syncplayer.R
 import cn.vectory.syncplayer.data.local.entity.VideoItemEntity
 import cn.vectory.syncplayer.provider.MediaUris
 import cn.vectory.syncplayer.ui.theme.MotionTokens
+import kotlin.math.abs
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -86,10 +91,13 @@ internal fun ZoomableImage(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val scope = rememberCoroutineScope()
-    val zoom = remember(request) {
+    val scope = key(request) { rememberCoroutineScope() }
+    val decay = rememberSplineBasedDecay<Float>()
+    val config = ViewConfiguration.get(LocalContext.current)
+    val zoom = remember(request, decay) {
         ViewerZoom(
             scope = scope,
+            decay = decay,
             zoomSpec = tween(MotionTokens.EmphasisMs, easing = MotionTokens.StandardEasing),
             settleSpec = tween(MotionTokens.StandardMs, easing = MotionTokens.StandardEasing),
         )
@@ -136,7 +144,7 @@ internal fun ZoomableImage(
                 onPrevious = onPrevious,
                 onNext = onNext,
             )
-            .pointerInput(request) { trackViewerGesture(zoom, callbacks, viewport, intrinsic) },
+            .pointerInput(zoom) { trackViewerGesture(zoom, callbacks, viewport, intrinsic, config) },
     ) {
         ViewerImageSlot(entity, request, status, zoom, currentOnLoadResult) { intrinsic.value = it }
     }
@@ -248,6 +256,7 @@ private class GestureConfig(
     val dismissMinimum: Float,
     val doubleTapDistance: Float,
     val doubleTapTimeoutMillis: Long,
+    val platform: ViewConfiguration,
 )
 
 /** The state one pointer input session works on; recreated with the image request. */
@@ -276,12 +285,14 @@ private suspend fun PointerInputScope.trackViewerGesture(
     callbacks: ViewerGestureCallbacks,
     viewport: MutableState<GestureSize>,
     intrinsic: MutableState<GestureSize?>,
+    config: ViewConfiguration,
 ) {
     val host = GestureHost(
         zoom = zoom,
         viewport = viewport,
         intrinsic = intrinsic,
         config = GestureConfig(
+            platform = config,
             touchSlop = viewConfiguration.touchSlop,
             // AND-072: px→dp — 60px is ~20dp at 3x density (too easy to trigger).
             pagingDistance = PAGING_DISTANCE_DP.dp.toPx(),
@@ -307,7 +318,11 @@ private suspend fun PointerInputScope.trackViewerGesture(
 private suspend fun PointerInputScope.runGesture(host: GestureHost, first: PointerInputChange): GestureRelease {
     val thresholds = host.thresholds()
     host.zoom.dismissDistance.floatValue = thresholds.dismissDistance
-    val pipeline = ImageViewerGesturePipeline(host.geometry(), thresholds, host.zoom.current())
+    val interrupted = host.zoom.takeOver()
+    val geometry = host.geometry()
+    val pipeline = ImageViewerGesturePipeline(geometry, thresholds, host.zoom.current())
+    val tracker = VelocityTracker()
+    tracker.addPointerInputChange(first)
     pipeline.start(first.id.value, GesturePoint(first.position.x, first.position.y))
     first.consume()
     while (true) {
@@ -316,9 +331,25 @@ private suspend fun PointerInputScope.runGesture(host: GestureHost, first: Point
         val pressed = event.changes
             .filter { it.pressed }
             .map { GestureSample(it.id.value, GesturePoint(it.position.x, it.position.y)) }
-        if (pressed.isEmpty()) return pipeline.release()
+        val change = event.changes.singleOrNull()
+        if (change == null) tracker.resetTracking() else tracker.addPointerInputChange(change)
+        if (pressed.isEmpty()) {
+            val release = pipeline.release()
+            if (pipeline.lock == GestureLock.Pan && release.actions.isEmpty()) {
+                host.zoom.fling(tracker.panVelocity(host.config.platform), geometry.bounds(pipeline.zoom.scale))
+            }
+            return if (interrupted) release.copy(isTap = false) else release
+        }
         host.zoom.apply(pipeline.move(pressed))
     }
+}
+
+private fun VelocityTracker.panVelocity(config: ViewConfiguration): GesturePoint {
+    val velocity = calculateVelocity()
+    val max = config.scaledMaximumFlingVelocity.toFloat()
+    fun bounded(speed: Float) =
+        if (abs(speed) > config.scaledMinimumFlingVelocity) speed.coerceIn(-max, max) else 0f
+    return GesturePoint(bounded(velocity.x), bounded(velocity.y))
 }
 
 /**

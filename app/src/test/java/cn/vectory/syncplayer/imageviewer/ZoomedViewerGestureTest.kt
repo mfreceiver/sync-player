@@ -39,6 +39,16 @@ class ZoomedViewerGestureTest {
         )
     }
 
+    @Test fun reversingOverscrollUnwindsBeforePanningAndCancelsFlip() {
+        val pipeline = testPipeline(zoomed)
+        pipeline.dragBy(-725f, 0f)
+        val back = pipeline.move(listOf(GestureSample(1L, GesturePoint(0f, TestOrigin.y))))
+        assertEquals(-500f, back.zoom.offsetX, EPSILON)
+        assertEquals(0f, back.edgeDragX, EPSILON)
+        assertTrue(back.dragging)
+        assertTrue(pipeline.release().actions.isEmpty())
+    }
+
     @Test fun verticalDragPansWhenZoomedInsteadOfDismissing() {
         val pipeline = testPipeline(zoomed)
         val frame = pipeline.dragBy(0f, 300f)

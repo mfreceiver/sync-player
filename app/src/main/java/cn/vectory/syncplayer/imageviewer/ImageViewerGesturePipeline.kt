@@ -136,6 +136,7 @@ internal class ImageViewerGesturePipeline(
             return frame()
         }
         if (lock == GestureLock.None) lock = resolveLock(sample.point)
+        val wasOverscrolled = edgeDragX != 0f
         val delta = sample.point - previous
         when (lock) {
             GestureLock.Pan -> pan(delta)
@@ -143,7 +144,7 @@ internal class ImageViewerGesturePipeline(
             GestureLock.Dismiss -> pullY = max(0f, pullY + delta.y)
             GestureLock.None, GestureLock.Pinch -> Unit
         }
-        return frame()
+        return frame(wasOverscrolled)
     }
 
     private fun resolveLock(point: GesturePoint): GestureLock {
@@ -161,9 +162,9 @@ internal class ImageViewerGesturePipeline(
     /** Pans by [delta]; motion that would leave the content bounds accumulates as page overscroll. */
     private fun pan(delta: GesturePoint) {
         val bounds = geometry.bounds(zoom.scale)
-        val desiredX = zoom.offsetX + delta.x
+        val desiredX = zoom.offsetX + edgeDragX + delta.x
         val clampedX = desiredX.coerceIn(-bounds.maxX, bounds.maxX)
-        edgeDragX += desiredX - clampedX
+        edgeDragX = desiredX - clampedX
         zoom = zoom.copy(
             offsetX = clampedX,
             offsetY = (zoom.offsetY + delta.y).coerceIn(-bounds.maxY, bounds.maxY),
@@ -191,10 +192,10 @@ internal class ImageViewerGesturePipeline(
         return frame().copy(settle = interrupted)
     }
 
-    private fun frame() = GestureFrame(
+    private fun frame(wasOverscrolled: Boolean = false) = GestureFrame(
         zoom = zoom,
         edgeDragX = edgeDragX,
         pullY = pullY,
-        dragging = edgeDragX != 0f || lock == GestureLock.Paging || lock == GestureLock.Dismiss,
+        dragging = wasOverscrolled || edgeDragX != 0f || lock == GestureLock.Paging || lock == GestureLock.Dismiss,
     )
 }

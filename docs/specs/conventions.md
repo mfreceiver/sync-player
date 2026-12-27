@@ -70,6 +70,10 @@
 - Overlays 仍是 icon+text pill（音量、亮度、速度、回收 IN/OUT、上一个/下一个、方向），改为渐变描边 Aurora 样式。
 - 播放器内系统状态栏始终隐藏。`progressAlwaysVisible`：无 seek 且进度区未激活时显示 1dp 渐变进度线，任一 seek 进行时由 48dp 触控高度的活动进度区替代（两种模式一致）。FULLSCREEN：顶行（退出+文件名）恒显；入场默认隐藏完整 controls（原子置 isFullscreen=true+showControls=false），单击画面切换完整底部控制区，controls 不自动隐藏。非 FULLSCREEN 态 controls 可见时显示完整进度区和圆钮，controls 隐藏时保留 1dp 进度线。
 
+## 图片查看手势
+
+放大后单指平移，松手速度按 Android 系统最小、最大滑行速度逐轴过滤和限幅，使用 Compose 样条衰减。各轴到达图片边缘即停，惯性不触发翻页或退出。按下可就地停止滑行，停滑轻触不切换控件。多指切换清空速度历史。手动越界后向回拖动先抵消越界量，再平移图片。双指接管时翻页和下拉反馈回到原位。
+
 ## Browse 排序约定（浏览排序）
 
 - 宫格和瀑布流分别记忆 3–5 栏，旧的 1、2 栏偏好在浏览时按 3 栏显示。

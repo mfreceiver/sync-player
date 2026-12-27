@@ -2,9 +2,13 @@ package cn.vectory.syncplayer.imageviewer
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.DecayAnimationSpec
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableFloatStateOf
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -16,6 +20,7 @@ import kotlinx.coroutines.launch
 @Stable
 internal class ViewerZoom(
     private val scope: CoroutineScope,
+    private val decay: DecayAnimationSpec<Float>,
     private val zoomSpec: AnimationSpec<Float>,
     private val settleSpec: AnimationSpec<Float>,
 ) {
@@ -41,8 +46,39 @@ internal class ViewerZoom(
 
     fun current() = ZoomPanState(scale.value, offsetX.value, offsetY.value)
 
+    private var glide: Job? = null
+
+    /** Stop at the visible position before the next gesture takes its snapshot. */
+    suspend fun takeOver(): Boolean {
+        val moving = glide?.isActive == true
+        glide?.cancelAndJoin()
+        scale.stop()
+        offsetX.stop()
+        offsetY.stop()
+        return moving
+    }
+
+    fun fling(velocity: GesturePoint, bounds: PanBounds) {
+        if (velocity == GesturePoint.Zero) return
+        glide = scope.launch {
+            launch { offsetX.glideWithin(velocity.x, bounds.maxX) }
+            offsetY.glideWithin(velocity.y, bounds.maxY)
+        }
+    }
+
+    private suspend fun Animatable<Float, AnimationVector1D>.glideWithin(speed: Float, limit: Float) {
+        if (speed == 0f || limit <= 0f) return
+        updateBounds(-limit, limit)
+        try {
+            animateDecay(speed, decay)
+        } finally {
+            updateBounds(null, null)
+        }
+    }
+
     /** Applies one gesture frame: zoom always, drag feedback only while it follows the finger. */
     suspend fun apply(frame: GestureFrame) {
+        if (frame.settle) settle()
         if (frame.zoom != current()) {
             scale.snapTo(frame.zoom.scale)
             offsetX.snapTo(frame.zoom.offsetX)
@@ -56,6 +92,7 @@ internal class ViewerZoom(
 
     /** Animates scale and pan together to [target] (double tap, accessibility zoom). */
     suspend fun zoomTo(target: ZoomPanState) {
+        glide?.cancelAndJoin()
         coroutineScope {
             launch { scale.animateTo(target.scale, zoomSpec) }
             launch { offsetX.animateTo(target.offsetX, zoomSpec) }

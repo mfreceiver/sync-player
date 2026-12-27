@@ -1,7 +1,5 @@
 package cn.vectory.syncplayer.ui.glass
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.BottomAppBar
@@ -14,7 +12,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
-import cn.vectory.syncplayer.ui.theme.MotionTokens
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 
 private val LocalScaffoldGlassSource = staticCompositionLocalOf<GlassSource?> { null }
 
@@ -27,17 +26,18 @@ fun GlassScaffold(
     bottomBar: @Composable () -> Unit = {},
     snackbarHost: @Composable () -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
-    topBarVisible: Boolean = true,
+    headerScroll: GlassHeaderScroll? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val source = rememberGlassSource()
     val topInsets = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout)
         .union(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-    val hidden by animateFloatAsState(
-        targetValue = if (topBarVisible) 0f else 1f,
-        animationSpec = tween(MotionTokens.StandardMs),
-        label = "glassHeader",
-    )
+    val shadowMargin = with(LocalDensity.current) { 12.dp.toPx() }
+    val hidden by remember(headerScroll) {
+        derivedStateOf {
+            headerScroll != null && headerScroll.offset < 0f && -headerScroll.offset >= headerScroll.travel
+        }
+    }
     CompositionLocalProvider(LocalScaffoldGlassSource provides source) {
         Scaffold(
             modifier = modifier,
@@ -52,9 +52,10 @@ fun GlassScaffold(
                     Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(topInsets)
                         .background(Brush.verticalGradient(listOf(tint.copy(alpha = .85f), tint.copy(alpha = .28f)))))
                     Column(Modifier.fillMaxWidth()
-                        .graphicsLayer { translationY = -(size.height + 12.dp.toPx()) * hidden }
+                        .onSizeChanged { headerScroll?.travel = it.height + shadowMargin }
+                        .graphicsLayer { translationY = headerScroll?.offset ?: 0f }
                         .then(
-                            if (!topBarVisible) {
+                            if (hidden) {
                                 Modifier.focusProperties { canFocus = false }
                             } else {
                                 Modifier
