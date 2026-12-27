@@ -5,9 +5,10 @@ import sys
 from pathlib import Path
 
 text = Path(sys.argv[1]).read_text(encoding="utf-8")
+text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
 lines = []
 for line in text.splitlines():
-    line = re.sub(r"<!--.*?-->", "", line).strip()
+    line = line.strip()
     if not line or line.startswith("#"):
         continue
     line = re.sub(r"^[\s>*+\-\d.)_`~]+|[\s*_`~]+$", "", line).strip()
