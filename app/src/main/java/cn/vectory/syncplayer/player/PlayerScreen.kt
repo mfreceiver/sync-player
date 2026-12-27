@@ -127,7 +127,7 @@ internal fun PlayerScreen(
     val activity = context as? android.app.Activity ?: return
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     // Collect only the low-frequency boolean at screen root so drag ticks on targetMs
-    // stay scoped to PlayerBottomChrome / PlayerPreviewLayer instead of recomposing the
+    // stay scoped to the progress area instead of recomposing the
     // whole PlayerScreen body.
     val isGestureSeeking by remember(viewModel) {
         viewModel.gestureSeekState.map { it.isSeeking }.distinctUntilChanged()
@@ -341,24 +341,14 @@ internal fun PlayerScreen(
             },
         )
     }
-    val previewExtractor = remember { SeekPreviewExtractor(context) }
-    DisposableEffect(previewExtractor) {
-        onDispose {
-            previewExtractor.release()
-        }
-    }
     val seekSource = resolveSeekSource(
         isUserSeeking = uiState.isUserSeeking,
         isGestureSeeking = isGestureSeeking,
     )
     val chromeVisibility = resolveAuroraChromeVisibility(
-        isFullscreen = uiState.isFullscreen,
         showControls = uiState.showControls,
         seekSource = seekSource,
     )
-    val videoUri = uiState.videoItem
-        ?.let { cn.vectory.syncplayer.provider.MediaUris.mediaUri(it.id).toString() }
-
     PlayerSettingsPopupGuard(
         showSettingsPopup = showSettingsPopup,
         showControls = uiState.showControls,
@@ -381,13 +371,6 @@ internal fun PlayerScreen(
         clearError = { expectedSeq -> viewModel.clearError(expectedSeq) },
     )
 
-    // Measured height of the bottom chrome wrapper (progress zone + optional
-    // control row), hoisted here so the seek preview host can anchor the coarse
-    // preview above it. Lives outside the conditional so the lambda capture stays
-    // stable; the value is only read while a preview is visible, and the chrome is
-    // always composed then (seekSource != NONE implies showProgressZone).
-    var bottomChromeHeightPx by remember { mutableIntStateOf(0) }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -400,13 +383,12 @@ internal fun PlayerScreen(
 
         PlayerTopChrome(
             fileName = uiState.videoItem?.fileName?.substringBeforeLast(".") ?: "",
-            visible = chromeVisibility.showTopRow,
+            visible = chromeVisibility.showControlRow,
             onExit = ::doExit,
         )
 
         PlayerBottomChrome(
             chromeVisibility = chromeVisibility,
-            seekSource = seekSource,
             durationMs = uiState.duration,
             isPlaying = uiState.isPlaying,
             onOpenSettings = { showSettingsPopup = true },
@@ -431,7 +413,6 @@ internal fun PlayerScreen(
             },
             onTogglePlay = togglePlay,
             onSeekBy = { seekBy(viewModel, exoPlayer, it) },
-            onBottomChromeHeight = { bottomChromeHeightPx = it },
             viewModel = viewModel,
             exoPlayer = exoPlayer,
         )
@@ -464,18 +445,10 @@ internal fun PlayerScreen(
             },
         )
 
-        PlayerPreviewLayer(
-            seekSource = seekSource,
-            progressScrubState = viewModel.progressScrubState,
-            durationMs = uiState.duration,
-            bottomChromeHeightPx = bottomChromeHeightPx,
-            videoUri = videoUri,
-            previewExtractor = previewExtractor,
-            viewModel = viewModel,
+        PlayerFeedbackLayer(
             overlayState = overlayState,
             rippleEvent = rippleEvent,
             snackbarHostState = snackbarHostState,
-            onStep = { seekBy(viewModel, exoPlayer, it) },
         )
 
         uiState.loadFailure?.let { failedId ->

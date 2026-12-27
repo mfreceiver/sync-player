@@ -25,19 +25,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.exoplayer.ExoPlayer
 import cn.vectory.syncplayer.R
-import kotlinx.coroutines.flow.StateFlow
 
 /**
  * State-less layout of the player screen: every value is hoisted, nothing here owns state
  * or talks to the engine on its own. The composables mirror the root [Box] slots of
- * [PlayerScreen] in composition order: top chrome, bottom chrome, settings modal, preview
+ * [PlayerScreen] in composition order: top chrome, bottom chrome, settings modal, feedback
  * layer, and the error overlay (always last so it intercepts touches).
  */
 
@@ -53,14 +50,11 @@ internal fun BoxScope.PlayerTopChrome(fileName: String, visible: Boolean, onExit
 
 /**
  * Bottom-aligned chrome (progress zone + optional control row) and the minimized progress
- * bar. The wrapper [Box] reports its measured height (which INCLUDES the navigation-bars
- * padding applied by [AuroraBottomArea]) through [onBottomChromeHeight] so the seek preview
- * host can anchor the coarse preview above it; consumers must not add the inset again.
+ * bar.
  */
 @Composable
 internal fun BoxScope.PlayerBottomChrome(
     chromeVisibility: AuroraChromeVisibility,
-    seekSource: SeekSource,
     durationMs: Long,
     isPlaying: Boolean,
     onOpenSettings: () -> Unit,
@@ -71,7 +65,6 @@ internal fun BoxScope.PlayerBottomChrome(
     onNextVideo: () -> Unit,
     onTogglePlay: () -> Unit,
     onSeekBy: (Long) -> Unit,
-    onBottomChromeHeight: (Int) -> Unit,
     viewModel: PlayerViewModel,
     exoPlayer: ExoPlayer,
 ) {
@@ -79,34 +72,20 @@ internal fun BoxScope.PlayerBottomChrome(
         visible = chromeVisibility.showProgressZone || chromeVisibility.showControlRow,
         modifier = Modifier.align(Alignment.BottomCenter),
     ) {
-        Box(
-            modifier = Modifier
-                // Measured (never guessed) bottom-chrome height — fed to the seek
-                // preview host so the coarse preview anchors above the progress
-                // zone in both visibility cases (with/without control row) and
-                // both orientations. This wrapper measurement INCLUDES
-                // AuroraBottomArea's navigationBarsPadding(), so consumers must
-                // not add the nav-bar inset again.
-                .onSizeChanged { onBottomChromeHeight(it.height) },
-        ) {
-            val gestureSeekState by viewModel.gestureSeekState.collectAsStateWithLifecycle()
-            AuroraBottomArea(
-                visibility = chromeVisibility,
-                viewModel = viewModel,
-                exoPlayer = exoPlayer,
-                seekSource = seekSource,
-                durationMs = durationMs,
-                gesturePositionMs = gestureSeekState.targetMs,
-                isPlaying = isPlaying,
-                onOpenSettings = onOpenSettings,
-                onBack10 = onBack10,
-                onForward10 = onForward10,
-                onRotate = onRotate,
-                onPreviousVideo = onPreviousVideo,
-                onNextVideo = onNextVideo,
-                onTogglePlay = onTogglePlay,
-            )
-        }
+        AuroraBottomArea(
+            visibility = chromeVisibility,
+            viewModel = viewModel,
+            exoPlayer = exoPlayer,
+            durationMs = durationMs,
+            isPlaying = isPlaying,
+            onOpenSettings = onOpenSettings,
+            onBack10 = onBack10,
+            onForward10 = onForward10,
+            onRotate = onRotate,
+            onPreviousVideo = onPreviousVideo,
+            onNextVideo = onNextVideo,
+            onTogglePlay = onTogglePlay,
+        )
     }
 
     if (chromeVisibility.showMinimizedProgress) {
@@ -152,36 +131,12 @@ internal fun PlayerSettingsModalHost(
     )
 }
 
-/**
- * Seek previews (coarse + fine scrub magnifier), the overlay pill / speed pill, the double-tap
- * ripple and the snackbar host, in that composition order.
- */
 @Composable
-internal fun BoxScope.PlayerPreviewLayer(
-    seekSource: SeekSource,
-    progressScrubState: StateFlow<ProgressScrubUiState>,
-    durationMs: Long,
-    bottomChromeHeightPx: Int,
-    videoUri: String?,
-    previewExtractor: SeekPreviewExtractor,
-    viewModel: PlayerViewModel,
+internal fun BoxScope.PlayerFeedbackLayer(
     overlayState: PlayerOverlayUiState,
     rippleEvent: RippleEvent?,
     snackbarHostState: SnackbarHostState,
-    onStep: (Long) -> Unit,
 ) {
-    val gestureSeekState by viewModel.gestureSeekState.collectAsStateWithLifecycle()
-    AuroraSeekPreviewHost(
-        seekSource = seekSource,
-        progressScrubState = progressScrubState,
-        gesturePositionMs = gestureSeekState.targetMs,
-        durationMs = durationMs,
-        bottomChromeHeightPx = bottomChromeHeightPx,
-        videoUri = videoUri,
-        previewExtractor = previewExtractor,
-        viewModel = viewModel,
-        onStep = onStep,
-    )
     val speedOverlayMultiplier = overlayState.speedMultiplier
     if (speedOverlayMultiplier != null) {
         AuroraSpeedPill(speedOverlayMultiplier)

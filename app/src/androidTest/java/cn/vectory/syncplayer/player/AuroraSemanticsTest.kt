@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,15 +28,10 @@ import cn.vectory.syncplayer.data.repository.VideoRepository
 import cn.vectory.syncplayer.playback.queue.VideoQueue
 import cn.vectory.syncplayer.playback.actions.PlaybackUndo
 import io.mockk.coEvery
-import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -131,7 +125,7 @@ class AuroraSemanticsTest {
     }
 
     @Test
-    fun `progress variants expose tagged two-action semantics and magnifier is singular`() {
+    fun `progress variants expose tagged two-action semantics`() {
         val viewModel = createViewModel()
         viewModel.updatePlaybackProgress(position = 12_000L, duration = 60_000L)
         var variant by mutableStateOf(ProgressVariant.ACTIVE)
@@ -141,27 +135,13 @@ class AuroraSemanticsTest {
                     ProgressVariant.ACTIVE -> AuroraProgressZone(
                         viewModel = viewModel,
                         exoPlayer = mockk(relaxed = true),
-                        seekSource = SeekSource.NONE,
                         durationMs = 60_000L,
-                        gesturePositionMs = 0L,
                     )
 
                     ProgressVariant.MINIMIZED -> AuroraMinimizedProgressBar(
                         viewModel = viewModel,
                         durationMs = 60_000L,
                         onSeekBy = {},
-                    )
-
-                    ProgressVariant.FINE_MAGNIFIER -> FineScrubMagnifier(
-                        state = ProgressScrubUiState(
-                            isActive = true,
-                            anchorPositionMs = 12_000L,
-                            targetPositionMs = 18_000L,
-                            isFineMode = true,
-                            factor = AuroraTokens.FineScrubFactorQuarter,
-                        ),
-                        bitmap = null,
-                        durationMs = 60_000L,
                     )
                 }
             }
@@ -180,11 +160,6 @@ class AuroraSemanticsTest {
             .fetchSemanticsNode()
             .config[SemanticsActions.CustomActions]
         assertEquals(2, minimizedActions.size)
-
-        composeRule.runOnIdle {
-            variant = ProgressVariant.FINE_MAGNIFIER
-        }
-        composeRule.onAllNodesWithTag("player_aurora_coarse_preview").assertCountEquals(1)
     }
 
     @Test
@@ -197,9 +172,7 @@ class AuroraSemanticsTest {
                 AuroraProgressZone(
                     viewModel = viewModel,
                     exoPlayer = exoPlayer,
-                    seekSource = SeekSource.NONE,
                     durationMs = 60_000L,
-                    gesturePositionMs = 0L,
                 )
             }
         }
@@ -226,9 +199,7 @@ class AuroraSemanticsTest {
                 AuroraProgressZone(
                     viewModel = viewModel,
                     exoPlayer = exoPlayer,
-                    seekSource = SeekSource.NONE,
                     durationMs = 60_000L,
-                    gesturePositionMs = 0L,
                 )
             }
         }
@@ -244,81 +215,24 @@ class AuroraSemanticsTest {
     }
 
     @Test
-    fun `preview has no fine precision controls and track remains absolute`() {
-        val vm = createViewModel()
-        vm.updatePlaybackProgress(10_000L, 60_000L)
-        val session = vm.onProgressScrubStarted(10_000L)
-        val resolver = TrackSeekResolver(10f, 10_000L, 100, 60_000L)
+    fun speedPillIsCenteredAboveTheVideoMidpointAndBelowTheTitle() {
         composeRule.setContent {
             MaterialTheme {
-                Box(Modifier.height(300.dp)) {
-                    AuroraSeekPreviewHost(SeekSource.PROGRESS_BAR, vm.progressScrubState,
-                        0L, 60_000L, 48, null, mockk(relaxed = true), viewModel = vm)
+                Box(Modifier.fillMaxWidth().height(280.dp)) {
+                    AuroraTopRow("video", true) {}
+                    AuroraSpeedPill(2f)
                 }
             }
         }
-        assertEquals(12_000L, resolver.move(20f, SeekPrecision.Full, relativeRequested = false))
-        vm.onProgressScrubChanged(12_000L, 1f, false, session)
-        composeRule.onNodeWithTag("player_seek_precision_full").assertDoesNotExist()
-        composeRule.onNodeWithTag("player_seek_precision_quarter").assertDoesNotExist()
-        composeRule.onNodeWithTag("player_seek_precision_tenth").assertDoesNotExist()
-        assertEquals(SeekPrecision.Full, vm.seekPresentation.value.precision)
-        assertEquals(18_000L, resolver.move(30f, vm.seekPresentation.value.precision, relativeRequested = true))
-        assertEquals(24_000L, resolver.move(40f, vm.seekPresentation.value.precision, relativeRequested = true))
-    }
-
-    @Test
-    fun `compact transition cancels live decode and late bitmap cannot reappear`() {
-        val extractor = mockk<SeekPreviewExtractor>(relaxed = true)
-        val decode = CompletableDeferred<android.graphics.Bitmap?>()
-        val entered = java.util.concurrent.CountDownLatch(1)
-        val ended = java.util.concurrent.CountDownLatch(1)
-        coEvery { extractor.beginSession(any()) } returns Unit
-        coEvery { extractor.endSession() } coAnswers { ended.countDown(); Unit }
-        every { extractor.getCachedFrame(any(), any()) } returns null
-        // Deliberately non-cooperative: a native decode can finish after UI demand
-        // was cancelled. A cancellable Deferred.await alone would not test late return.
-        coEvery { extractor.extractFrameAtPosition(any(), any()) } coAnswers {
-            entered.countDown()
-            withContext(NonCancellable) { decode.await() }
-        }
-        val height = mutableStateOf(300)
-        composeRule.setContent {
-            val chromePx = with(LocalDensity.current) { 48.dp.roundToPx() }
-            Box(Modifier.fillMaxWidth().height(height.value.dp)) {
-                AuroraSeekPreviewHost(SeekSource.GESTURE, MutableStateFlow(ProgressScrubUiState()),
-                    10_000L, 60_000L, chromePx, "content://preview/test", extractor)
-            }
-        }
-        composeRule.waitUntil(5_000) { entered.count == 0L }
-        composeRule.runOnIdle { height.value = 100 }
-        composeRule.onNodeWithTag("player_seek_compact_step_back").assertExists()
-        decode.complete(android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888))
-        composeRule.waitUntil(5_000) { ended.count == 0L }
-        composeRule.waitForIdle()
-        composeRule.onAllNodesWithTag("player_seek_preview_bitmap").assertCountEquals(0)
-        coVerify(exactly = 1) { extractor.beginSession(any()) }
-        coVerify(exactly = 1) { extractor.endSession() }
-    }
-
-    @Test
-    fun `constrained card keeps its top above the safe margin`() {
-        composeRule.setContent {
-            val chromePx = with(LocalDensity.current) { 48.dp.roundToPx() }
-            Box(Modifier.fillMaxWidth().height(210.dp)) {
-                AuroraSeekPreviewHost(SeekSource.GESTURE, MutableStateFlow(ProgressScrubUiState()),
-                    10_000L, 60_000L, chromePx, null, mockk(relaxed = true))
-            }
-        }
-        val top = composeRule.onNodeWithTag("player_aurora_coarse_preview")
-            .fetchSemanticsNode().positionInRoot.y
-        val marginPx = 16f * composeRule.density.density
-        org.junit.Assert.assertTrue(top >= marginPx - 1.5f)
+        val title = composeRule.onNodeWithTag("player_top_island").fetchSemanticsNode().boundsInRoot
+        val pill = composeRule.onNodeWithTag("player_speed_pill").fetchSemanticsNode().boundsInRoot
+        assertEquals(title.center.x, pill.center.x, 1f)
+        org.junit.Assert.assertTrue(pill.top > title.bottom)
+        org.junit.Assert.assertTrue(pill.bottom < title.top + 140f * composeRule.density.density)
     }
 }
 
 private enum class ProgressVariant {
     ACTIVE,
     MINIMIZED,
-    FINE_MAGNIFIER,
 }

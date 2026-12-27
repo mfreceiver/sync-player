@@ -206,7 +206,7 @@ class PlayerViewModelProgressScrubTest {
     }
 
     @Test
-    fun `legacy precision requests remain full and reject stale frame`() = runTest {
+    fun `legacy precision requests remain full`() = runTest {
         val vm = createViewModel()
         vm.updatePlaybackProgress(10_000L, 60_000L)
         val session = vm.onProgressScrubStarted(10_000L)
@@ -214,8 +214,6 @@ class PlayerViewModelProgressScrubTest {
         vm.selectSeekPrecision(SeekPrecision.Quarter)
         assertEquals(12_000L, vm.seekPresentation.value.targetMs)
         vm.onProgressScrubChanged(13_000L, 0.25f, true, session)
-        vm.updateSeekFrame(session, 12_000L, SeekFrame.CurrentBucket)
-        assertEquals(SeekFrame.Pending, vm.seekPresentation.value.frame)
         assertEquals(SeekPrecision.Full, vm.seekPresentation.value.precision)
         assertFalse(vm.seekPresentation.value.precisionExplicit)
         assertFalse(vm.seekPresentation.value.fineActivated)

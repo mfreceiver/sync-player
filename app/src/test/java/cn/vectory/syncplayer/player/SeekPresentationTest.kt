@@ -1,24 +1,16 @@
 package cn.vectory.syncplayer.player
 
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SeekPresentationTest {
-    @Test fun `compact and hidden previews have no decode demand`() {
-        assertFalse(seekPreviewDemand(active = true, compact = true, hasMedia = true))
-        assertFalse(seekPreviewDemand(active = false, compact = false, hasMedia = true))
-        assertFalse(seekPreviewDemand(active = true, compact = false, hasMedia = false))
-        assertTrue(seekPreviewDemand(active = true, compact = false, hasMedia = true))
-    }
-
-    @Test fun `frame identity includes generation and session as well as bucket`() {
-        val frame = PresentedPreviewFrame(4L, 2L, 1_200L, null)
-        assertTrue(frame.matches(4L, 2L, 1_499L))
-        assertFalse(frame.matches(4L, 2L, 1_500L))
-        assertFalse(frame.matches(5L, 2L, 1_200L))
-        assertFalse(frame.matches(4L, 3L, 1_200L))
+    @Test fun `time and track use the drag target until release for either input`() {
+        SeekInput.entries.forEach { input ->
+            val drag = SeekPresentation(phase = SeekPhase.Dragging, input = input, targetMs = 20_000L)
+            assertEquals(20_000L, drag.displayPosition(500L, 60_000L))
+            assertEquals(0L, drag.displayPosition(500L, 0L))
+            assertEquals(500L, drag.copy(phase = SeekPhase.Idle).displayPosition(500L, 60_000L))
+        }
     }
 
     @Test fun `generic segment math applies the supplied scale`() {
@@ -45,11 +37,5 @@ class SeekPresentationTest {
         assertEquals(600L, resolver.move(60f, SeekPrecision.Quarter, relativeRequested = true))
         assertEquals(700L, resolver.move(70f, SeekPrecision.Full, relativeRequested = false))
         assertEquals(800L, resolver.move(80f, SeekPrecision.Full, relativeRequested = false))
-    }
-
-    @Test fun `compact follows remaining viewport not chrome height alone`() {
-        assertFalse(seekPreviewCompact(800f, 48, 24f, 80f))
-        assertTrue(seekPreviewCompact(150f, 48, 24f, 80f))
-        assertFalse(seekPreviewCompact(300f, 140, 24f, 80f))
     }
 }

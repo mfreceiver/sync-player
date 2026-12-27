@@ -65,7 +65,7 @@
 | `sync_ui` | `sync/SyncPreviewScreen.kt`、`sync/SyncRunningContent.kt`、`sync/SyncPreviewViewModel.kt`、`sync/HostFingerprintViewModel.kt` |
 | `ui` | `ui.**`（`glass` 依赖 `theme` 的颜色令牌和外观设置；`components` / `theme` / `util` / `state`——`state` 放跨功能共享的订阅助手与 `ErrorEvent`；`util.MediaShareBuilder` 承载 Android Intent 分享契约，实现在 browser、由 di 绑定；`components` 只放无业务类型的通用组件，如带一次性返回守卫的 `NavigatingBackTopBar`、只提供容器的 `DetailCard`） |
 | `navigation` / `di` | `navigation.**`（`AppNavHost`、`QueueNavigationCoordinator`、`QueueSnapshotStore`、`Route`；只做协调，不含队列契约本体）/ `di.**` |
-| 功能包 | `browser.**`（含 `ItemContextMenu` 与网格项 `FolderGridItem` / `VideoGridItem` / `Thumbnail`）/ `player.**`（含 `player.preview`）/ `imageviewer.**` / `settings.**` |
+| 功能包 | `browser.**`（含 `ItemContextMenu` 与网格项 `FolderGridItem` / `VideoGridItem` / `Thumbnail`）/ `player.**`/ `imageviewer.**` / `settings.**` |
 | `playback` | `playback.**`（查看方契约：`playback.actions.PlaybackUndo` / `UndoResult`；队列契约 `playback.queue.AnchoredIdQueue` / `VideoQueue` / `ImageQueue` 与保存键 `SAVED_VIDEO_IDS_KEY` / `SAVED_IMAGE_IDS_KEY`；只依赖 `domain`；`settings` 与 `app_root` / `audio` / `security` / `debug` 不得引用它） |
 | 不受限引用方 | `security.**`、`audio.**`、`debug.**`（只被别人依赖；除 `playback` 外可引用任意层） |
 
@@ -192,10 +192,10 @@ PlayerViewModel（MVI）
 PlayerScreen 组合根（Stage 9，ADR-019）
   PlayerScreen.kt    只持有：会话状态（PlayerSessionState：currentMediaId / pendingAutoplay / isExiting）、
                      引擎对象（ExoPlayer / GesturePlayerView / 监听器——`remember` 无键，seek-commit 监听器以 `(viewModel, exoPlayer)` 为键；身份不随重组变化）、
-                     五个 DisposableEffect 的调用顺序（窗口 → 引擎监听 → 生命周期 → 手势 → 预览提取器）
+                     四个 DisposableEffect 的调用顺序（窗口 → 引擎监听 → 生命周期 → 手势）
                      togglePlay / switchToVideo / doExit、子调用、BackHandler
   无状态子文件       按固定顺序无条件调用；LaunchedEffect / DisposableEffect 的 key 集合与声明顺序不变
-    PlayerLayout.kt          顶栏 / 底栏 / 设置面板 / 预览层 / 错误遮罩（状态全部上提）
+    PlayerLayout.kt          顶栏 / 底栏 / 设置面板 / 反馈层 / 错误遮罩（状态全部上提）
     PlayerFeedbackEffects.kt 增益与速度、面板守卫、撤销与错误 snackbar
     PlayerMediaSwitch.kt     换媒体：resetForMedia → preparePlayerForMedia
     PlayerGestureBinding.kt  手势监听器（createGestureListener）与绑定 effect（GestureBindingEffect）

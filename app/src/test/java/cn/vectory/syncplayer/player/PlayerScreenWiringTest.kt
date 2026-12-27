@@ -29,6 +29,7 @@ import io.mockk.verify
 import io.mockk.verifyOrder
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -96,14 +97,49 @@ class PlayerScreenWiringTest {
     }
 
     @Test
-    fun `dragging hides elapsed time while preview shows the target`() {
+    fun `time stays centered over the track as speed and controls change`() {
+        showVideo(7L)
+        fun assertCentered() {
+            val track = composeRule.onNodeWithTag("player_aurora_progress_zone").fetchSemanticsNode().boundsInRoot
+            val time = composeRule.onNodeWithTag("player_elapsed_time").fetchSemanticsNode().boundsInRoot
+            assertEquals(track.center.x, time.center.x, 1f)
+            if (uiState.value.showControls) {
+                val speed = composeRule.onNodeWithTag("player_speed_shortcut").fetchSemanticsNode().boundsInRoot
+                assertFalse(time.overlaps(speed))
+            }
+        }
+        assertCentered()
+        uiState.value = uiState.value.copy(playbackSpeed = 1.5f, duration = 36_000_000L)
+        seekPresentation.value = SeekPresentation(phase = SeekPhase.Dragging, targetMs = 18_000_000L)
+        assertCentered()
+        gestureSeekState.value = gestureSeekState.value.copy(isSeeking = true)
+        uiState.value = uiState.value.copy(showControls = false)
+        assertCentered()
+    }
+
+    @Test
+    fun `title and playback actions hide and return together in both modes`() {
+        showVideo(7L)
+        for (fullscreen in listOf(true, false)) {
+            uiState.value = uiState.value.copy(isFullscreen = fullscreen, showControls = false)
+            composeRule.onNodeWithTag("player_aurora_exit").assertDoesNotExist()
+            composeRule.onNodeWithTag("player_aurora_play").assertDoesNotExist()
+            uiState.value = uiState.value.copy(showControls = true)
+            composeRule.onNodeWithTag("player_aurora_exit").assertExists()
+            composeRule.onNodeWithTag("player_aurora_play").assertExists()
+        }
+    }
+
+    @Test
+    fun `dragging keeps time in the progress row without a preview`() {
         showVideo(7L)
         composeRule.onNodeWithTag("player_elapsed_time").assertExists()
         seekPresentation.value = SeekPresentation(
             phase = SeekPhase.Dragging, input = SeekInput.Track, targetMs = 20_000L
         )
         uiState.value = uiState.value.copy(isUserSeeking = true)
-        composeRule.onNodeWithTag("player_elapsed_time").assertDoesNotExist()
+        composeRule.onNodeWithTag("player_elapsed_time").assertExists()
+        composeRule.onNodeWithTag("player_aurora_coarse_preview").assertDoesNotExist()
         composeRule.onNodeWithTag("player_aurora_progress_zone").assertExists()
     }
 
@@ -114,6 +150,8 @@ class PlayerScreenWiringTest {
         gestureSeekState.value = gestureSeekState.value.copy(isSeeking = true)
         composeRule.onNodeWithTag("player_aurora_progress_zone").assertExists()
         composeRule.onNodeWithTag("player_speed_shortcut").assertDoesNotExist()
+        composeRule.onNodeWithTag("player_aurora_exit").assertDoesNotExist()
+        composeRule.onNodeWithTag("player_aurora_coarse_preview").assertDoesNotExist()
     }
 
     @Test

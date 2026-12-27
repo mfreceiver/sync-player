@@ -89,12 +89,11 @@ data class GestureSeekUiState(
 )
 
 enum class SeekPhase { Idle, Dragging, Settling }
-// Legacy values remain for the separately owned preview host; live seek uses Full only.
+// Live seek uses Full only.
 enum class SeekPrecision(val factor: Float) { Full(1f), Quarter(0.25f), Tenth(0.1f) }
-enum class SeekFrame { CurrentBucket, Pending, Failed, Suppressed }
 enum class SeekInput { Track, Gesture }
 
-/** All positions are milliseconds; CurrentBucket means an approximate 500ms bucket, not a PTS. */
+/** All positions are milliseconds. */
 data class SeekPresentation(
     val mediaGeneration: Long = 0L,
     val session: Long = 0L,
@@ -106,7 +105,6 @@ data class SeekPresentation(
     val precision: SeekPrecision = SeekPrecision.Full,
     val precisionExplicit: Boolean = false,
     val fineActivated: Boolean = false,
-    val frame: SeekFrame = SeekFrame.Suppressed,
     val commitId: Long? = null,
 )
 
@@ -124,9 +122,7 @@ data class PlayerOverlayUiState(
 )
 
 /**
- * High-frequency state used exclusively by the Aurora progress strip and its
- * preview host.  Keeping it outside [PlayerUiState] prevents a drag MOVE from
- * invalidating the complete player chrome.
+ * Keep high-frequency drag updates outside [PlayerUiState] to avoid recomposing all player controls.
  */
 data class ProgressScrubUiState(
     val isActive: Boolean = false,
@@ -728,7 +724,6 @@ class PlayerViewModel @Inject constructor(
             targetMs = targetPositionMs.coerceIn(0L, duration),
             precision = SeekPrecision.Full,
             fineActivated = false,
-            frame = SeekFrame.Pending,
         ) }
         _progressScrubState.update {
             it.copy(
@@ -753,7 +748,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun cancelSeek() {
-        _seekPresentation.update { it.copy(phase = SeekPhase.Idle, frame = SeekFrame.Suppressed, commitId = null) }
+        _seekPresentation.update { it.copy(phase = SeekPhase.Idle, commitId = null) }
         _progressScrubState.value = ProgressScrubUiState()
         _gestureSeekState.value = GestureSeekUiState()
         _uiState.update { it.copy(isUserSeeking = false, seekTarget = -1L) }
@@ -769,7 +764,7 @@ class PlayerViewModel @Inject constructor(
         if (!ownsSeek(SeekInput.Gesture, session)) return
         if (durationMs > 0) {
             val target = positionMs.coerceIn(0L, _seekPresentation.value.durationMs)
-            _seekPresentation.update { it.copy(targetMs = target, frame = SeekFrame.Pending) }
+            _seekPresentation.update { it.copy(targetMs = target) }
             val pos = (target.toDouble() / durationMs).toFloat().coerceIn(0f, 1f)
             _gestureSeekState.update { it.copy(isSeeking = true, seekPositionFraction = pos, targetMs = target) }
         }
@@ -794,7 +789,7 @@ class PlayerViewModel @Inject constructor(
 
     private fun commitSeek(): Long {
         val target = _seekPresentation.value.targetMs
-        _seekPresentation.update { it.copy(phase = SeekPhase.Settling, commitId = ++commitSequence, frame = SeekFrame.Suppressed) }
+        _seekPresentation.update { it.copy(phase = SeekPhase.Settling, commitId = ++commitSequence) }
         _progressScrubState.value = ProgressScrubUiState()
         _gestureSeekState.value = GestureSeekUiState(targetMs = target)
         _currentPosition.value = target
@@ -824,14 +819,8 @@ class PlayerViewModel @Inject constructor(
 
     @Suppress("UNUSED_PARAMETER")
     fun selectSeekPrecision(precision: SeekPrecision) {
-        // Compatibility for the separately owned preview host. Fine seek is removed.
+        // Fine seek is removed.
         _seekPresentation.update { it.copy(precision = SeekPrecision.Full, precisionExplicit = false, fineActivated = false) }
-    }
-
-    fun updateSeekFrame(session: Long, targetMs: Long, frame: SeekFrame) {
-        _seekPresentation.update {
-            if (it.session == session && it.targetMs == targetMs && it.phase == SeekPhase.Dragging) it.copy(frame = frame) else it
-        }
     }
 
     fun updateAutoSwitchTime() {

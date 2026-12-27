@@ -44,7 +44,7 @@ Compose UI (Screen composables)
   ↓ StateFlow / callbacks / Navigation
 ViewModel (MVVM) / PlayerViewModel (MVI)
   ↓
-Use case / service (FileOperationsUseCase, UndoDeleteUseCase, SyncService, SeekPreviewExtractor)
+Use case / service (FileOperationsUseCase, UndoDeleteUseCase, SyncService)
   ↓
 Engine / Repository / Storage (SyncEngine, Repositories, MediaFileStore)
   ↓
@@ -199,17 +199,14 @@ app/src/main/java/cn/vectory/syncplayer/
 │   │                                #   → 取恢复位置 → prepare（前台判定在 effect 运行时读取）
 │   ├── PlayerFeedbackEffects.kt    # PlayerParameterEffects（音量/速度）/ PlayerSettingsPopupGuard / PlayerUndoSnackbarEffect /
 │   │                                #   PlayerErrorSnackbarEffect
-│   ├── PlayerLayout.kt             # PlayerTopChrome / PlayerBottomChrome / PlayerSettingsModalHost / PlayerPreviewLayer /
+│   ├── PlayerLayout.kt             # PlayerTopChrome / PlayerBottomChrome / PlayerSettingsModalHost / PlayerFeedbackLayer /
 │   │                                #   PlayerErrorOverlay：无状态布局壳，内容仍是 AuroraPlayerUi 的控件
 │   ├── PlayerViewModel.kt          # MVI: PlayerUiState + currentPosition; hasPlayerError flag;
 │   │                                #   OrientationMode enum (FULLSCREEN/ROTATION overlay state);
 │   │                                #   progress 保存 drain（单条 ≤ saveTimeoutMs 5s，onCleared 后有界收尾）；
 │   │                                #   回收/撤销只依赖 playback.actions.PlaybackUndo（不引用 browser）
 │   ├── AuroraPlayerUi.kt           # 播放器专用 token 与控件（聚焦极光视觉，不跟随动态主题色）
-│   ├── GesturePlayerView.kt        # 手势 FrameLayout：滑动 seek/音量/亮度、长按 2x、双击四区
-│   ├── SeekPreviewExtractor.kt     # Seek frame extraction with LRU cache
-│   └── preview/                    # SeekPreviewEngine.kt（单 owner 预览解码引擎）/ PreviewLanes.kt（串行执行 lane）
-│                                   #   / PreviewDecoder.kt（MediaMetadataRetriever 端口）
+│   └── GesturePlayerView.kt        # 手势 FrameLayout：滑动 seek/音量/亮度、长按 2x、双击四区
 │
 ├── provider/                    # ContentProvider — see storage-security.md
 │   ├── MediaContentProvider.kt     # Non-leaking exception boundary; PLAIN 直通 / CTR_V2 proxy FD 解密
@@ -323,7 +320,7 @@ app/src/androidTest/java/cn/vectory/syncplayer/{data,player}/      # 真实 in-m
 > `PlayerLifecycleEffects.kt`。listener 的 `deps` / `actions` / `callbacks` 只许放稳定引用（ExoPlayer、VM、GesturePlayerView、`PlayerSessionState`、
 > `MutableState` 委托、`rememberUpdatedState` 值、`togglePlay` / `switchToVideo` / `doExit` 闭包）——它们在首次组合时创建，放快照值会读到旧值；
 > `currentMediaId` / `pendingAutoplay` 一律在**使用时**读取（`() -> Long?` 访问器或 session 句柄），不传 `Long?` 值。
-> 五个 `DisposableEffect` 的调用顺序固定为 window → `(exoPlayer)` → `(lifecycle)` → `(gestureView, gestureListener)` → `(previewExtractor)`；
+> 四个 `DisposableEffect` 的调用顺序固定为 window → `(exoPlayer)` → `(lifecycle)` → `(gestureView, gestureListener)`；
 > `exoPlayer.release()` 只发生在 window effect 的 dispose，且在 `getPlayerView().player = null` 与最终 `saveProgress` **之后**。
 > 手势 listener 的 JVM 覆盖在 `PlayerGestureListenerTest`，player listener 的在 `PlayerEngineListenerTest`（均断言调用与状态、不断言文案）。
 > 子 Composable 在原子树位置**无条件**调用、保持相对顺序（弹层守卫 → `BackHandler { doExit() }` → 撤销 Snackbar → 错误 Snackbar），

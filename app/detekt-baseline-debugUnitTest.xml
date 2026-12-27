@@ -2,8 +2,6 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
-    <ID>ArrayPrimitive:AuroraCoarsePreviewPositionTest.kt:AuroraCoarsePreviewPositionTest$arrayOf(0)</ID>
-    <ID>ComplexCondition:SeekPreviewEngineTest.kt:SeekPreviewEngineTest$e.stackTrace.any { it.className == "_COROUTINE._BOUNDARY" } &amp;&amp; e.cause != null &amp;&amp; e.cause!!.javaClass == e.javaClass &amp;&amp; e.cause!!.message == e.message</ID>
     <ID>EmptyFunctionBlock:ChunkedEncryptSinkTest.kt:ChunkedEncryptSinkTest.&lt;no name provided&gt;${}</ID>
     <ID>EmptyFunctionBlock:CryptoRoundtripTest.kt:CryptoRoundtripTest.ByteHandle${}</ID>
     <ID>EmptyFunctionBlock:SyncDownloadPipelineAttemptGateTest.kt:SyncDownloadPipelineAttemptGateTest.&lt;no name provided&gt;${}</ID>
@@ -13,18 +11,12 @@
     <ID>IgnoredReturnValue:BrowserViewModelErrorTest.kt:BrowserViewModelErrorTest$getSubFolders("videos")</ID>
     <ID>LargeClass:BrowseItemBuilderTest.kt:BrowseItemBuilderTest</ID>
     <ID>LargeClass:SearchViewModelTest.kt:SearchViewModelTest</ID>
-    <ID>LargeClass:SeekPreviewEngineTest.kt:SeekPreviewEngineTest</ID>
-    <ID>LargeClass:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest</ID>
     <ID>LargeClass:SyncPreviewViewModelTest.kt:SyncPreviewViewModelTest</ID>
     <ID>LargeClass:SyncServiceDrainCoordinatorTest.kt:SyncServiceDrainCoordinatorTest</ID>
     <ID>LargeClass:SyncSourceRepositoryTest.kt:SyncSourceRepositoryTest</ID>
     <ID>LargeClass:UndoDeleteUseCaseTest.kt:UndoDeleteUseCaseTest</ID>
-    <ID>LongMethod:SeekPreviewEngineTest.kt:SeekPreviewEngineTest$@Test fun `retired session closes before the pending request takes the ephemeral path`</ID>
-    <ID>LongMethod:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest$@Test fun `a cancelled begin whose reclaim runs after a newer install leaves the newer session untouched`</ID>
-    <ID>LongMethod:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest$@Test fun `cancelling a superseded begin never retires the newer session`</ID>
     <ID>LongMethod:SyncDownloadPipelineAttemptGateTest.kt:SyncDownloadPipelineAttemptGateTest$@Test fun `cancellation after DB commit skips extractor and keeps committed row and final`</ID>
     <ID>LongMethod:SyncDownloadPipelineTest.kt:SyncDownloadPipelineTest$@Test fun `orphan ciphertext is not reclaimed by next download`</ID>
-    <ID>LongParameterList:AuroraPreviewOffsetTest.kt:AuroraPreviewOffsetTest$private fun geometry: PreviewGeometry</ID>
     <ID>LongParameterList:BrowseItemBuilderTest.kt:BrowseItemBuilderTest$private fun childStat: ChildVideoStat</ID>
     <ID>LongParameterList:BrowseItemBuilderTest.kt:BrowseItemBuilderTest$private fun descStat: DescendantFilterStat</ID>
     <ID>LongParameterList:BrowseItemBuilderTest.kt:BrowseItemBuilderTest$private fun dirInput: BrowseItemBuilder.Input</ID>
@@ -33,8 +25,6 @@
     <ID>LongParameterList:BrowseItemBuilderTest.kt:BrowseItemBuilderTest$private fun vid: VideoItemEntity</ID>
     <ID>LongParameterList:BrowserContentStateTest.kt:BrowserContentStateTest$private fun state</ID>
     <ID>LongParameterList:ScanStorageProbeTest.kt:ScanStorageProbeTest$private fun StorageRow</ID>
-    <ID>LongParameterList:SeekPreviewEngineTest.kt:SeekPreviewEngineTest.FakeDecoder</ID>
-    <ID>LongParameterList:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest$private fun newExtractor</ID>
     <ID>LongParameterList:SyncServiceDrainCoordinatorTest.kt:SyncServiceDrainCoordinatorTest$private fun kit: Kit</ID>
     <ID>LongParameterList:SyncServiceDrainCoordinatorTest.kt:SyncServiceDrainCoordinatorTest.Kit</ID>
     <ID>LongParameterList:VideoItemDaoPathSemanticsTest.kt:VideoItemDaoPathSemanticsTest$private fun insert: Long</ID>
@@ -42,13 +32,6 @@
     <ID>MapGetWithNotNullAssertionOperator:SyncDownloadPipelineAttemptGateTest.kt:SyncDownloadPipelineAttemptGateTest$rows[42L]!!</ID>
     <ID>MaxLineLength:Audit20260913V4ImageViewerErrorAndSaveTest.kt:Audit20260913V4ImageViewerErrorAndSaveTest$fun</ID>
     <ID>MaxLineLength:Audit20260913V5SkippedCountTest.kt:Audit20260913V5SkippedCountTest$"(captured=${partialFmtArgs}, escaped=${scopeEscapes.map { it.javaClass.simpleName + ":" + it.message }})"</ID>
-    <ID>MaxLineLength:AuroraPreviewOffsetTest.kt:AuroraPreviewOffsetTest$assertEquals(324.5f, geometry(0.5f, rootWidthPx = root, navigationLeftPx = navLeft, navigationRightPx = navRight, edgePaddingPx = 64f, nominalPreviewWidthPx = 368f).offsetXPx, 0f)</ID>
-    <ID>MaxLineLength:AuroraPreviewOffsetTest.kt:AuroraPreviewOffsetTest$assertEquals(586f, geometry(1f, rootWidthPx = root, navigationLeftPx = navLeft, navigationRightPx = navRight, edgePaddingPx = 64f, nominalPreviewWidthPx = 368f).offsetXPx, 0f)</ID>
-    <ID>MaxLineLength:AuroraPreviewOffsetTest.kt:AuroraPreviewOffsetTest$assertEquals(63f, geometry(0f, rootWidthPx = root, navigationLeftPx = navLeft, navigationRightPx = navRight, edgePaddingPx = 64f, nominalPreviewWidthPx = 368f).offsetXPx, 0f)</ID>
-    <ID>MaxLineLength:AuroraPreviewOffsetTest.kt:AuroraPreviewOffsetTest$val g = geometry(0.5f, rootWidthPx = 240f, navigationLeftPx = 40f, navigationRightPx = 40f, nominalPreviewWidthPx = 184f)</ID>
-    <ID>MaxLineLength:AuroraPreviewOffsetTest.kt:AuroraPreviewOffsetTest$val g = geometry(0f, rootWidthPx = 1080f, navigationLeftPx = 48f, edgePaddingPx = 56f, nominalPreviewWidthPx = 368f)</ID>
-    <ID>MaxLineLength:AuroraPreviewOffsetTest.kt:AuroraPreviewOffsetTest$val g = geometry(fraction, rootWidthPx = 300f, navigationLeftPx = 40f, navigationRightPx = 40f, edgePaddingPx = 160f)</ID>
-    <ID>MaxLineLength:AuroraPreviewOffsetTest.kt:AuroraPreviewOffsetTest$val g = geometry(fraction, rootWidthPx = root, navigationLeftPx = navLeft, navigationRightPx = navRight, edgePaddingPx = 64f, nominalPreviewWidthPx = 368f)</ID>
     <ID>MaxLineLength:BiometricAuthManagerTest.kt:BiometricAuthManagerTest$biometricManager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)</ID>
     <ID>MaxLineLength:BrowserViewModelErrorTest.kt:BrowserViewModelErrorTest$assertEquals(FirstRunState.NEEDS_SOURCE, (vm.startupState.value as SubscriptionState.Ready&lt;BrowserStartupData&gt;).data.firstRun)</ID>
     <ID>MaxLineLength:DatabaseV6Test.kt:DatabaseV6Test$assertEquals(listOf(initial.remoteRelativePath), db.scanStagingDao().getEntries(scanId).map { it.remoteRelativePath })</ID>
@@ -87,10 +70,6 @@
     <ID>MaxLineLength:SearchViewModelTest.kt:SearchViewModelTest$fun</ID>
     <ID>MaxLineLength:SearchViewModelTest.kt:SearchViewModelTest$verify { undoDeleteUseCase.performTrashToggle(eq(7L), any(), any&lt;CoroutineScope&gt;(), any&lt;(String) -&gt; Unit&gt;(), any()) }</ID>
     <ID>MaxLineLength:SearchViewModelTest.kt:SearchViewModelTest$verify(exactly = 0) { fileOps.toggleTrashed(any(), any(), any&lt;CoroutineScope&gt;(), any&lt;(String) -&gt; Unit&gt;(), any()) }</ID>
-    <ID>MaxLineLength:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest$"round $round: prefetch native installs must stay at S1+S2 (ephemeral fallback detected): ${pfInstalls.get()}"</ID>
-    <ID>MaxLineLength:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest$"the cancelled caller must surface CancellationException, got ${s1Outcome.exceptionOrNull()?.javaClass?.simpleName}"</ID>
-    <ID>MaxLineLength:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest$assertTrue("the newer session must survive the older begin's cancellation", extractor.hasLiveSessionForTest())</ID>
-    <ID>MaxLineLength:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest$fun</ID>
     <ID>MaxLineLength:SftpTransportCancellationTest.kt:SftpTransportCancellationTest$.</ID>
     <ID>MaxLineLength:SftpTransportCancellationTest.kt:SftpTransportCancellationTest$every { sftpClient.ls("/.sync-player-quarantine") } throws SFTPException(Response.StatusCode.PERMISSION_DENIED, "test")</ID>
     <ID>MaxLineLength:SftpTransportCancellationTest.kt:SftpTransportCancellationTest$fun</ID>
@@ -176,16 +155,10 @@
     <ID>NoNameShadowing:SyncRemovalIntentTest.kt:SyncRemovalIntentTest${ it.copy(id = ++nextRowId) }</ID>
     <ID>NoNameShadowing:SyncRepairIntegrationTest.kt:SyncRepairIntegrationTest${ it.relativePath == firstArg&lt;String&gt;() }</ID>
     <ID>RedundantSuspendModifier:SyncServiceDrainCoordinatorTest.kt:SyncServiceDrainCoordinatorTest$suspend</ID>
-    <ID>SleepInsteadOfDelay:SeekPreviewEngineTest.kt:SeekPreviewEngineTest$sleep(10)</ID>
-    <ID>SleepInsteadOfDelay:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest$sleep(10)</ID>
-    <ID>SleepInsteadOfDelay:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest$sleep(2)</ID>
-    <ID>SleepInsteadOfDelay:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest$sleep(200)</ID>
-    <ID>SleepInsteadOfDelay:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest$sleep(50)</ID>
     <ID>StringShouldBeRawString:QueueSnapshotStoreTest.kt:QueueSnapshotStoreTest$"SPQ1\ngen=1\ncount=1\n1\n"</ID>
     <ID>SwallowedException:MediaFileStoreTest.kt:MediaFileStoreTest$e: AccessDeniedException</ID>
     <ID>SwallowedException:UndoDeleteUseCaseTest.kt:UndoDeleteUseCaseTest$e: CancellationException</ID>
     <ID>TooGenericExceptionThrown:PlayerViewModelSaveProgressTest.kt:PlayerViewModelSaveProgressTest$throw RuntimeException("db")</ID>
-    <ID>TooGenericExceptionThrown:SeekPreviewEngineTest.kt:SeekPreviewEngineTest$throw RuntimeException("logger exploded")</ID>
     <ID>TooGenericExceptionThrown:SyncDeleteExecutorTest.kt:SyncDeleteExecutorTest$throw RuntimeException("finalization write boom")</ID>
     <ID>TooGenericExceptionThrown:SyncOutcomePersistenceTest.kt:SyncOutcomePersistenceTest$throw RuntimeException("boom")</ID>
     <ID>TooGenericExceptionThrown:SyncOutcomePersistenceTest.kt:SyncOutcomePersistenceTest$throw RuntimeException("finalization write boom")</ID>
@@ -219,23 +192,15 @@
     <ID>UnusedImport:SyncStoragePortTest.kt:import cn.vectory.syncplayer.data.local.entity.StorageDatasetEntity</ID>
     <ID>UnusedImport:UndoDeleteUseCaseTest.kt:import io.mockk.every</ID>
     <ID>UnusedPrivateFunction:SyncPlayerHostKeyVerifierTest.kt:SyncPlayerHostKeyVerifierTest$private fun knownHostsProps: Properties</ID>
-    <ID>UnusedPrivateProperty:SeekPreviewEngineTest.kt:SeekPreviewEngineTest.ScriptedRejectPool$val</ID>
     <ID>UnusedPrivateProperty:SyncDownloadPipelineClientReuseTest.kt:SyncDownloadPipelineClientReuseTest$private val source = SyncSource( id = 10L, name = "s", protocol = SyncProtocol.SMB, host = "h", port = 445, username = "u", password = "p" )</ID>
     <ID>UnusedVariable:PlayerScreenSwitchAutoplayTest.kt:PlayerScreenSwitchAutoplayTest$var isPlaying = true</ID>
     <ID>UnusedVariable:RemoteFileClientContractTest.kt:RemoteFileClientContractTest$val remotePath: String = firstArg()</ID>
-    <ID>UnusedVariable:SeekPreviewEngineTest.kt:SeekPreviewEngineTest$val parked = scope.async { engine.extract("uriA", 0L) }</ID>
-    <ID>UnusedVariable:SeekPreviewEngineTest.kt:SeekPreviewEngineTest$val parkedExtract = scope.async { engine.extract("uriA", 0L) }</ID>
-    <ID>UnusedVariable:SeekPreviewEngineTest.kt:SeekPreviewEngineTest$val second = scope.async(start = CoroutineStart.UNDISPATCHED) { engine.extract("uriA", 200L) }</ID>
     <ID>UseCheckOrError:AppLockManagerTest.kt:AppLockManagerTest$throw IllegalStateException()</ID>
     <ID>UseCheckOrError:BrowserViewModelErrorTest.kt:BrowserViewModelErrorTest$throw IllegalStateException()</ID>
-    <ID>UseCheckOrError:SeekPreviewEngineTest.kt:SeekPreviewEngineTest.RejectFirstSubmitsPool.&lt;no name provided&gt;$throw IllegalStateException("submit rejected")</ID>
-    <ID>UseCheckOrError:SeekPreviewEngineTest.kt:SeekPreviewEngineTest.ScriptedRejectPool.&lt;no name provided&gt;$throw IllegalStateException("submit rejected")</ID>
-    <ID>UseCheckOrError:SeekPreviewExtractorReleaseTest.kt:SeekPreviewExtractorReleaseTest.RejectingLane$throw IllegalStateException("submit rejected")</ID>
     <ID>UseCheckOrError:SettingsViewModelTest.kt:SettingsViewModelTest$throw IllegalStateException("bug")</ID>
     <ID>UseEmptyCounterpart:SearchViewModelTest.kt:SearchViewModelTest$listOf&lt;Long&gt;()</ID>
     <ID>UseEmptyCounterpart:SmbFileClientRootScanTest.kt:SmbFileClientRootScanTest$arrayOf()</ID>
     <ID>UseEmptyCounterpart:SmbTransportCancellationTest.kt:SmbTransportCancellationTest$arrayOf&lt;jcifs.smb.SmbFile&gt;()</ID>
-    <ID>VarCouldBeVal:AuroraCoarsePreviewPositionTest.kt:AuroraCoarsePreviewPositionTest$var lastSubmitted: Long? = 120L</ID>
     <ID>VarCouldBeVal:PlayerScreenSwitchAutoplayTest.kt:PlayerScreenSwitchAutoplayTest$var isPlaying = true</ID>
     <ID>VariableNaming:ImageMetadataExtractorTest.kt:ImageMetadataExtractorTest$/** P1-11：datasetId 源桩（外部 ref 路由测试用）。 */ private val TestDatasetIdSource = DatasetIdSource { "ds-test" }</ID>
     <ID>VariableNaming:VideoMetadataExtractorTest.kt:VideoMetadataExtractorTest$/** P1-11：datasetId 源桩（构造签名用）。 */ private val TestDatasetIdSource = DatasetIdSource { "ds-test" }</ID>

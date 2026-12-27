@@ -20,7 +20,6 @@
     <ID>ComplexCondition:PlayerViewModel.kt:PlayerViewModel$videoWidth != null &amp;&amp; videoHeight != null &amp;&amp; videoWidth &gt; 0 &amp;&amp; videoHeight &gt; 0</ID>
     <ID>ComplexCondition:QueueSnapshotStore.kt:QueueSnapshotStore$cached.writtenToDisk &amp;&amp; (cached.token == rawToken || cached.snapshotId == token.snapshotId) &amp;&amp; token.currentId in cached.ids</ID>
     <ID>ComplexCondition:SearchScreen.kt:query.isNotEmpty() &amp;&amp; (hasOldResults || searchState.phase == SearchViewModel.SearchPhase.WAITING || searchState.phase == SearchViewModel.SearchPhase.LOADING)</ID>
-    <ID>ComplexCondition:SeekPreviewEngine.kt:SeekPreviewEngine$!released &amp;&amp; !sealedOff &amp;&amp; sessionDecoder != null &amp;&amp; sessionToken === cmd</ID>
     <ID>ComplexCondition:SftpFileClient.kt:SftpFileClient$attrs != null &amp;&amp; (attrs.type != FileMode.Type.DIRECTORY || sftp.ls(quarantine).any { it.name != "." &amp;&amp; it.name != ".." })</ID>
     <ID>ComplexCondition:SmbFileClient.kt:SmbFileClient$!remotePath.isCanonicalSyncPath() || shareName.isEmpty() || remotePath.any { it in "%?#" } || subPath.any { it in "%?#" }</ID>
     <ID>ComplexCondition:StorageManagementViewModel.kt:StorageManagementViewModel$current.volumeOperationsEnabled &amp;&amp; current.pendingUnregisterVolumeId == null &amp;&amp; current.volumes.any { it.volumeId == volumeId &amp;&amp; it.isExternal }</ID>
@@ -40,7 +39,6 @@
     <ID>ComplexCondition:VideoGridItem.kt:staggeredMode &amp;&amp; (isImage || isVideo) &amp;&amp; width != null &amp;&amp; height != null &amp;&amp; width &gt; 0 &amp;&amp; height &gt; 0</ID>
     <ID>ComplexCondition:VideoMetadataExtractor.kt:VideoMetadataExtractor$entity != null &amp;&amp; VolumeIds.isExternal(entity.volumeId) &amp;&amp; entity.storageFormat == StorageFormat.CTR_V2.name &amp;&amp; entity.iv != null &amp;&amp; !entity.generation.isNullOrBlank()</ID>
     <ID>CyclomaticComplexMethod:AudioGainAnalyzer.kt:AudioGainAnalyzer$private suspend fun decodePcmAndMeasure: PcmStats?</ID>
-    <ID>CyclomaticComplexMethod:AuroraPlayerUi.kt:@Composable internal fun AuroraSeekPreviewHost</ID>
     <ID>CyclomaticComplexMethod:AuroraPlayerUi.kt:@Composable internal fun AuroraSettingsModal</ID>
     <ID>CyclomaticComplexMethod:BrowseItemBuilder.kt:BrowseItemBuilder$private fun buildDirectoryMode: Output</ID>
     <ID>CyclomaticComplexMethod:BrowserScreen.kt:@Composable private fun AdvancedFilterDialog</ID>
@@ -65,10 +63,6 @@
     <ID>CyclomaticComplexMethod:QueueSnapshotStore.kt:QueueSnapshotStore$private fun parsePayload: Pair&lt;String, List&lt;Long&gt;&gt;?</ID>
     <ID>CyclomaticComplexMethod:RemovalContract.kt:internal fun resolveRowRef: RowRefResolution</ID>
     <ID>CyclomaticComplexMethod:SearchScreen.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class) @Composable fun SearchScreen</ID>
-    <ID>CyclomaticComplexMethod:SeekPreviewEngine.kt:SeekPreviewEngine$private fun drain</ID>
-    <ID>CyclomaticComplexMethod:SeekPreviewEngine.kt:SeekPreviewEngine$private fun executeDecode</ID>
-    <ID>CyclomaticComplexMethod:SeekPreviewEngine.kt:SeekPreviewEngine$private fun executeOpen</ID>
-    <ID>CyclomaticComplexMethod:SeekPreviewExtractor.kt:SeekPreviewExtractor$private suspend fun runPrefetchPass</ID>
     <ID>CyclomaticComplexMethod:SftpFileClient.kt:SftpFileClient$override suspend fun probePresence: RemotePresence</ID>
     <ID>CyclomaticComplexMethod:SftpFileClient.kt:SftpFileClient$override suspend fun quarantineAndDelete</ID>
     <ID>CyclomaticComplexMethod:SftpFileClient.kt:SftpFileClient$private fun classifySftpException: SyncErrorCode</ID>
@@ -102,8 +96,6 @@
     <ID>CyclomaticComplexMethod:VerticalScrollbar.kt:@Composable fun Modifier.verticalScrollbar: Modifier</ID>
     <ID>CyclomaticComplexMethod:VideoUtils.kt:internal fun getMimeType: String</ID>
     <ID>ExceptionRaisedInUnexpectedLocation:DualVolumeSyncStoragePort.kt:DualVolumeSyncStoragePort$override suspend fun finalize: Boolean</ID>
-    <ID>ExplicitCollectionElementAccessMethod:SeekPreviewExtractor.kt:SeekPreviewExtractor$frameCache.get(cacheKeyFor(uri, generation, bucketMs))</ID>
-    <ID>ExplicitCollectionElementAccessMethod:SeekPreviewExtractor.kt:SeekPreviewExtractor$frameCache.get(cacheKeyFor(uri, generation, positionMs))</ID>
     <ID>ExplicitCollectionElementAccessMethod:SyncPlayerApp.kt:SyncPlayerApp$provider.put("Alg.Alias.KeyAgreement.X25519", "XDH")</ID>
     <ID>ExplicitCollectionElementAccessMethod:SyncPlayerApp.kt:SyncPlayerApp$provider.put("Alg.Alias.KeyFactory.X25519", "XDH")</ID>
     <ID>ExplicitCollectionElementAccessMethod:SyncPlayerApp.kt:SyncPlayerApp$provider.put("Alg.Alias.KeyPairGenerator.X25519", "XDH")</ID>
@@ -126,13 +118,11 @@
     <ID>ImplicitDefaultLocale:SyncSpaceChecker.kt:"%.1f KB".format(bytes / 1024.0)</ID>
     <ID>InstanceOfCheckForException:SftpFileClient.kt:SftpFileClient$e !is SFTPException</ID>
     <ID>InstanceOfCheckForException:SftpFileClient.kt:SftpFileClient$e is RemoteScanQuarantineBlockedException</ID>
-    <ID>LargeClass:SeekPreviewEngine.kt:SeekPreviewEngine&lt;F&gt;</ID>
     <ID>LargeClass:SyncPreviewViewModel.kt:SyncPreviewViewModel : ViewModel</ID>
     <ID>LongMethod:AboutScreen.kt:@Composable fun AboutScreen</ID>
     <ID>LongMethod:AppNavHost.kt:@Composable fun AppNavHost</ID>
     <ID>LongMethod:AudioGainAnalyzer.kt:AudioGainAnalyzer$private suspend fun decodePcmAndMeasure: PcmStats?</ID>
     <ID>LongMethod:AuroraPlayerUi.kt:@Composable internal fun AuroraProgressZone</ID>
-    <ID>LongMethod:AuroraPlayerUi.kt:@Composable internal fun AuroraSeekPreviewHost</ID>
     <ID>LongMethod:AuroraPlayerUi.kt:@Composable internal fun AuroraSettingsModal</ID>
     <ID>LongMethod:BrowseItemBuilder.kt:BrowseItemBuilder$private fun buildDirectoryMode: Output</ID>
     <ID>LongMethod:BrowserContent.kt:@OptIn(ExperimentalFoundationApi::class) @Composable internal fun BrowserContent</ID>
@@ -161,8 +151,6 @@
     <ID>LongMethod:PlayerViewModel.kt:PlayerViewModel$fun loadVideo</ID>
     <ID>LongMethod:SearchScreen.kt:@OptIn(ExperimentalFoundationApi::class) @Composable private fun SearchFileItem</ID>
     <ID>LongMethod:SearchScreen.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class) @Composable fun SearchScreen</ID>
-    <ID>LongMethod:SeekPreviewEngine.kt:SeekPreviewEngine$private fun executeDecode</ID>
-    <ID>LongMethod:SeekPreviewEngine.kt:SeekPreviewEngine$private fun executeOpen</ID>
     <ID>LongMethod:SettingsScreen.kt:@Composable fun SettingsScreen</ID>
     <ID>LongMethod:StorageManagementScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun StorageManagementScreen</ID>
     <ID>LongMethod:StorageManagementViewModel.kt:StorageManagementViewModel$private suspend fun refreshNow</ID>
@@ -180,7 +168,6 @@
     <ID>LongMethod:VerticalScrollbar.kt:@Composable fun Modifier.staggeredGridVerticalScrollbar: Modifier</ID>
     <ID>LongMethod:VerticalScrollbar.kt:@Composable fun Modifier.verticalScrollbar: Modifier</ID>
     <ID>LongMethod:VideoGridItem.kt:@OptIn(ExperimentalFoundationApi::class) @Composable internal fun VideoGridItem</ID>
-    <ID>LongParameterList:AuroraPlayerUi.kt:internal fun resolvePreviewGeometry: PreviewGeometry</ID>
     <ID>LongParameterList:AuroraPlayerUi.kt:internal fun resolveSegmentTargetMs: Long</ID>
     <ID>LongParameterList:BiometricAuthManager.kt:BiometricAuthManager$fun authenticate</ID>
     <ID>LongParameterList:BrowserContent.kt:internal fun resolveBrowserContentState: BrowserContentState</ID>
@@ -197,7 +184,6 @@
     <ID>LongParameterList:PlayerViewModel.kt:PlayerViewModel</ID>
     <ID>LongParameterList:RemovalContract.kt:internal fun resolveRowRef: RowRefResolution</ID>
     <ID>LongParameterList:SearchViewModel.kt:SearchViewModel</ID>
-    <ID>LongParameterList:SeekPreviewExtractor.kt:SeekPreviewExtractor</ID>
     <ID>LongParameterList:StorageContracts.kt:StorageRef</ID>
     <ID>LongParameterList:SyncDeleteExecutor.kt:SyncDeleteExecutor</ID>
     <ID>LongParameterList:SyncDownloadPipeline.kt:SyncDownloadPipeline</ID>
@@ -219,7 +205,6 @@
     <ID>LoopWithTooManyJumpStatements:DualVolumeSyncStoragePort.kt:DualVolumeSyncStoragePort$for</ID>
     <ID>LoopWithTooManyJumpStatements:ImageViewerScreen.kt:do</ID>
     <ID>LoopWithTooManyJumpStatements:MediaVolumeRegistry.kt:MediaVolumeRegistry$for</ID>
-    <ID>LoopWithTooManyJumpStatements:SeekPreviewExtractor.kt:SeekPreviewExtractor$for</ID>
     <ID>LoopWithTooManyJumpStatements:SftpFileClient.kt:SftpFileClient$for</ID>
     <ID>LoopWithTooManyJumpStatements:SftpFileClient.kt:SftpFileClient$while</ID>
     <ID>LoopWithTooManyJumpStatements:SmbFileClient.kt:SmbFileClient$while</ID>
@@ -249,7 +234,6 @@
     <ID>MaxLineLength:AuroraPlayerUi.kt:AuroraTokens$val AuroraFadeOut: FiniteAnimationSpec&lt;Float&gt; = tween(durationMillis = 120, easing = androidx.compose.animation.core.LinearOutSlowInEasing)</ID>
     <ID>MaxLineLength:AuroraPlayerUi.kt:AuroraTokens$val AuroraIconExit: FiniteAnimationSpec&lt;Float&gt; = tween(durationMillis = 90, easing = androidx.compose.animation.core.FastOutLinearInEasing)</ID>
     <ID>MaxLineLength:AuroraPlayerUi.kt:AuroraTokens$val AuroraIconMorph: FiniteAnimationSpec&lt;Float&gt; = tween(durationMillis = 180, easing = androidx.compose.animation.core.FastOutSlowInEasing)</ID>
-    <ID>MaxLineLength:AuroraPlayerUi.kt:AuroraTokens$val AuroraMagnifierShrink: FiniteAnimationSpec&lt;IntSize&gt; = tween(durationMillis = 140, easing = androidx.compose.animation.core.FastOutLinearInEasing)</ID>
     <ID>MaxLineLength:AuroraPlayerUi.kt:AuroraTokens$val AuroraOverlayFadeOut: FiniteAnimationSpec&lt;Float&gt; = tween(durationMillis = 160, easing = androidx.compose.animation.core.FastOutSlowInEasing)</ID>
     <ID>MaxLineLength:AuroraPlayerUi.kt:AuroraTokens$val AuroraPanelAlpha: FiniteAnimationSpec&lt;Float&gt; = tween(durationMillis = 180, easing = androidx.compose.animation.core.FastOutSlowInEasing)</ID>
     <ID>MaxLineLength:AuroraPlayerUi.kt:AuroraTokens$val AuroraPanelShrink: FiniteAnimationSpec&lt;IntSize&gt; = tween(durationMillis = 180, easing = androidx.compose.animation.core.FastOutLinearInEasing)</ID>
@@ -262,7 +246,6 @@
     <ID>MaxLineLength:AuroraPlayerUi.kt:AuroraTokens$val AuroraTopSlideOut: FiniteAnimationSpec&lt;IntOffset&gt; = tween(durationMillis = 160, easing = androidx.compose.animation.core.FastOutLinearInEasing)</ID>
     <ID>MaxLineLength:AuroraPlayerUi.kt:Box</ID>
     <ID>MaxLineLength:AuroraPlayerUi.kt:Column</ID>
-    <ID>MaxLineLength:AuroraPlayerUi.kt:PresentedPreviewFrame$internal data</ID>
     <ID>MaxLineLength:AuroraPlayerUi.kt:Text(auroraOverlayText(current), color = AuroraTokens.AuroraText, style = MaterialTheme.typography.bodyMedium)</ID>
     <ID>MaxLineLength:AuroraPlayerUi.kt:Text(label, color = if (selected) AuroraTokens.AuroraText else AuroraTokens.AuroraTextSecondary, style = MaterialTheme.typography.bodyMedium)</ID>
     <ID>MaxLineLength:AuroraPlayerUi.kt:Text(stringResource(R.string.player_seek_back_1s), Modifier.weight(1f).testTag("player_seek_compact_step_back").heightIn(min = 48.dp).clickable { onStep(-1_000L) }.padding(8.dp), color = AuroraTokens.AuroraText, textAlign = TextAlign.Center)</ID>
@@ -271,9 +254,7 @@
     <ID>MaxLineLength:AuroraPlayerUi.kt:Text(stringResource(R.string.player_settings_group_speed), color = AuroraTokens.AuroraTextSecondary, style = MaterialTheme.typography.labelMedium)</ID>
     <ID>MaxLineLength:AuroraPlayerUi.kt:contentDescription = if (playing) stringResource(R.string.player_pause) else stringResource(R.string.player_play)</ID>
     <ID>MaxLineLength:AuroraPlayerUi.kt:if (!restore) Text(stringResource(R.string.player_settings_recycle_hint), color = AuroraTokens.AuroraTextSecondary, fontSize = AuroraTokens.AuroraLabelSize)</ID>
-    <ID>MaxLineLength:AuroraPlayerUi.kt:if (bitmap != null) Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize().testTag("player_seek_preview_bitmap"), contentScale = ContentScale.Fit)</ID>
     <ID>MaxLineLength:AuroraPlayerUi.kt:internal</ID>
-    <ID>MaxLineLength:AuroraPlayerUi.kt:internal fun seekPreviewDemand: Boolean</ID>
     <ID>MaxLineLength:AuroraPlayerUi.kt:is PlayerOverlay.Orientation -&gt; if (overlay.mode == OrientationMode.FULLSCREEN) Icons.Filled.Fullscreen else Icons.Filled.ScreenRotation</ID>
     <ID>MaxLineLength:AuroraPlayerUi.kt:is PlayerOverlay.Orientation -&gt; if (overlay.mode == OrientationMode.FULLSCREEN) stringResource(R.string.player_overlay_orientation_fullscreen) else stringResource(R.string.player_overlay_orientation_rotation)</ID>
     <ID>MaxLineLength:AuroraPlayerUi.kt:is PlayerOverlay.TrashAction -&gt; if (overlay.isIn) stringResource(R.string.player_overlay_trash_in) else stringResource(R.string.player_overlay_trash_out)</ID>
@@ -286,7 +267,6 @@
     <ID>MaxLineLength:AuroraPlayerUi.kt:val nextTarget = resolver.move(change.position.x, SeekPrecision.Full, relativeRequested = false)</ID>
     <ID>MaxLineLength:AuroraPlayerUi.kt:val progress by animateFloatAsState(rawProgress, animationSpec = AuroraTokens.AuroraProgressFill, label = "aurora_min_progress")</ID>
     <ID>MaxLineLength:AuroraPlayerUi.kt:viewModel.onProgressScrubFinished(resolver.finish(down.position.x), session)?.let { performPresentedSeek(viewModel, exoPlayer, it) }</ID>
-    <ID>MaxLineLength:AuroraPlayerUi.kt:viewModel?.updateSeekFrame(session, target, if (bitmap != null) SeekFrame.CurrentBucket else SeekFrame.Failed)</ID>
     <ID>MaxLineLength:BrowserContent.kt:BrowserContentState.EmptyFolder -&gt; Triple(Icons.Default.FolderOpen, R.string.browser_empty_folder, R.string.browser_empty_folder_detail)</ID>
     <ID>MaxLineLength:BrowserContent.kt:BrowserContentState.EmptyLibrary -&gt; Triple(Icons.Default.VideoLibrary, R.string.browser_empty_library, R.string.browser_empty_library_detail)</ID>
     <ID>MaxLineLength:BrowserContent.kt:BrowserContentState.Error -&gt; Triple(Icons.Default.ErrorOutline, R.string.browser_empty_error, R.string.browser_empty_error_detail)</ID>
@@ -346,7 +326,6 @@
     <ID>MaxLineLength:PlayerScreen.kt:pendingAutoplay = determineAutoplayAfterSwitch(MediaSwitchReason.MANUAL, exoPlayer.playWhenReady || pendingAutoplay)</ID>
     <ID>MaxLineLength:PlayerScreen.kt:viewModel.saveProgress(exoPlayer.currentPosition.coerceAtLeast(0), exoPlayer.duration.coerceAtLeast(0), videoId = currentMediaId)</ID>
     <ID>MaxLineLength:PlayerViewModel.kt:PlayerViewModel$// - Switch to different video or cold start: restore DB record (never live position of previous video)</ID>
-    <ID>MaxLineLength:PlayerViewModel.kt:PlayerViewModel$_seekPresentation.update { it.copy(phase = SeekPhase.Settling, commitId = ++commitSequence, frame = SeekFrame.Suppressed) }</ID>
     <ID>MaxLineLength:PlayerViewModel.kt:PlayerViewModel$_seekPresentation.update { it.copy(precision = SeekPrecision.Full, precisionExplicit = false, fineActivated = false) }</ID>
     <ID>MaxLineLength:PlayerViewModel.kt:PlayerViewModel$fun getVideoUri: String?</ID>
     <ID>MaxLineLength:PlayerViewModel.kt:PlayerViewModel$if (it.session == session &amp;&amp; it.targetMs == targetMs &amp;&amp; it.phase == SeekPhase.Dragging) it.copy(frame = frame) else it</ID>
@@ -406,7 +385,6 @@
     <ID>NoNameShadowing:AuroraPlayerUi.kt:{ it &gt;= 0 }</ID>
     <ID>ProtectedMemberInFinalClass:MediaVolumeRegistry.kt:MediaVolumeRegistry$protected fun storageVolumeMeta: VolumeMeta?</ID>
     <ID>RedundantConstructorKeyword:MediaCryptoMaster.kt:MediaCryptoMaster</ID>
-    <ID>RedundantSuspendModifier:SeekPreviewExtractor.kt:SeekPreviewExtractor$suspend</ID>
     <ID>RedundantSuspendModifier:SyncProgressPublisher.kt:SyncProgressPublisher$suspend</ID>
     <ID>RedundantSuspendModifier:SyncServiceDrainCoordinator.kt:SyncServiceDrainCoordinator$suspend</ID>
     <ID>RedundantSuspendModifier:SyncSourceRepository.kt:SyncSourceRepository$suspend</ID>
@@ -416,15 +394,7 @@
     <ID>ReturnCount:FormatUtils.kt:private fun nonNumericCompare: Int</ID>
     <ID>ReturnCount:GesturePlayerView.kt:GesturePlayerView.&lt;no name provided&gt;$override fun onScroll: Boolean</ID>
     <ID>ReturnCount:MediaVolumeRegistry.kt:MediaVolumeRegistry$fun registerExternal: String?</ID>
-    <ID>ReturnCount:PreviewLanes.kt:DaemonLanePool$override fun tryAcquire: PreviewLane?</ID>
     <ID>ReturnCount:QueueSnapshotStore.kt:QueueSnapshotStore$private fun readFromDisk: List&lt;Long&gt;?</ID>
-    <ID>ReturnCount:SeekPreviewEngine.kt:SeekPreviewEngine$private fun executeDecode</ID>
-    <ID>ReturnCount:SeekPreviewEngine.kt:SeekPreviewEngine$private fun executeOpen</ID>
-    <ID>ReturnCount:SeekPreviewExtractor.kt:SeekPreviewExtractor$fun getCachedFrame: Bitmap?</ID>
-    <ID>ReturnCount:SeekPreviewExtractor.kt:SeekPreviewExtractor$fun prefetchNeighbors</ID>
-    <ID>ReturnCount:SeekPreviewExtractor.kt:SeekPreviewExtractor$private suspend fun ensurePrefetchSession: Boolean</ID>
-    <ID>ReturnCount:SeekPreviewExtractor.kt:SeekPreviewExtractor$private suspend fun runPrefetchPass</ID>
-    <ID>ReturnCount:SeekPreviewExtractor.kt:SeekPreviewExtractor$suspend fun extractFrameAtPosition: Bitmap?</ID>
     <ID>ReturnCount:SyncDeleteExecutor.kt:internal suspend fun removeSyncLocalCopy: SyncErrorCode?</ID>
     <ID>ReturnCount:SyncPendingTaskManager.kt:SyncPendingTaskManager$private fun decode: PendingSyncTask?</ID>
     <ID>ReturnCount:SyncPendingTaskManager.kt:SyncPendingTaskManager$suspend fun consumePendingTaskLocked: PendingSyncTask?</ID>
@@ -436,7 +406,6 @@
     <ID>SwallowedException:MediaContentProvider.kt:MediaContentProvider$e: IllegalArgumentException</ID>
     <ID>SwallowedException:MediaFileStore.kt:MediaFileStore$e: NoSuchFileException</ID>
     <ID>SwallowedException:MediaFileStore.kt:MediaFileStore$e: java.io.IOException</ID>
-    <ID>SwallowedException:SeekPreviewExtractor.kt:SeekPreviewExtractor.RetrieverDecoder$e: Exception</ID>
     <ID>SwallowedException:StorageManagementViewModel.kt:StorageManagementViewModel$e: VolumeUnreachableException</ID>
     <ID>SwallowedException:SyncDeleteExecutor.kt:SyncDeleteExecutor$ce: CancellationException</ID>
     <ID>SwallowedException:SyncPreviewViewModel.kt:SyncPreviewViewModel$cleanup: Exception</ID>
@@ -493,9 +462,6 @@
     <ID>TooGenericExceptionCaught:QueueSnapshotStore.kt:QueueSnapshotStore$e: Exception</ID>
     <ID>TooGenericExceptionCaught:RemoteFileClient.kt:e: Exception</ID>
     <ID>TooGenericExceptionCaught:ScanStorageProbe.kt:ScanStorageProbe$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:SeekPreviewEngine.kt:SeekPreviewEngine$t: Throwable</ID>
-    <ID>TooGenericExceptionCaught:SeekPreviewExtractor.kt:SeekPreviewExtractor$t: Throwable</ID>
-    <ID>TooGenericExceptionCaught:SeekPreviewExtractor.kt:SeekPreviewExtractor.RetrieverDecoder$e: Exception</ID>
     <ID>TooGenericExceptionCaught:SettingsViewModel.kt:SettingsViewModel$e: Exception</ID>
     <ID>TooGenericExceptionCaught:SftpFileClient.kt:SftpFileClient$e: Exception</ID>
     <ID>TooGenericExceptionCaught:SmbFileClient.kt:SmbFileClient$e: Exception</ID>
@@ -539,8 +505,6 @@
     <ID>TooManyFunctions:PlaybackRepository.kt:PlaybackRepository</ID>
     <ID>TooManyFunctions:PlayerViewModel.kt:PlayerViewModel : ViewModel</ID>
     <ID>TooManyFunctions:SearchViewModel.kt:SearchViewModel : ViewModelFileContextMenuActionsFolderContextMenuActions</ID>
-    <ID>TooManyFunctions:SeekPreviewEngine.kt:SeekPreviewEngine&lt;F&gt;</ID>
-    <ID>TooManyFunctions:SeekPreviewExtractor.kt:SeekPreviewExtractor</ID>
     <ID>TooManyFunctions:SftpFileClient.kt:SftpFileClient : RemoteFileClientBatchedRemoteScanQuarantinedRemoteDelete</ID>
     <ID>TooManyFunctions:SmbFileClient.kt:SmbFileClient : RemoteFileClientBatchedRemoteScanQuarantinedRemoteDelete</ID>
     <ID>TooManyFunctions:SyncEngine.kt:SyncEngine</ID>
@@ -557,14 +521,6 @@
     <ID>TooManyFunctions:UserPreferencesRepository.kt:UserPreferencesRepository</ID>
     <ID>TooManyFunctions:VideoItemDao.kt:VideoItemDao</ID>
     <ID>TooManyFunctions:VideoRepository.kt:VideoRepository</ID>
-    <ID>UnnecessaryNotNullOperator:SeekPreviewEngine.kt:SeekPreviewEngine$closeFailure!!</ID>
-    <ID>UnnecessaryNotNullOperator:SeekPreviewEngine.kt:SeekPreviewEngine$decodeError!!</ID>
-    <ID>UnnecessaryNotNullOperator:SeekPreviewEngine.kt:SeekPreviewEngine$ephRes!!</ID>
-    <ID>UnnecessaryNotNullOperator:SeekPreviewEngine.kt:SeekPreviewEngine$failure!!</ID>
-    <ID>UnnecessaryNotNullOperator:SeekPreviewEngine.kt:SeekPreviewEngine$l!!</ID>
-    <ID>UnnecessaryNotNullOperator:SeekPreviewEngine.kt:SeekPreviewEngine$orphanClose!!</ID>
-    <ID>UnnecessaryNotNullOperator:SeekPreviewEngine.kt:SeekPreviewEngine$session!!</ID>
-    <ID>UnnecessaryNotNullOperator:SeekPreviewEngine.kt:SeekPreviewEngine$toClose!!</ID>
     <ID>UnsafeCallOnNullableType:GainAnalysisScreen.kt:error!!</ID>
     <ID>UnsafeCallOnNullableType:ItemContextMenu.kt:stats!!</ID>
     <ID>UnsafeCallOnNullableType:MainActivity.kt:MainActivity$notificationIntent!!</ID>
@@ -576,11 +532,6 @@
     <ID>UnsafeCallOnNullableType:MetadataRebuildScreen.kt:discoveryResult!!</ID>
     <ID>UnsafeCallOnNullableType:MetadataRebuildScreen.kt:error!!</ID>
     <ID>UnsafeCallOnNullableType:SearchViewModel.kt:latest!!</ID>
-    <ID>UnsafeCallOnNullableType:SeekPreviewEngine.kt:SeekPreviewEngine$lane!!</ID>
-    <ID>UnsafeCallOnNullableType:SeekPreviewEngine.kt:SeekPreviewEngine$open.openFailure!!</ID>
-    <ID>UnsafeCallOnNullableType:SeekPreviewEngine.kt:SeekPreviewEngine$sessionDecoder!!</ID>
-    <ID>UnsafeCallOnNullableType:SeekPreviewEngine.kt:SeekPreviewEngine$signal!!</ID>
-    <ID>UnsafeCallOnNullableType:SeekPreviewEngine.kt:SeekPreviewEngine$work!!</ID>
     <ID>UnsafeCallOnNullableType:SettingsScreen.kt:settingsState!!</ID>
     <ID>UnsafeCallOnNullableType:SyncRelationEditScreen.kt:error!!</ID>
     <ID>UnsafeCallOnNullableType:SyncServiceDrainCoordinator.kt:SyncServiceDrainCoordinator$coroutineContext[Job]!!</ID>
@@ -636,7 +587,6 @@
     <ID>UnusedParameter:BrowserContent.kt:onSaveScrollPosition: (String, Int, Int) -&gt; Unit</ID>
     <ID>UnusedParameter:FileStatusIcon.kt:modifier: Modifier = Modifier</ID>
     <ID>UnusedParameter:SearchScreen.kt:initialFolder: String = ""</ID>
-    <ID>UnusedParameter:SeekPreviewEngine.kt:SeekPreviewEngine$l: PreviewLane</ID>
     <ID>UnusedPrivateProperty:AppLockManager.kt:AppLockManager$val</ID>
     <ID>UnusedPrivateProperty:BrowserContentCoordinator.kt:BrowserContentCoordinator$val</ID>
     <ID>UnusedPrivateProperty:BrowserViewModel.kt:BrowserViewModel$val</ID>
@@ -646,7 +596,6 @@
     <ID>UnusedPrivateProperty:PlayerViewModel.kt:PlayerViewModel$val</ID>
     <ID>UnusedPrivateProperty:SearchViewModel.kt:SearchViewModel$val</ID>
     <ID>UnusedPrivateProperty:SearchViewModel.kt:SearchViewModel.Companion$private const val TAG = "SearchViewModel"</ID>
-    <ID>UnusedPrivateProperty:SeekPreviewExtractor.kt:SeekPreviewExtractor$val</ID>
     <ID>UnusedPrivateProperty:StorageModule.kt:StorageBootstrap$@IoDispatcher private val ioDispatcher: CoroutineDispatcher</ID>
     <ID>UnusedPrivateProperty:SyncDownloadPipeline.kt:SyncDownloadPipeline$private val deleteExecutor: SyncDeleteExecutor</ID>
     <ID>UnusedPrivateProperty:SyncDownloadPipeline.kt:SyncDownloadPipeline$private val playbackRepository: PlaybackRepository</ID>
