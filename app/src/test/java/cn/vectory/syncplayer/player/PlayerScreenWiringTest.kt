@@ -4,6 +4,7 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -77,6 +78,7 @@ class PlayerScreenWiringTest {
         every { exoPlayer.currentMediaItem } returns null
         every { exoPlayer.applicationLooper } returns Looper.getMainLooper()
         every { exoPlayer.addListener(capture(addedListeners)) } just runs
+        every { viewModel.allVideoIds } returns MutableStateFlow(listOf(7L, 8L))
         every { viewModel.uiState } returns uiState
         every { viewModel.gestureSeekState } returns gestureSeekState
         every { viewModel.overlayState } returns overlayState
@@ -94,6 +96,17 @@ class PlayerScreenWiringTest {
                 createPlayer = { exoPlayer },
             )
         }
+    }
+
+    @Test
+    fun `queue ends disable unavailable buttons without moving play`() {
+        showVideo(7L)
+        composeRule.onNodeWithTag("player_aurora_previous_video").assertIsNotEnabled()
+        val play = composeRule.onNodeWithTag("player_aurora_play")
+        val center = play.fetchSemanticsNode().boundsInRoot.center.x
+        showVideo(8L)
+        composeRule.onNodeWithTag("player_aurora_next_video").assertIsNotEnabled()
+        assertEquals(center, play.fetchSemanticsNode().boundsInRoot.center.x, 1f)
     }
 
     @Test

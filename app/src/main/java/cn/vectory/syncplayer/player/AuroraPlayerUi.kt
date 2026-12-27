@@ -14,8 +14,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
@@ -37,6 +35,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -67,7 +69,6 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RestoreFromTrash
@@ -83,6 +84,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -107,6 +109,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -119,7 +122,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
@@ -127,7 +129,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -137,7 +138,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import cn.vectory.syncplayer.R
 import cn.vectory.syncplayer.ui.util.formatDuration
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToLong
@@ -163,9 +163,9 @@ internal object AuroraTokens {
     val AuroraEdgePadding = GlassTokens.gutter
     val AuroraTopRowHeight = 48.dp
     val AuroraTopBarGap = GlassTokens.gap
-    val AuroraChromeStackGap = 8.dp
     val AuroraBottomInset = 16.dp
     val AuroraProgressTouchHeight = 48.dp
+    val AuroraTrackInset = 12.dp
     val AuroraProgressHeight = 4.dp
     val AuroraMinProgressHeight = 1.dp
     val AuroraControlSize = 48.dp
@@ -203,16 +203,6 @@ internal object AuroraTokens {
         fontFeatureSettings = "tnum",
     )
 
-    const val AuroraRevealStaggerMs = 40
-    val AuroraControlSlideSpring: FiniteAnimationSpec<IntOffset> = spring(dampingRatio = 0.78f, stiffness = 600f)
-    // Durations come from the shared MotionTokens (150/200/280ms); the curves stay Aurora's own.
-    // The remaining literals (ripple, press, micro fades) are deliberately below that scale.
-    val AuroraControlSlideOut: FiniteAnimationSpec<IntOffset> =
-        tween(durationMillis = MotionTokens.FastMs, easing = androidx.compose.animation.core.FastOutLinearInEasing)
-    val AuroraTopSlideIn: FiniteAnimationSpec<IntOffset> =
-        tween(durationMillis = MotionTokens.EmphasisMs, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-    val AuroraTopSlideOut: FiniteAnimationSpec<IntOffset> =
-        tween(durationMillis = MotionTokens.FastMs, easing = androidx.compose.animation.core.FastOutLinearInEasing)
     val AuroraFadeIn: FiniteAnimationSpec<Float> =
         tween(durationMillis = MotionTokens.FastMs, easing = androidx.compose.animation.core.FastOutLinearInEasing)
     val AuroraFadeOut: FiniteAnimationSpec<Float> = tween(durationMillis = 120, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
@@ -284,34 +274,39 @@ internal class TrackSeekResolver(
     startTargetMs: Long,
     private val widthPx: Int,
     private val durationMs: Long,
+    private val insetPx: Int = 0,
 ) {
     var targetMs: Long = startTargetMs
         private set
     private var moved = false
 
     fun move(x: Float, nextPrecision: SeekPrecision, relativeRequested: Boolean): Long {
-        targetMs = resolveAbsoluteTrackTargetMs(x, widthPx, durationMs)
+        targetMs = targetAt(x)
         moved = true
         return targetMs
     }
 
-    fun finish(tapX: Float): Long = if (moved) targetMs else resolveAbsoluteTrackTargetMs(tapX, widthPx, durationMs)
+    fun finish(tapX: Float): Long = if (moved) targetMs else targetAt(tapX)
+
+    private fun targetAt(x: Float) = resolveAbsoluteTrackTargetMs(x - insetPx, widthPx - 2 * insetPx, durationMs)
 }
 
 @Composable
 internal fun AuroraTopRow(fileName: String, visible: Boolean, onExit: () -> Unit) {
     AuroraChromeTransition(
         visible = visible,
-        direction = -1,
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .padding(top = GlassTokens.gap)
                 .padding(horizontal = AuroraTokens.AuroraEdgePadding)
+                .layout { measurable, constraints ->
+                    val title = measurable.measure(constraints.copy(maxWidth = (constraints.maxWidth * 0.8f).toInt()))
+                    layout(title.width, title.height) { title.placeRelative(0, 0) }
+                }
                 .height(AuroraTokens.AuroraTopRowHeight)
-                .glassSurface(GlassRole.Viewer, GlassTokens.islandRadius)
+                .background(AuroraTokens.AuroraSurface.copy(alpha = 0.56f), CircleShape)
                 .testTag("player_top_island"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -335,8 +330,8 @@ internal fun AuroraTopRow(fileName: String, visible: Boolean, onExit: () -> Unit
                 color = AuroraTokens.AuroraText,
                 fontSize = AuroraTokens.AuroraFileNameSize,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(end = GlassTokens.gutter),
+                overflow = TextOverflow.MiddleEllipsis,
+                modifier = Modifier.weight(1f, fill = false).padding(end = GlassTokens.gutter),
             )
         }
     }
@@ -344,14 +339,13 @@ internal fun AuroraTopRow(fileName: String, visible: Boolean, onExit: () -> Unit
 
 @Composable
 internal fun AuroraBottomChrome(visible: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    AuroraChromeTransition(visible, modifier, direction = 1, content = content)
+    AuroraChromeTransition(visible, modifier, content = content)
 }
 
 @Composable
 private fun AuroraChromeTransition(
     visible: Boolean,
     modifier: Modifier = Modifier,
-    direction: Int,
     content: @Composable () -> Unit,
 ) {
     val layer = rememberGraphicsLayer()
@@ -360,10 +354,8 @@ private fun AuroraChromeTransition(
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = fadeIn(animationSpec = AuroraTokens.AuroraFadeIn) +
-            slideInVertically(animationSpec = AuroraTokens.AuroraTopSlideIn, initialOffsetY = { direction * (it / 3) }),
-        exit = fadeOut(animationSpec = AuroraTokens.AuroraFadeOut) +
-            slideOutVertically(animationSpec = AuroraTokens.AuroraTopSlideOut, targetOffsetY = { direction * (it / 4) }),
+        enter = fadeIn(animationSpec = AuroraTokens.AuroraFadeIn),
+        exit = fadeOut(animationSpec = AuroraTokens.AuroraFadeOut),
     ) {
         // Exit draws only the last chrome layer: no buttons, semantics or pointer
         // handlers remain above the gesture view while the image fades away.
@@ -394,6 +386,8 @@ internal fun AuroraBottomArea(
     onRotate: () -> Unit,
     onPreviousVideo: (() -> Unit)? = null,
     onNextVideo: (() -> Unit)? = null,
+    speedMenu: Boolean,
+    onSpeedMenu: (Boolean) -> Unit,
     // Autoplay intent synchronization must be provided by the caller's togglePlay callback;
     // direct inline control of exoPlayer here is forbidden to avoid breaking switch-while-paused semantics.
     onTogglePlay: () -> Unit,
@@ -403,38 +397,16 @@ internal fun AuroraBottomArea(
             .fillMaxWidth()
             .navigationBarsPadding()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-            .padding(horizontal = AuroraTokens.AuroraEdgePadding),
+            .padding(horizontal = AuroraTokens.AuroraEdgePadding)
+            .padding(bottom = AuroraTokens.AuroraBottomInset)
+            .glassSurface(GlassRole.Viewer, GlassTokens.cardRadius),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (visibility.showControlRow) {
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                if (maxWidth < 400.dp) {
-                    Row(
-                        Modifier.align(Alignment.CenterEnd).glassSurface(GlassRole.Viewer, GlassTokens.islandRadius),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        AuroraControlButton(
-                            AuroraTokens.AuroraControlSize, Icons.Filled.Settings,
-                            stringResource(R.string.player_a11y_open_settings), onOpenSettings,
-                            Modifier.testTag("player_aurora_open_settings"),
-                        )
-                        AuroraControlButton(
-                            AuroraTokens.AuroraControlSize, Icons.Filled.ScreenRotation,
-                            stringResource(R.string.player_a11y_rotation), onRotate,
-                            Modifier.testTag("player_aurora_rotate"),
-                        )
-                    }
-                }
-            }
-        }
         if (visibility.showProgressZone) {
-            Column(Modifier.fillMaxWidth().glassSurface(GlassRole.Viewer, GlassTokens.cardRadius)) {
-                AuroraTimeAndSpeed(viewModel, durationMs, visibility.showControlRow)
-                AuroraProgressZone(viewModel, exoPlayer, durationMs)
-            }
-        }
-        if (visibility.showProgressZone && visibility.showControlRow) {
-            Spacer(Modifier.height(AuroraTokens.AuroraChromeStackGap))
+            AuroraTimeAndSpeed(
+                viewModel, durationMs, visibility.showControlRow, speedMenu, onSpeedMenu, onOpenSettings, onRotate,
+            )
+            AuroraProgressZone(viewModel, exoPlayer, durationMs)
         }
         if (visibility.showControlRow) {
             AuroraControlRow(
@@ -448,9 +420,6 @@ internal fun AuroraBottomArea(
                 onNextVideo = onNextVideo,
             )
         }
-        if (visibility.showProgressZone || visibility.showControlRow) {
-            Spacer(Modifier.height(AuroraTokens.AuroraBottomInset))
-        }
     }
 }
 
@@ -458,52 +427,89 @@ internal fun SeekPresentation.displayPosition(position: Long, safeDuration: Long
     (if (phase == SeekPhase.Dragging) targetMs else position).coerceIn(0L, safeDuration)
 
 @Composable
-private fun AuroraTimeAndSpeed(viewModel: PlayerViewModel, durationMs: Long, showControls: Boolean) {
+private fun AuroraTimeAndSpeed(
+    viewModel: PlayerViewModel,
+    durationMs: Long,
+    showControls: Boolean,
+    speedMenu: Boolean,
+    onSpeedMenu: (Boolean) -> Unit,
+    onOpenSettings: () -> Unit,
+    onRotate: () -> Unit,
+) {
     val position by viewModel.currentPosition.collectAsStateWithLifecycle()
     val presentation by viewModel.seekPresentation.collectAsStateWithLifecycle()
     val safeDuration = durationMs.coerceAtLeast(0L)
     val displayedPosition = presentation.displayPosition(position, safeDuration)
+    if (presentation.phase == SeekPhase.Dragging) {
+        Text(
+            seekDelta(displayedPosition - presentation.anchorMs),
+            color = AuroraTokens.AuroraBlue,
+            style = AuroraTokens.AuroraNumeralStyle,
+            modifier = Modifier.fillMaxWidth().testTag("player_seek_delta"),
+            textAlign = TextAlign.Center,
+        )
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val narrow = maxWidth < 400.dp
+        CenteredTimeRow(
+            time = "${formatDuration(displayedPosition)} / ${formatDuration(safeDuration)}",
+            leading = { if (showControls && narrow) SettingsButton(onOpenSettings) },
+            trailing = {
+                if (showControls) {
+                    AuroraSpeedShortcut(viewModel, speedMenu, onSpeedMenu)
+                    if (narrow) RotateButton(onRotate)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CenteredTimeRow(time: String, leading: @Composable () -> Unit, trailing: @Composable () -> Unit) {
     Layout(
         modifier = Modifier.fillMaxWidth(),
         content = {
             Text(
-                "${formatDuration(displayedPosition)} / ${formatDuration(safeDuration)}",
+                time,
                 color = AuroraTokens.AuroraText,
                 style = MaterialTheme.typography.bodyMedium.merge(AuroraTokens.AuroraNumeralStyle),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.testTag("player_elapsed_time"),
             )
-            if (showControls) AuroraSpeedShortcut(viewModel)
+            Box { leading() }
+            Row(verticalAlignment = Alignment.CenterVertically) { trailing() }
         },
     ) { children, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val time = children.first().measure(loose)
-        val speed = children.getOrNull(1)?.measure(loose)
+        val label = children[0].measure(loose)
+        val start = children[1].measure(loose)
+        val end = children[2].measure(loose.copy(maxWidth = constraints.maxWidth - start.width))
         val width = constraints.maxWidth
-        val timeX = (width - time.width) / 2
-        // Keep the timestamp on the track axis even when the shortcut needs its own row.
-        val stacked = speed != null && speed.width + AuroraTokens.AuroraChromeStackGap.roundToPx() > timeX
-        val speedHeight = speed?.height ?: 0
-        val height = if (stacked) speedHeight + time.height else maxOf(time.height, speedHeight)
+        val timeX = (width - label.width) / 2
+        val stacked = maxOf(start.width, end.width) + 4.dp.roundToPx() > timeX
+        val buttonsHeight = maxOf(start.height, end.height)
+        val height = if (stacked) buttonsHeight + label.height else maxOf(label.height, buttonsHeight)
         layout(width, height) {
-            time.placeRelative(timeX, if (stacked) speedHeight else (height - time.height) / 2)
-            speed?.placeRelative(width - speed.width, if (stacked) 0 else (height - speed.height) / 2)
+            label.placeRelative(timeX, if (stacked) buttonsHeight else (height - label.height) / 2)
+            val middle = (if (stacked) buttonsHeight else height) / 2
+            start.placeRelative(0, middle - start.height / 2)
+            end.placeRelative(width - end.width, middle - end.height / 2)
         }
     }
 }
 
 @Composable
-private fun AuroraSpeedShortcut(viewModel: PlayerViewModel) {
+private fun AuroraSpeedShortcut(viewModel: PlayerViewModel, speedMenu: Boolean, onSpeedMenu: (Boolean) -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var speedMenu by remember { mutableStateOf(false) }
     Box {
         Text(
             stringResource(R.string.player_speed_multiplier, formatSpeedMultiplier(state.playbackSpeed)),
-            Modifier.testTag("player_speed_shortcut").clickable { speedMenu = true }.padding(8.dp),
+            Modifier.testTag("player_speed_shortcut").clickable { onSpeedMenu(true) }
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             color = AuroraTokens.AuroraText,
         )
         DropdownMenu(
-            expanded = speedMenu, onDismissRequest = { speedMenu = false },
+            expanded = speedMenu, onDismissRequest = { onSpeedMenu(false) },
             containerColor = AuroraTokens.AuroraSurface,
         ) {
             listOf(1f, 1.5f, 2f).forEach { speed ->
@@ -514,7 +520,7 @@ private fun AuroraSpeedShortcut(viewModel: PlayerViewModel) {
                             color = AuroraTokens.AuroraText,
                         )
                     },
-                    onClick = { viewModel.setPlaybackSpeed(speed); speedMenu = false },
+                    onClick = { viewModel.setPlaybackSpeed(speed); onSpeedMenu(false) },
                     modifier = Modifier.testTag("player_speed_option_${formatSpeedMultiplier(speed)}"),
                 )
             }
@@ -523,15 +529,19 @@ private fun AuroraSpeedShortcut(viewModel: PlayerViewModel) {
 }
 
 @Composable
-private fun rememberControlRevealStep(): Int {
-    var revealStep by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        for (step in 1..5) {
-            revealStep = step
-            delay(AuroraTokens.AuroraRevealStaggerMs.toLong())
-        }
-    }
-    return revealStep
+private fun SettingsButton(onClick: () -> Unit) {
+    AuroraControlButton(
+        AuroraTokens.AuroraControlSize, Icons.Filled.Settings,
+        stringResource(R.string.player_a11y_open_settings), onClick, Modifier.testTag("player_aurora_open_settings"),
+    )
+}
+
+@Composable
+private fun RotateButton(onClick: () -> Unit) {
+    AuroraControlButton(
+        AuroraTokens.AuroraControlSize, Icons.Filled.ScreenRotation,
+        stringResource(R.string.player_a11y_rotation), onClick, Modifier.testTag("player_aurora_rotate"),
+    )
 }
 
 @Composable
@@ -545,75 +555,36 @@ internal fun AuroraControlRow(
     onPreviousVideo: (() -> Unit)? = null,
     onNextVideo: (() -> Unit)? = null,
 ) {
-    val revealStep = rememberControlRevealStep()
-    BoxWithConstraints(Modifier.fillMaxWidth().widthIn(max = AuroraTokens.AuroraControlRowMaxWidth)) {
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val wide = maxWidth >= 400.dp
+        if (wide) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                SettingsButton(onOpenSettings)
+                RotateButton(onRotate)
+            }
+        }
+        val available = if (wide) maxWidth - AuroraTokens.AuroraControlSize * 2 else maxWidth
         Row(
-            modifier = Modifier.fillMaxWidth().glassSurface(GlassRole.Viewer, GlassTokens.islandRadius),
+            modifier = Modifier.width(minOf(available, AuroraTokens.AuroraControlRowMaxWidth)),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (wide) AuroraControlSlot(AuroraTokens.AuroraControlSize, revealStep >= 4) {
-                AuroraControlButton(
-                    size = AuroraTokens.AuroraControlSize, icon = Icons.Filled.Settings,
-                    description = stringResource(R.string.player_a11y_open_settings), onClick = onOpenSettings,
-                    modifier = Modifier.testTag("player_aurora_open_settings"),
-                )
-            }
-            if (onPreviousVideo != null) {
-                AuroraControlSlot(AuroraTokens.AuroraControlSize, revealStep >= 2) {
-                    AuroraControlButton(
-                        AuroraTokens.AuroraControlSize, Icons.Filled.SkipPrevious,
-                        stringResource(R.string.player_a11y_prev_video), onPreviousVideo,
-                    )
-                }
-            }
-            AuroraControlSlot(AuroraTokens.AuroraControlSize, revealStep >= 2) {
-                AuroraControlButton(
-                    AuroraTokens.AuroraControlSize, Icons.Filled.Replay10,
-                    stringResource(R.string.player_a11y_seek_backward_10s), onBack10,
-                )
-            }
-            AuroraControlSlot(AuroraTokens.AuroraPlaySize, revealStep >= 1) {
-                AuroraPlayButton(isPlaying, onTogglePlay)
-            }
-            AuroraControlSlot(AuroraTokens.AuroraControlSize, revealStep >= 3) {
-                AuroraControlButton(
-                    AuroraTokens.AuroraControlSize, Icons.Filled.Forward10,
-                    stringResource(R.string.player_a11y_seek_forward_10s), onForward10,
-                )
-            }
-            if (onNextVideo != null) {
-                AuroraControlSlot(AuroraTokens.AuroraControlSize, revealStep >= 3) {
-                    AuroraControlButton(
-                        size = AuroraTokens.AuroraControlSize, icon = Icons.Filled.SkipNext,
-                        description = stringResource(R.string.player_a11y_next_video), onClick = onNextVideo,
-                        modifier = Modifier.testTag("player_aurora_next_video"),
-                    )
-                }
-            }
-            if (wide) AuroraControlSlot(AuroraTokens.AuroraControlSize, revealStep >= 5) {
-                AuroraControlButton(
-                    AuroraTokens.AuroraControlSize, Icons.Filled.ScreenRotation,
-                    stringResource(R.string.player_a11y_rotation), onRotate,
-                    Modifier.testTag("player_aurora_rotate"),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AuroraControlSlot(size: Dp, visible: Boolean, content: @Composable () -> Unit) {
-    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = fadeIn(animationSpec = AuroraTokens.AuroraFadeIn) +
-                slideInVertically(animationSpec = AuroraTokens.AuroraControlSlideSpring, initialOffsetY = { it / 3 }),
-            exit = fadeOut(animationSpec = AuroraTokens.AuroraFadeOut) +
-                slideOutVertically(animationSpec = AuroraTokens.AuroraControlSlideOut, targetOffsetY = { it / 4 }),
-        ) {
-            content()
+            val size = minOf(AuroraTokens.AuroraControlSize, (available - AuroraTokens.AuroraPlaySize) / 4)
+            AuroraControlButton(
+                size, Icons.Filled.SkipPrevious, stringResource(R.string.player_a11y_prev_video),
+                onPreviousVideo, Modifier.testTag("player_aurora_previous_video"),
+            )
+            AuroraControlButton(
+                size, Icons.Filled.Replay10, stringResource(R.string.player_a11y_seek_backward_10s), onBack10,
+            )
+            AuroraPlayButton(isPlaying, onTogglePlay)
+            AuroraControlButton(
+                size, Icons.Filled.Forward10, stringResource(R.string.player_a11y_seek_forward_10s), onForward10,
+            )
+            AuroraControlButton(
+                size, Icons.Filled.SkipNext, stringResource(R.string.player_a11y_next_video),
+                onNextVideo, Modifier.testTag("player_aurora_next_video"),
+            )
         }
     }
 }
@@ -623,7 +594,7 @@ private fun AuroraControlButton(
     size: androidx.compose.ui.unit.Dp,
     icon: ImageVector,
     description: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -639,14 +610,15 @@ private fun AuroraControlButton(
         color = Color.Transparent,
     ) {
         IconButton(
-            onClick = onClick,
+            enabled = onClick != null,
+            onClick = onClick ?: {},
             modifier = Modifier.fillMaxSize().then(modifier),
             interactionSource = interactionSource,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = description,
-                tint = AuroraTokens.AuroraText,
+                tint = if (onClick == null) AuroraTokens.AuroraDisabled else AuroraTokens.AuroraText,
                 modifier = Modifier.size(AuroraTokens.AuroraIconSize),
             )
         }
@@ -706,7 +678,7 @@ internal fun AuroraProgressZone(
     val presentation by viewModel.seekPresentation.collectAsStateWithLifecycle()
     var trackSize by remember { mutableStateOf(IntSize.Zero) }
     val safeDuration = durationMs.coerceAtLeast(0L)
-    val progressDescription = stringResource(R.string.player_a11y_fine_scrub_progress)
+    val progressDescription = stringResource(R.string.player_a11y_progress)
     val displayedPosition = presentation.displayPosition(currentPosition, safeDuration)
     val progress = if (safeDuration > 0) displayedPosition.toFloat() / safeDuration.toFloat() else 0f
     val progressStateDescription = "${formatDuration(displayedPosition)} / ${formatDuration(safeDuration)}"
@@ -739,7 +711,10 @@ internal fun AuroraProgressZone(
                         down.consume()
                         val safeWidth = size.width.coerceAtLeast(1)
                         val playbackAnchor = viewModel.currentPosition.value.coerceIn(0L, safeDuration)
-                        val resolver = TrackSeekResolver(down.position.x, playbackAnchor, safeWidth, safeDuration)
+                        val resolver = TrackSeekResolver(
+                            down.position.x, playbackAnchor, safeWidth, safeDuration,
+                            insetPx = AuroraTokens.AuroraTrackInset.roundToPx(),
+                        )
                         session = viewModel.onProgressScrubStarted(playbackAnchor)
                         val finished = drag(down.id) { change ->
                             val nextTarget = resolver.move(change.position.x, SeekPrecision.Full, relativeRequested = false)
@@ -759,7 +734,21 @@ internal fun AuroraProgressZone(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.fillMaxWidth().height(AuroraTokens.AuroraProgressHeight).clip(RoundedCornerShape(AuroraTokens.AuroraPillRadius)).background(AuroraTokens.AuroraTrack)) {
+        val dragging = presentation.phase == SeekPhase.Dragging
+        Box(
+            Modifier.fillMaxWidth().padding(horizontal = AuroraTokens.AuroraTrackInset)
+                .height(if (dragging) 6.dp else AuroraTokens.AuroraProgressHeight)
+                .drawWithContent {
+                    drawContent()
+                    drawCircle(
+                        AuroraTokens.AuroraText, (if (dragging) 7.dp else 4.dp).toPx(),
+                        Offset(size.width * progress, size.height / 2),
+                    )
+                }
+                .testTag("player_aurora_progress_track")
+                .clip(RoundedCornerShape(AuroraTokens.AuroraPillRadius))
+                .background(AuroraTokens.AuroraTrack),
+        ) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(progress).background(AuroraTokens.AuroraGradient))
         }
     }
@@ -772,7 +761,7 @@ internal fun AuroraMinimizedProgressBar(viewModel: PlayerViewModel, durationMs: 
     val clampedPosition = currentPosition.coerceIn(0L, safeDuration)
     val rawProgress = if (safeDuration > 0) clampedPosition.toFloat() / safeDuration.toFloat() else 0f
     val progress by animateFloatAsState(rawProgress, animationSpec = AuroraTokens.AuroraProgressFill, label = "aurora_min_progress")
-    val progressDescription = stringResource(R.string.player_a11y_fine_scrub_progress)
+    val progressDescription = stringResource(R.string.player_a11y_progress)
     val progressStateDescription = "${formatDuration(clampedPosition)} / ${formatDuration(safeDuration)}"
     val back10Description = stringResource(R.string.player_a11y_seek_backward_10s)
     val forward10Description = stringResource(R.string.player_a11y_seek_forward_10s)
@@ -812,6 +801,8 @@ internal fun AuroraSettingsModal(
     onSpeedChange: (Float) -> Unit,
     onToggleTrash: ((Long) -> Unit) -> Boolean,
     onTrashSucceeded: (Long) -> Unit,
+    autoHide: Boolean = true,
+    onAutoHide: (Boolean) -> Unit = {},
 ) {
     val session = remember(visible, videoId) { Any() }
     val currentSession by rememberUpdatedState(session)
@@ -888,65 +879,60 @@ internal fun AuroraSettingsModal(
                     ) {
                         Column(
                             modifier = Modifier.verticalScroll(rememberScrollState()).padding(AuroraTokens.AuroraEdgePadding),
-                            verticalArrangement = Arrangement.spacedBy(AuroraTokens.AuroraTopBarGap),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                    Text(stringResource(R.string.player_settings_group_direction), color = AuroraTokens.AuroraTextSecondary, style = MaterialTheme.typography.labelMedium)
-                    AuroraRadioItem(!isFullscreen, stringResource(R.string.player_a11y_rotation)) { onDirectionChange(false) }
-                    AuroraRadioItem(isFullscreen, stringResource(R.string.player_a11y_fullscreen)) { onDirectionChange(true) }
-                    HorizontalDivider(color = AuroraTokens.AuroraTrack)
-                    Text(stringResource(R.string.player_settings_group_speed), color = AuroraTokens.AuroraTextSecondary, style = MaterialTheme.typography.labelMedium)
-                    AuroraRadioItem(playbackSpeed == 1f, stringResource(R.string.player_speed_value_1x)) {
-                        onSpeedChange(1f); onDismiss()
-                    }
-                    AuroraRadioItem(playbackSpeed == 1.5f, stringResource(R.string.player_speed_value_1_5x)) {
-                        onSpeedChange(1.5f); onDismiss()
-                    }
-                    AuroraRadioItem(playbackSpeed == 2f, stringResource(R.string.player_speed_value_2x)) {
-                        onSpeedChange(2f); onDismiss()
-                    }
-                    HorizontalDivider(color = AuroraTokens.AuroraTrack)
-                    Text(
-                        stringResource(R.string.player_settings_group_library),
-                        color = AuroraTokens.AuroraTextSecondary,
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    val restore = isTrashed
-                    val label = if (restore) stringResource(R.string.player_settings_restore) else stringResource(R.string.player_settings_recycle)
-                    val description = if (restore) stringResource(R.string.player_a11y_restore_action) else stringResource(R.string.player_a11y_recycle_action)
-                    val color = if (restore) AuroraTokens.AuroraBlue else AuroraTokens.AuroraDestructive
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = AuroraTokens.AuroraRecycleRowHeight)
-                            .testTag("player_aurora_recycle_action")
-                            .semantics { role = Role.Button; contentDescription = description }
-                            .clickable(enabled = videoId != null && !trashTogglePending) {
-                                if (trashTogglePending || videoId == null) return@clickable
-                                trashTogglePending = true
-                                errorSequenceAtStart = errorSequence
-                                val accepted = onToggleTrash { completedId ->
-                                    onTrashSucceeded(completedId)
-                                    if (currentSession === session) {
-                                        trashTogglePending = false
-                                        onDismiss()
-                                    }
+                            PlayerOptions(
+                                isFullscreen, playbackSpeed, autoHide, onDirectionChange, onAutoHide,
+                                onSpeedChange = { onSpeedChange(it); onDismiss() },
+                            )
+                            HorizontalDivider(color = AuroraTokens.AuroraTrack)
+                            SettingsLabel(stringResource(R.string.player_settings_group_library))
+                            val restore = isTrashed
+                            val label = stringResource(
+                                if (restore) R.string.player_settings_restore else R.string.player_settings_recycle,
+                            )
+                            val description = stringResource(
+                                if (restore) R.string.player_a11y_restore_action
+                                else R.string.player_a11y_recycle_action,
+                            )
+                            val color = if (restore) AuroraTokens.AuroraBlue else AuroraTokens.AuroraDestructive
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = AuroraTokens.AuroraRecycleRowHeight)
+                                    .testTag("player_aurora_recycle_action")
+                                    .semantics { role = Role.Button; contentDescription = description }
+                                    .clickable(enabled = videoId != null && !trashTogglePending) {
+                                        if (trashTogglePending || videoId == null) return@clickable
+                                        trashTogglePending = true
+                                        errorSequenceAtStart = errorSequence
+                                        val accepted = onToggleTrash { completedId ->
+                                            onTrashSucceeded(completedId)
+                                            if (currentSession === session) {
+                                                trashTogglePending = false
+                                                onDismiss()
+                                            }
+                                        }
+                                        if (!accepted) trashTogglePending = false
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = if (restore) Icons.Filled.RestoreFromTrash else Icons.Filled.Delete,
+                                    contentDescription = null,
+                                    tint = color,
+                                    modifier = Modifier.size(AuroraTokens.AuroraIconSize),
+                                )
+                                Spacer(Modifier.width(AuroraTokens.AuroraTopBarGap))
+                                Column {
+                                    Text(label, color = color, style = MaterialTheme.typography.bodyMedium)
+                                    if (!restore) Text(
+                                        stringResource(R.string.player_settings_recycle_hint),
+                                        color = AuroraTokens.AuroraTextSecondary,
+                                        fontSize = AuroraTokens.AuroraLabelSize,
+                                    )
                                 }
-                                if (!accepted) trashTogglePending = false
-                            },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = if (restore) Icons.Filled.RestoreFromTrash else Icons.Filled.Delete,
-                            contentDescription = null,
-                            tint = color,
-                            modifier = Modifier.size(AuroraTokens.AuroraIconSize),
-                        )
-                        Spacer(Modifier.width(AuroraTokens.AuroraTopBarGap))
-                        Column {
-                            Text(label, color = color, style = MaterialTheme.typography.bodyMedium)
-                            if (!restore) Text(stringResource(R.string.player_settings_recycle_hint), color = AuroraTokens.AuroraTextSecondary, fontSize = AuroraTokens.AuroraLabelSize)
-                        }
-                    }
+                            }
                         }
                     }
                 }
@@ -956,25 +942,92 @@ internal fun AuroraSettingsModal(
 }
 
 @Composable
-private fun AuroraRadioItem(selected: Boolean, label: String, onClick: () -> Unit) {
+private fun SettingsLabel(label: String) {
+    Text(label, color = AuroraTokens.AuroraTextSecondary, style = MaterialTheme.typography.labelMedium)
+}
+
+@Composable
+private fun PlayerOptions(
+    fullscreen: Boolean,
+    speed: Float,
+    autoHide: Boolean,
+    onDirectionChange: (Boolean) -> Unit,
+    onAutoHide: (Boolean) -> Unit,
+    onSpeedChange: (Float) -> Unit,
+) {
+    SettingsLabel(stringResource(R.string.player_settings_group_direction))
+    Row(Modifier.fillMaxWidth().selectableGroup()) {
+        AuroraRadioItem(!fullscreen, stringResource(R.string.player_a11y_rotation)) { onDirectionChange(false) }
+        AuroraRadioItem(fullscreen, stringResource(R.string.player_a11y_fullscreen)) { onDirectionChange(true) }
+    }
+    SettingsLabel(stringResource(R.string.player_settings_group_speed))
+    Row(Modifier.fillMaxWidth().selectableGroup()) {
+        listOf(1f, 1.5f, 2f).forEach { value ->
+            val label = stringResource(R.string.player_speed_multiplier, formatSpeedMultiplier(value))
+            AuroraRadioItem(speed == value, label) { onSpeedChange(value) }
+        }
+    }
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(AuroraTokens.AuroraSettingsRowHeight)
-            .testTag("player_aurora_radio")
-            .semantics { this.selected = selected; role = Role.RadioButton }
-            .clickable(onClick = onClick),
+        Modifier.fillMaxWidth().testTag("player_auto_hide")
+            .toggleable(autoHide, role = Role.Switch, onValueChange = onAutoHide),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = if (selected) Icons.Filled.MoreHoriz else Icons.Filled.Block,
-            contentDescription = null,
-            tint = if (selected) AuroraTokens.AuroraBlue else AuroraTokens.AuroraTextSecondary,
-            modifier = Modifier.size(AuroraTokens.AuroraIconSize),
+        Text(
+            stringResource(R.string.player_auto_hide), Modifier.weight(1f),
+            color = AuroraTokens.AuroraText, style = MaterialTheme.typography.bodyMedium,
         )
-        Spacer(Modifier.width(AuroraTokens.AuroraTopBarGap))
-        Text(label, color = if (selected) AuroraTokens.AuroraText else AuroraTokens.AuroraTextSecondary, style = MaterialTheme.typography.bodyMedium)
+        Switch(checked = autoHide, onCheckedChange = null)
     }
+}
+
+@Composable
+private fun RowScope.AuroraRadioItem(selected: Boolean, label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier.weight(1f)
+            .heightIn(min = AuroraTokens.AuroraSettingsRowHeight)
+            .testTag("player_aurora_radio")
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) AuroraTokens.AuroraBlue.copy(alpha = 0.24f) else Color.Transparent)
+            .selectable(selected, role = Role.RadioButton, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label, color = if (selected) AuroraTokens.AuroraText else AuroraTokens.AuroraTextSecondary,
+            style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun seekDelta(deltaMs: Long): String = stringResource(
+    if (deltaMs < 0) R.string.player_delta_backward else R.string.player_delta_forward,
+    formatDuration(kotlin.math.abs(deltaMs)),
+)
+
+@Composable
+private fun SideLevel(overlay: PlayerOverlay, percent: Int) {
+    Column(
+        Modifier.background(AuroraTokens.AuroraPillFill.copy(alpha = 0.78f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(auroraOverlayIcon(overlay), null, tint = AuroraTokens.AuroraText)
+        Box(
+            Modifier.width(5.dp).height(80.dp).clip(CircleShape).background(AuroraTokens.AuroraTrack),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Box(Modifier.fillMaxWidth().fillMaxHeight(percent / 100f).background(AuroraTokens.AuroraText))
+        }
+        Text(auroraOverlayText(overlay), color = AuroraTokens.AuroraText, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+private fun feedbackAlignment(overlay: PlayerOverlay) = when (overlay) {
+    is PlayerOverlay.Volume -> Alignment.CenterEnd
+    is PlayerOverlay.Brightness -> Alignment.CenterStart
+    is PlayerOverlay.Skip -> if (overlay.deltaMs < 0) Alignment.CenterStart else Alignment.CenterEnd
+    else -> Alignment.Center
 }
 
 @Composable
@@ -989,7 +1042,13 @@ internal fun AuroraPill(overlay: PlayerOverlay?) {
         label = "aurora_pill",
     ) { current ->
         if (current == null) return@AnimatedContent Box(Modifier)
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .padding(horizontal = AuroraTokens.AuroraEdgePadding),
+            contentAlignment = feedbackAlignment(current),
+        ) {
+            if (current is PlayerOverlay.Volume) return@Box SideLevel(current, current.percent)
+            if (current is PlayerOverlay.Brightness) return@Box SideLevel(current, current.percent)
             Surface(
                 modifier = Modifier,
                 shape = RoundedCornerShape(AuroraTokens.AuroraPillRadius),
@@ -1057,9 +1116,10 @@ internal fun AuroraSpeedPill(multiplier: Float) {
 
 @Composable
 private fun auroraOverlayText(overlay: PlayerOverlay): String = when (overlay) {
+    is PlayerOverlay.Skip -> seekDelta(overlay.deltaMs)
     is PlayerOverlay.Seek -> "${formatDuration(overlay.positionMs)} / ${formatDuration(overlay.durationMs)}"
-    is PlayerOverlay.Volume -> "${overlay.percent}%"
-    is PlayerOverlay.Brightness -> "${overlay.percent}%"
+    is PlayerOverlay.Volume -> stringResource(R.string.player_level_percent, overlay.percent)
+    is PlayerOverlay.Brightness -> stringResource(R.string.player_level_percent, overlay.percent)
     is PlayerOverlay.SpeedUp -> stringResource(R.string.player_speed_up)
     is PlayerOverlay.Previous -> stringResource(R.string.player_overlay_previous)
     is PlayerOverlay.Next -> stringResource(R.string.player_overlay_next)
@@ -1070,6 +1130,7 @@ private fun auroraOverlayText(overlay: PlayerOverlay): String = when (overlay) {
 }
 
 private fun auroraOverlayIcon(overlay: PlayerOverlay): ImageVector = when (overlay) {
+    is PlayerOverlay.Skip -> if (overlay.deltaMs < 0) Icons.Filled.Replay10 else Icons.Filled.Forward10
     is PlayerOverlay.Seek -> Icons.Filled.Schedule
     is PlayerOverlay.Volume -> Icons.AutoMirrored.Filled.VolumeUp
     is PlayerOverlay.Brightness -> Icons.Filled.LightMode

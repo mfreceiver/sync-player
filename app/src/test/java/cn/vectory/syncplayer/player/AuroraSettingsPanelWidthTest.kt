@@ -33,7 +33,7 @@ import org.robolectric.annotation.GraphicsMode
  * - With short labels the panel must be significantly narrower than
  *   min(hostWidth, 560dp) — a fillMaxWidth-driven regression would pin it at
  *   exactly the cap.
- * - All action rows (radios + trash row) must equal the panel's final content
+ * - All action rows (segment groups + trash row) must equal the panel's final content
  *   width (rows fill the panel, they do not inflate it).
  * - A narrow host must contain the panel within its bounds; a wide host keeps the
  *   panel capped at AuroraPanelMaxWidth.
@@ -114,24 +114,15 @@ class AuroraSettingsPanelWidthTest {
         )
     }
 
-    private fun rowWidthsPx(): List<Int> =
-        composeRule.onAllNodesWithTag("player_aurora_radio").fetchSemanticsNodes().map { it.size.width } +
-            listOf(
-                composeRule.onNodeWithTag("player_aurora_recycle_action").fetchSemanticsNode().size.width,
-            )
-
     private fun assertRowsFillPanelContentWidth() {
-        // The panel testTag sits inside the Surface's 16dp horizontal padding, so the
-        // rows (which live under the Column's own 16dp padding) must each equal
-        // tagWidth - 32dp. All rows must be identical: they FILL the panel instead of
-        // sizing it.
-        val tagWidth = nodeWidthPx("player_aurora_settings_panel")
-        val expectedRowPx = tagWidth - dpToPx(32)
-        val rows = rowWidthsPx()
-        assertEquals(6, rows.size)
-        rows.forEach { row ->
-            assertEquals(expectedRowPx, row.toFloat(), 1.5f)
+        val width = nodeWidthPx("player_aurora_settings_panel") - dpToPx(32)
+        val options = composeRule.onAllNodesWithTag("player_aurora_radio").fetchSemanticsNodes()
+        assertEquals(5, options.size)
+        for (row in listOf(options.take(2), options.drop(2))) {
+            assertEquals(width, row.sumOf { it.size.width }.toFloat(), 1.5f)
+            assertEquals(1, row.map { it.positionInRoot.y }.distinct().size)
         }
+        assertEquals(width, nodeWidthPx("player_aurora_recycle_action").toFloat(), 1.5f)
     }
 
     @Test

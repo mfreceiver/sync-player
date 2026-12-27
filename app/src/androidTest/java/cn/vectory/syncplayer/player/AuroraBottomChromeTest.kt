@@ -21,6 +21,29 @@ import org.junit.Test
 class AuroraBottomChromeTest {
     @get:Rule val composeRule = createComposeRule()
 
+    @Test fun idleTimeoutRestartsAfterMenuClosesOrPlaybackResumes() {
+        val playing = mutableStateOf(true)
+        val blocked = mutableStateOf(true)
+        var timeouts = 0
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            val state = PlayerUiState(autoHideControls = true, isPlaying = playing.value)
+            Box(playerIdleModifier(state, blocked.value) { timeouts++ })
+        }
+        composeRule.mainClock.advanceTimeBy(3_500)
+        assertEquals(0, timeouts)
+        blocked.value = false
+        composeRule.mainClock.advanceTimeBy(2_000)
+        playing.value = false
+        composeRule.mainClock.advanceTimeBy(3_500)
+        assertEquals(0, timeouts)
+        playing.value = true
+        composeRule.mainClock.advanceTimeBy(2_900)
+        assertEquals(0, timeouts)
+        composeRule.mainClock.advanceTimeBy(300)
+        assertEquals(1, timeouts)
+    }
+
     @Test fun exitKeepsVisualContainerButRemovesInteractiveContentImmediately() {
         val visible = mutableStateOf(true)
         composeRule.setContent {

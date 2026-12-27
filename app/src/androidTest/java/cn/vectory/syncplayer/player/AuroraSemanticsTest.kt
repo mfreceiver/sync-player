@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
@@ -193,6 +194,7 @@ class AuroraSemanticsTest {
     fun `progress pointer up commits exactly one ExoPlayer seek`() {
         val viewModel = createViewModel()
         val exoPlayer = mockk<ExoPlayer>(relaxed = true)
+        every { exoPlayer.currentPosition } returns 8_000L
         viewModel.updatePlaybackProgress(position = 8_000L, duration = 60_000L)
         composeRule.setContent {
             MaterialTheme {
@@ -204,21 +206,28 @@ class AuroraSemanticsTest {
             }
         }
 
-        composeRule.onNodeWithTag("player_aurora_progress_zone").performTouchInput {
+        val inset = with(composeRule.density) { 12.dp.roundToPx() }
+        val zone = composeRule.onNodeWithTag("player_aurora_progress_zone")
+        val bounds = zone.fetchSemanticsNode().boundsInRoot
+        val track = composeRule.onNodeWithTag("player_aurora_progress_track").fetchSemanticsNode().boundsInRoot
+        assertEquals(inset.toFloat(), track.left - bounds.left, 0.5f)
+        assertEquals(inset.toFloat(), bounds.right - track.right, 0.5f)
+        zone.performTouchInput {
             down(center)
-            moveBy(Offset(8f, 16f))
+            moveBy(Offset(inset - center.x, 0f))
             up()
         }
 
         assertEquals(false, viewModel.progressScrubState.value.isActive)
         verify(exactly = 1) { exoPlayer.seekTo(any<Long>()) }
+        verify { exoPlayer.seekTo(0L) }
     }
 
     @Test
     fun speedPillIsCenteredAboveTheVideoMidpointAndBelowTheTitle() {
         composeRule.setContent {
             MaterialTheme {
-                Box(Modifier.fillMaxWidth().height(280.dp)) {
+                Box(Modifier.fillMaxWidth().height(280.dp).testTag("video_frame")) {
                     AuroraTopRow("video", true) {}
                     AuroraSpeedPill(2f)
                 }
@@ -226,7 +235,9 @@ class AuroraSemanticsTest {
         }
         val title = composeRule.onNodeWithTag("player_top_island").fetchSemanticsNode().boundsInRoot
         val pill = composeRule.onNodeWithTag("player_speed_pill").fetchSemanticsNode().boundsInRoot
-        assertEquals(title.center.x, pill.center.x, 1f)
+        val frame = composeRule.onNodeWithTag("video_frame").fetchSemanticsNode().boundsInRoot
+        assertEquals(frame.center.x, pill.center.x, 1f)
+        org.junit.Assert.assertTrue(title.width < frame.width * 0.8f)
         org.junit.Assert.assertTrue(pill.top > title.bottom)
         org.junit.Assert.assertTrue(pill.bottom < title.top + 140f * composeRule.density.density)
     }

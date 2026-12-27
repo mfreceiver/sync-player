@@ -324,6 +324,7 @@ internal fun PlayerScreen(
         exoPlayer = exoPlayer,
     )
 
+    var speedMenu by remember { mutableStateOf(false) }
     var showSettingsPopup by remember { mutableStateOf(false) }
     val guidePreferences = remember(context) { context.getSharedPreferences("player_guide", Context.MODE_PRIVATE) }
     var showGestureGuide by remember { mutableStateOf(!guidePreferences.getBoolean("read", false)) }
@@ -371,9 +372,18 @@ internal fun PlayerScreen(
         clearError = { expectedSeq -> viewModel.clearError(expectedSeq) },
     )
 
+    LaunchedEffect(uiState.showControls, uiState.videoItem?.id) { speedMenu = false }
+    val queue by viewModel.allVideoIds.collectAsStateWithLifecycle()
+    val index = remember(queue, uiState.videoItem?.id) { queue.indexOf(uiState.videoItem?.id) }
+    val idleModifier = playerIdleModifier(
+        state = uiState,
+        blocked = showSettingsPopup || showGestureGuide || speedMenu || seekSource != SeekSource.NONE,
+        onTimeout = viewModel::hideIdleControls,
+    )
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .then(idleModifier)
             .background(Color.Black)
     ) {
         AndroidView(
@@ -395,7 +405,9 @@ internal fun PlayerScreen(
             onBack10 = { seekBy(viewModel, exoPlayer, -10_000L) },
             onForward10 = { seekBy(viewModel, exoPlayer, 10_000L) },
             onRotate = viewModel::toggleFullscreen,
-            onPreviousVideo = {
+            speedMenu = speedMenu,
+            onSpeedMenu = { speedMenu = it },
+            onPreviousVideo = if (index <= 0) null else { ->
                 val prevId = viewModel.getPrevVideoId()
                 if (prevId != null) {
                     switchToVideo(prevId, PlayerOverlay.Previous)
@@ -403,7 +415,7 @@ internal fun PlayerScreen(
                     viewModel.showOverlay(PlayerOverlay.NoPrevious)
                 }
             },
-            onNextVideo = {
+            onNextVideo = if (index !in 0 until queue.lastIndex) null else { ->
                 val nextId = viewModel.getNextVideoId()
                 if (nextId != null) {
                     switchToVideo(nextId, PlayerOverlay.Next)
@@ -423,6 +435,8 @@ internal fun PlayerScreen(
             showControls = uiState.showControls,
             videoId = uiState.videoItem?.id,
             playbackSpeed = uiState.playbackSpeed,
+            autoHide = uiState.autoHideControls,
+            onAutoHide = viewModel::setAutoHideControls,
             isTrashed = uiState.playbackRecord?.isTrashed == true,
             errorSequence = uiState.error?.seq,
             onDismiss = { showSettingsPopup = false },
@@ -484,6 +498,7 @@ private fun seekBy(viewModel: PlayerViewModel, exoPlayer: ExoPlayer, deltaMs: Lo
     val state = viewModel.seekPresentation.value
     val anchor = if (state.phase == SeekPhase.Dragging) state.targetMs else exoPlayer.currentPosition
     val targetMs = (anchor + deltaMs).coerceIn(0L, durationMs)
+    if (targetMs != anchor) viewModel.showOverlay(PlayerOverlay.Skip(targetMs - anchor))
     val session = viewModel.onProgressScrubStarted(targetMs)
     viewModel.onProgressScrubFinished(targetMs, session)?.let { performPresentedSeek(viewModel, exoPlayer, it) }
 }

@@ -205,6 +205,7 @@ app/src/main/java/cn/vectory/syncplayer/
 │   │                                #   OrientationMode enum (FULLSCREEN/ROTATION overlay state);
 │   │                                #   progress 保存 drain（单条 ≤ saveTimeoutMs 5s，onCleared 后有界收尾）；
 │   │                                #   回收/撤销只依赖 playback.actions.PlaybackUndo（不引用 browser）
+│   ├── PlayerIdleControls.kt       # 观察触摸与菜单状态，按系统无障碍超时调度播放控件隐藏
 │   ├── AuroraPlayerUi.kt           # 播放器专用 token 与控件（聚焦极光视觉，不跟随动态主题色）
 │   └── GesturePlayerView.kt        # 手势 FrameLayout：滑动 seek/音量/亮度、长按 2x、双击四区
 │

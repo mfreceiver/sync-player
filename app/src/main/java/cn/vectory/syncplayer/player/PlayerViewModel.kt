@@ -38,6 +38,7 @@ import javax.inject.Inject
 import kotlin.math.roundToInt
 
 sealed class PlayerOverlay {
+    data class Skip(val deltaMs: Long) : PlayerOverlay()
     data class Seek(val positionMs: Long, val durationMs: Long) : PlayerOverlay()
     data class Volume(val percent: Int) : PlayerOverlay()
     data class Brightness(val percent: Int) : PlayerOverlay()
@@ -69,6 +70,7 @@ data class PlayerUiState(
     val duration: Long = 0L,
     val isPlaying: Boolean = false,
     val showControls: Boolean = true,
+    val autoHideControls: Boolean = false,
     val isUserSeeking: Boolean = false,
     val seekTarget: Long = -1L,
     val isLongPressing: Boolean = false,
@@ -81,6 +83,9 @@ data class PlayerUiState(
     // error (no ErrorEvent, no Context-derived copy). UI consumes it and exits.
     val queueExhausted: Boolean = false,
 )
+
+internal fun PlayerUiState.canAutoHideControls(): Boolean =
+    autoHideControls && isPlaying && showControls && !isUserSeeking && !isLongPressing && !hasPlayerError
 
 data class GestureSeekUiState(
     val isSeeking: Boolean = false,
@@ -307,6 +312,8 @@ class PlayerViewModel @Inject constructor(
                 val vb = userPrefs.getVolumeBalance()
                 val qr = userPrefs.getQuickRecycle()
                 _uiState.update { it.copy(volumeBalance = vb, quickRecycle = qr) }
+                val autoHide = userPrefs.getAutoHideControls()
+                _uiState.update { it.copy(autoHideControls = autoHide) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -652,6 +659,25 @@ class PlayerViewModel @Inject constructor(
 
     fun setPlaybackSpeed(speed: Float) {
         _uiState.update { it.copy(playbackSpeed = speed) }
+    }
+
+    fun setAutoHideControls(enabled: Boolean) {
+        viewModelScope.launch {
+            try {
+                userPrefs.setAutoHideControls(enabled)
+                _uiState.update { it.copy(autoHideControls = enabled) }
+            } catch (e: java.io.IOException) {
+                Log.w(TAG, "Failed to save player controls preference: ${safeErrorDetail(e)}")
+            }
+        }
+    }
+
+    fun hideIdleControls() {
+        _uiState.update {
+            if (it.canAutoHideControls()) {
+                it.copy(showControls = false)
+            } else it
+        }
     }
 
     fun toggleControls() {

@@ -94,6 +94,24 @@ class PlayerViewModelToggleTest {
     )
 
     @Test
+    fun `idle hide respects playback and persisted preference`() = runTest {
+        coEvery { userPrefs.getAutoHideControls() } returns true
+        val vm = createVm()
+        runCurrent()
+        vm.hideIdleControls()
+        assertTrue(vm.uiState.value.showControls)
+        vm.setPlaying(true)
+        vm.hideIdleControls()
+        assertFalse(vm.uiState.value.showControls)
+        vm.toggleControls()
+        vm.setAutoHideControls(false)
+        runCurrent()
+        coVerify(exactly = 1) { userPrefs.setAutoHideControls(false) }
+        vm.hideIdleControls()
+        assertTrue(vm.uiState.value.showControls)
+    }
+
+    @Test
     fun `toggleTrashed callback receives the captured videoId, not the current state id`() = runTest {
         val vm = createVm()
         val originalId = 100L
