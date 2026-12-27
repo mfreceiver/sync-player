@@ -6,11 +6,11 @@
 
 | Category | Library | Version |
 |---|---|---|
-| Language | Kotlin | 2.4.21 |
-| Build | Gradle 9.8.2 / Android Gradle Plugin | 9.4.1 |
-| Annotation Proc | KSP | 2.3.12 |
+| Language | Kotlin | 2.5.0 |
+| Build | Gradle 9.9.4 / Android Gradle Plugin | 9.5.3 |
+| Annotation Proc | KSP | 2.3.15 |
 | UI | Jetpack Compose + Material 3 | BOM 2026.01.00 |
-| Architecture | MVI (Player) / MVVM + Repository, Hilt DI | Hilt 2.60.1 |
+| Architecture | MVI (Player) / MVVM + Repository, Hilt DI | Hilt 2.61 |
 | Database | Room (schema **v6**, `exportSchema=true`) | 2.8.5 |
 | Player | Media3 / ExoPlayer | 1.11.1 |
 | SMB | jcifs-ng | 2.1.10 |

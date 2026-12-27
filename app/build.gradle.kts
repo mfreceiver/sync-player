@@ -268,6 +268,10 @@ dependencies {
     // Hilt
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    constraints {
+        // Hilt 生成的 Java 代码由 javac 处理，元数据读取器需要支持当前 Kotlin 版本。
+        annotationProcessor("org.jetbrains.kotlin:kotlin-metadata-jvm:${libs.versions.kotlin.get()}")
+    }
     implementation(libs.hilt.navigation.compose)
 
     // Room
