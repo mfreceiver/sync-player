@@ -19,7 +19,7 @@
 #   1. 校验分支=main、工作树干净、版本格式 x.y.z、tag 未占用
 #   2. 本地门禁：./scripts/check.sh（compileDebugKotlin → arch_check.py → detekt → testDebugUnitTest → lintDebug；
 #      破损代码连构建都不进）
-#   3. 生成 changelog（上次 tag..HEAD 的 conventional commits 自动分类）
+#   3. 读取并验证已提交的版本说明
 #   4. 本地 assembleRelease（签名，需 local.properties 已就绪）→ keep-rule 检查
 #      （release_keep_check.sh 看 R8 之后的 dex，失败不归档不打 tag）→ 复制到
 #      dist/sync-player-<version>-<shortsha>.apk + 生成 SHA256SUMS
@@ -101,7 +101,7 @@ github_publish() {
   sha="$(sha256sum "dist/$APK_NAME" | awk '{print $1}')"
   sums_file="$TMP_DIR/SHA256SUMS"
   printf '%s  %s\n' "$sha" "$APK_NAME" > "$sums_file"
-  # 正文：tag 注解（分类 changelog）+ 校验和节
+  # 正文：tag 注解（版本说明）+ 校验和节
   # $(…) 已去掉尾部换行；不要在 bash 里再做 rstrip（曾因习惯写法写错只剩首字符）。
   body="$(git tag -l --format='%(contents)' "$TAG")"
   printf '%s\n\n### Checksums (SHA256)\n\n```text\n%s  %s\n```\n' "$body" "$sha" "$APK_NAME" > "$TMP_DIR/body.md"
@@ -201,45 +201,17 @@ check_release_head
 echo "==> 本地门禁：./scripts/check.sh"
 ./scripts/check.sh
 
-# --- 3. changelog（上次 tag..HEAD 的 conventional commits 自动分类）---
-LAST_TAG="$(git describe --tags --abbrev=0 "$RELEASE_SHA" 2>/dev/null || true)"
-CL_RANGE="${LAST_TAG:+$LAST_TAG..}$RELEASE_SHA"
-FEATS=""; FIXES=""; DOCS=""; TESTS=""; REFACTORS=""; PERFS=""; MISC=""
-cc_re='^([a-zA-Z]+)(\([^)]*\))?!?:[[:space:]](.+)$'
-while IFS= read -r subject; do
-  [[ -z "$subject" ]] && continue
-  case "$subject" in release:*) continue ;; esac
-  if [[ "$subject" =~ $cc_re ]]; then
-    ctype="${BASH_REMATCH[1]}"; cdesc="${BASH_REMATCH[3]}"
-  else
-    ctype="other"; cdesc="$subject"
-  fi
-  case "$ctype" in
-    feat)          FEATS+="- $cdesc"$'\n' ;;
-    fix)           FIXES+="- $cdesc"$'\n' ;;
-    docs)          DOCS+="- $cdesc"$'\n' ;;
-    test|tests)    TESTS+="- $cdesc"$'\n' ;;
-    refactor)      REFACTORS+="- $cdesc"$'\n' ;;
-    perf)          PERFS+="- $cdesc"$'\n' ;;
-    chore|ci|build|style|revert) MISC+="- $cdesc"$'\n' ;;
-    release)       ;;
-    *)             MISC+="- $cdesc"$'\n' ;;
-  esac
-done < <(git log --no-merges "$CL_RANGE" --pretty=tformat:"%s")
-
-cl_emit() { [[ -z "$2" ]] && return 0; printf '### %s\n\n%s\n' "$1" "$2"; }
-{
-  printf 'Release %s\n\n' "$VERSION"
-  cl_emit "Features"      "$FEATS"
-  cl_emit "Bug Fixes"     "$FIXES"
-  cl_emit "Documentation" "$DOCS"
-  cl_emit "Tests"         "$TESTS"
-  cl_emit "Refactor"      "$REFACTORS"
-  cl_emit "Performance"   "$PERFS"
-  cl_emit "Miscellaneous" "$MISC"
-} > "$NOTE_FILE"
-echo "==> changelog 生成完成（自 ${LAST_TAG:-start} 以来）"
-sed -n '1,20p' "$NOTE_FILE"
+# --- 3. 版本说明：必须来自当前提交，禁止用提交标题充当正文 ---
+NOTES_PATH="release-notes/$TAG.md"
+git cat-file -e "$RELEASE_SHA:$NOTES_PATH" 2>/dev/null || {
+  echo "❌ 缺少已提交的版本说明 $NOTES_PATH" >&2; exit 1;
+}
+git show "$RELEASE_SHA:$NOTES_PATH" > "$NOTE_FILE"
+if ! python3 scripts/validate_release_notes.py "$NOTE_FILE"; then
+  echo "❌ 版本说明无有效正文：$NOTES_PATH" >&2; exit 1
+fi
+echo "==> 版本说明：$NOTES_PATH"
+cat "$NOTE_FILE"
 
 # --- 4. 本地签名构建 + 产物（assembleRelease 失败不会留下 tag）---
 check_release_head
@@ -311,7 +283,7 @@ fi
 
 echo ""
 echo "✅ 发版完成："
-echo "   tag:   $TAG（annotated，注解含分类 changelog；已推送到 origin）"
+echo "   tag:   $TAG（annotated，注解含版本说明；已推送到 origin）"
 echo "   release: $RELEASE_URL（附 APK + SHA256SUMS）"
 echo "   产物:  dist/$APK_NAME + dist/SHA256SUMS（gitignored）"
 echo "   安装:  adb install -r dist/$APK_NAME"

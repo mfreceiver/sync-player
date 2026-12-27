@@ -10,13 +10,34 @@
 
 ---
 
+## 安装校验与源码构建
+
+从 [Releases](https://github.com/mfreceiver/sync-player/releases) 下载同版本 APK 和 `SHA256SUMS`，在同一目录运行 `sha256sum -c SHA256SUMS`。使用 Android SDK build-tools 中的 `apksigner verify --print-certs sync-player-<version>-<sha>.apk`，核对证书 SHA-256 指纹：
+
+```text
+a29cedb9af4ff4bbb80704cf60f476539281a3aeb30d3aa2adbcd660a83b0498
+```
+
+源码构建需要 Android Studio JBR（OpenJDK 25）与 Android SDK：
+
+```bash
+git clone https://github.com/mfreceiver/sync-player.git
+cd sync-player
+echo "sdk.dir=$HOME/Android/Sdk" > local.properties  # 使用自己的 SDK 路径
+source scripts/env.sh
+./scripts/check.sh
+./gradlew assembleDebug
+```
+
+调试 APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。
+
 ## 1. 概述
 
 | 项 | 值 |
 |---|---|
 | 发版入口 | `./scripts/release.sh <x.y.z>`（单命令，全流程本机完成）；`--upload-only <x.y.z>` 只补传 GitHub 附件 |
 | 产出 | `dist/sync-player-<version>-<shortsha>.apk` + `dist/SHA256SUMS`（gitignored） |
-| tag | annotated `v<x.y.z>`，注解 = 分类 changelog，随 main 一起 push |
+| tag | annotated `v<x.y.z>`，注解 = 版本说明，随 main 一起 push |
 | GitHub Release | `https://github.com/mfreceiver/sync-player/releases/tag/v<x.y.z>`：正文 = tag 注解 + 校验和节，附件 = APK + `SHA256SUMS`（由 `release.sh` 自动创建并回读校验） |
 | CI | 无（曾用于发版与校验，2026-12-01 连同校验 workflow/脚本完全移除，仅本地发版） |
 
@@ -120,7 +141,7 @@ export ANDROID_HOME=<Android SDK 目录>          # 非 shell 登录环境不会
 
 ### 4.1 `release.sh` 做什么
 
-[`scripts/release.sh`](../scripts/release.sh) 校验 → **本地门禁** → 生成分类 changelog →
+[`scripts/release.sh`](../scripts/release.sh) 校验 → **本地门禁** → 读取并验证版本说明 →
 签名构建 → keep-rule 检查 → 产物归档 → 打 annotated tag → push → GitHub Release：
 
 1. **校验**：版本格式 `x.y.z`；tag 未被占用；当前分支必须是 `main`；工作树干净。
@@ -129,7 +150,7 @@ export ANDROID_HOME=<Android SDK 目录>          # 非 shell 登录环境不会
    `compileDebugKotlin` → `scripts/arch_check.py` → `detekt` → `testDebugUnitTest` → `lintDebug`
    ——任一步失败即非零退出并打印失败步骤与报告路径，破损代码**连构建都不进**
    （JDK / SDK 由 `scripts/env.sh` 解析，找不到时报错退出）。
-3. **生成分类 changelog**：上次 tag..HEAD 的 conventional commits 按类型分节（见 §5）。
+3. **读取并验证版本说明**：读取 `release-notes/v<x.y.z>.md` 并检查非空和占位文字（见 §5）。
 4. **签名构建**：`./gradlew assembleRelease -PreleaseVersion=<tag去v>`（读 `local.properties`
    的 `release.*` 签名）→ **keep-rule 检查** `./scripts/release_keep_check.sh app-release.apk`：
    解出 APK 的全部 `classes*.dex`，用 build-tools 的 `dexdump` 断言 jcifs-ng / sshj 按反射或按名称
@@ -140,7 +161,7 @@ export ANDROID_HOME=<Android SDK 目录>          # 非 shell 登录环境不会
    失效路径的自测：`./scripts/release_keep_check_test.sh`（桩 dexdump + 假 APK，不构建）。
    → 复制 `app-release.apk` 到
    `dist/sync-player-<version>-<shortsha>.apk`，同目录生成 `SHA256SUMS`（`dist/` 已 gitignore）。
-5. **打 annotated tag** `v<x.y.z>`：把分类 changelog 写进 tag 注解（`git tag -a -F --cleanup=verbatim`）。
+5. **打 annotated tag** `v<x.y.z>`：把版本说明写进 tag 注解（`git tag -a -F --cleanup=verbatim`）。
    **必须 `verbatim`**：git 默认清理会把 `#` 开头的行当注释删掉，`### Features` 等分节标题会从注解里消失
    （v13.4.0–v13.5.1 的 tag 注解即如此，历史 tag 不改）。
 6. **push**：固定 SHA + tag OID **原子推送** `git push --atomic origin <sha>:refs/heads/main <oid>:refs/tags/<tag>`，
@@ -184,42 +205,12 @@ export ANDROID_HOME=<Android SDK 目录>          # 非 shell 登录环境不会
 
 ## 5. Changelog 规范
 
-`release.sh` 自动生成 **分类 changelog**，写入 **annotated tag 注解**（本地 `git tag -n99` /
-`git show` 可查看）。
+每次发版前，维护者在 `release-notes/v<x.y.z>.md` 编写该版本的用户可读说明并提交。
+写清升级必做事项、用户可见变化和已知限制；对照上一版本核实，避免直接罗列提交标题。
+脚本在构建前检查文件存在且包含实际正文，拒绝空白或只有 TODO、TBD、待填写等占位文字的说明，
+再将原文写入 annotated tag 注解。Release 使用同一份说明并附加校验和；已有 Release 正文不会被补传流程修改。
 
-生成逻辑：`git log --no-merges <上次 tag>..HEAD` 取全部 commit subject，按 conventional-commit
-正则 `^([a-zA-Z]+)(\([^)]*\))?!?:[[:space:]](.+)$` 解析出 `type` / `scope` / `description`（scope 被丢弃，
-只保留 description），再按 `type` 归入分节：
-
-| type | 分节 |
-|---|---|
-| `feat` | Features |
-| `fix` | Bug Fixes |
-| `docs` | Documentation |
-| `test` / `tests` | Tests |
-| `refactor` | Refactor |
-| `perf` | Performance |
-| `chore` / `ci` / `build` / `style` / `revert` / 其它 | Miscellaneous |
-| `release` | **跳过**（不发版 meta 噪声） |
-
-特点：
-
-- **不落盘** `CHANGELOG.md`——changelog 只存 tag 注解。
-- 本地查看：`git tag -n99 v<x.y.z>` 或 `git show v<x.y.z>`。
-- 非 conventional 格式的 commit（如纯中文 subject）归入 Miscellaneous。
-
-提交信息遵循本文末「提交信息规范」（强制）；changelog 分类前缀映射如下：
-
-```
-feat:            新功能
-fix(scope):      修 bug（scope 可选，会被丢弃只留描述）
-docs:            文档
-test:            测试
-refactor:        重构（不改行为）
-perf:            性能
-chore/ci/build/style/revert:  杂项
-release:         发版元提交（自动跳过）
-```
+本地查看：`git tag -n99 v<x.y.z>` 或 `git show v<x.y.z>`。历史 tag 与 Release 不修改。
 
 ---
 
