@@ -9,7 +9,7 @@
 | Language | Kotlin | 2.5.0 |
 | Build | Gradle 9.9.4 / Android Gradle Plugin | 9.5.3 |
 | Annotation Proc | KSP | 2.3.15 |
-| UI | Jetpack Compose + Material 3 | BOM 2026.01.00 |
+| UI | Jetpack Compose + Material 3 | BOM 2026.12.00 |
 | Architecture | MVI (Player) / MVVM + Repository, Hilt DI | Hilt 2.61 |
 | Database | Room (schema **v6**, `exportSchema=true`) | 2.8.5 |
 | Player | Media3 / ExoPlayer | 1.11.1 |
@@ -23,7 +23,7 @@
 | EXIF | androidx.exifinterface | 1.4.1 |
 | Async | Coroutines + Flow | 1.11.0 |
 | Preferences | DataStore Preferences | 1.3.0 |
-| Navigation / Lifecycle / Activity | Navigation 2.10.2 / Lifecycle 2.11.1 / Activity-Compose 1.13.0 / Core-KTX 1.19.1 / AppCompat 1.8.0 | - |
+| Navigation / Lifecycle / Activity | Navigation 2.10.2 / Lifecycle 2.11.1 / Activity-Compose 1.13.1 / Core-KTX 1.20.0 / AppCompat 1.8.0 | - |
 
 Versions are centralized in `gradle/libs.versions.toml` (single source of truth). Do not pin versions inline in `app/build.gradle.kts`.
 

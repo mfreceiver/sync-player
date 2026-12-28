@@ -50,7 +50,7 @@ val gitVersionCode: Int = versionCodeBase +
 
 android {
     namespace = "cn.vectory.syncplayer"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     signingConfigs {
         create("release") {

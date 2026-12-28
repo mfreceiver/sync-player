@@ -18,7 +18,7 @@
 ## Environment
 
 - **JAVA_HOME**: Android Studio 内置 JBR（OpenJDK 25；Robolectric ≥ 4.17、MockK ≥ 1.14 必须与之兼容）。`scripts/env.sh` 先沿用已设置的 `JAVA_HOME`，否则探测 `$HOME/android-studio/jbr` 等常见安装位置；都找不到就 `export JAVA_HOME=<jbr 目录>`。
-- **ANDROID_HOME**: Android SDK（build-tools 36.0.0；compileSdk **37**、targetSdk **35**、minSdk 34）。非登录 shell 不继承该变量——统一 `source scripts/env.sh`（沿用 `ANDROID_HOME` / `ANDROID_SDK_ROOT`，缺省 `$HOME/Android/Sdk`），不要手写 export。仓库内不写死机器路径。
+- **ANDROID_HOME**: Android SDK（build-tools 36.0.0；compileSdk **37.2**、targetSdk **35**、minSdk 34）。非登录 shell 不继承该变量——统一 `source scripts/env.sh`（沿用 `ANDROID_HOME` / `ANDROID_SDK_ROOT`，缺省 `$HOME/Android/Sdk`），不要手写 export。仓库内不写死机器路径。
 - **Project root**: 本仓库根目录（`git rev-parse --show-toplevel`）· **Gradle** 9.9.4（AGP 9.5.3 / Kotlin 2.5.0 / KSP 2.3.15 / Hilt 2.61，见 `gradle/libs.versions.toml`）
 - **无 LSP**：Hilt/Room（KSP）与 Compose Compiler 的生成代码没有可解析的语言服务。**Gradle 编译是类型/语法的唯一验证来源**，其他工具的诊断不作数。
 - **构建资源**（2026-12-12）：全量门禁同一时间只跑一个；委派开发只跑专项测试，合入候选的全量门禁由编排者串行执行。`gradle.properties` 限制 `workers.max=2`、串行、daemon 空闲 10 分钟退出；不要在多个 worktree 同时跑 `check.sh`，否则内存与 CPU 会被多份 Gradle/Kotlin daemon 挤爆。
