@@ -7,7 +7,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.testTag
@@ -59,6 +64,39 @@ class AuroraSemanticsTest {
             playbackUndo = mockk<PlaybackUndo>(relaxed = true),
             ioDispatcher = Dispatchers.Unconfined,
         )
+    }
+
+    @Test
+    fun settingsPanelTracksWindowHeightAndKeepsLastActionReachable() {
+        var heightPx by mutableIntStateOf(300)
+        composeRule.setContent {
+            val window = LocalWindowInfo.current
+            val resized = object : WindowInfo by window {
+                override val containerSize: IntSize
+                    get() = IntSize(window.containerSize.width, heightPx)
+            }
+            CompositionLocalProvider(LocalWindowInfo provides resized) {
+                AuroraSettingsModal(
+                    visible = true,
+                    isFullscreen = false,
+                    showControls = true,
+                    videoId = 1L,
+                    playbackSpeed = 1f,
+                    isTrashed = false,
+                    errorSequence = null,
+                    onDismiss = {},
+                    onDirectionChange = {},
+                    onSpeedChange = {},
+                    onToggleTrash = { false },
+                    onTrashSucceeded = {},
+                )
+            }
+        }
+        val panel = composeRule.onNodeWithTag("player_aurora_settings_panel")
+        assertEquals(240, panel.fetchSemanticsNode().size.height)
+        composeRule.runOnIdle { heightPx = 200 }
+        assertEquals(160, panel.fetchSemanticsNode().size.height)
+        composeRule.onNodeWithTag("player_aurora_recycle_action").performScrollTo().assertIsDisplayed()
     }
 
     @Test

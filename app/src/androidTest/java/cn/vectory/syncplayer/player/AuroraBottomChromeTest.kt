@@ -28,7 +28,7 @@ class AuroraBottomChromeTest {
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             val state = PlayerUiState(autoHideControls = true, isPlaying = playing.value)
-            Box(playerIdleModifier(state, blocked.value) { timeouts++ })
+            Box(Modifier.playerIdleControls(state, blocked.value) { timeouts++ })
         }
         composeRule.mainClock.advanceTimeBy(3_500)
         assertEquals(0, timeouts)

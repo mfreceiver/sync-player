@@ -113,6 +113,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -855,6 +856,9 @@ internal fun AuroraSettingsModal(
                     exit = shrinkVertically(animationSpec = AuroraTokens.AuroraPanelShrink) +
                         fadeOut(animationSpec = AuroraTokens.AuroraFadeOut),
                 ) {
+                    val windowHeight = with(LocalDensity.current) {
+                        LocalWindowInfo.current.containerSize.height.toDp()
+                    }
                     Surface(
                         modifier = Modifier
                             // Content-adaptive width: the panel is as wide as its widest
@@ -869,7 +873,7 @@ internal fun AuroraSettingsModal(
                             // intrinsics pass through untouched.
                             .width(IntrinsicSize.Max)
                             .widthIn(max = AuroraTokens.AuroraPanelMaxWidth)
-                            .heightIn(max = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * AuroraTokens.AuroraPanelMaxHeightFraction)
+                            .heightIn(max = windowHeight * AuroraTokens.AuroraPanelMaxHeightFraction)
                             .padding(horizontal = AuroraTokens.AuroraEdgePadding)
                             .clip(RoundedCornerShape(AuroraTokens.AuroraPanelRadius))
                             .testTag("player_aurora_settings_panel")

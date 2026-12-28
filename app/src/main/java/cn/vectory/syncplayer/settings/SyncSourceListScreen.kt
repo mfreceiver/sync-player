@@ -66,7 +66,7 @@ fun SyncSourceListScreen(
                 items(sources, key = { it.id }) { source ->
                     ListItem(
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        headlineContent = { Text(source.name) },
+                        content = { Text(source.name) },
                         supportingContent = { Text("${source.protocol.name} · ${source.host}:${source.port}") },
                         leadingContent = {
                             Icon(

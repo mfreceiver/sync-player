@@ -16,7 +16,7 @@ import kotlinx.coroutines.delay
 
 /** Observe touches before the video view or controls consume them. Never consume a gesture here. */
 @Composable
-internal fun playerIdleModifier(state: PlayerUiState, blocked: Boolean, onTimeout: () -> Unit): Modifier {
+internal fun Modifier.playerIdleControls(state: PlayerUiState, blocked: Boolean, onTimeout: () -> Unit): Modifier {
     var touching by remember { mutableStateOf(false) }
     var interaction by remember { mutableIntStateOf(0) }
     val hide by rememberUpdatedState(onTimeout)
@@ -30,7 +30,7 @@ internal fun playerIdleModifier(state: PlayerUiState, blocked: Boolean, onTimeou
             if (!touching) hide()
         }
     }
-    return Modifier.pointerInput(Unit) {
+    return pointerInput(Unit) {
         try {
             awaitPointerEventScope {
                 while (true) {

@@ -171,7 +171,7 @@ fun GainAnalysisScreen(
                                     colors = ListItemDefaults.colors(
                                         containerColor = androidx.compose.ui.graphics.Color.Transparent,
                                     ),
-                                    headlineContent = {
+                                    content = {
                                         Text(
                                             text = stringResource(
                                                 R.string.gain_failed_file,
@@ -270,7 +270,7 @@ fun GainAnalysisScreen(
                                 colors = ListItemDefaults.colors(
                                         containerColor = androidx.compose.ui.graphics.Color.Transparent,
                                     ),
-                                headlineContent = {
+                                content = {
                                     Text(
                                         text = stringResource(
                                             R.string.gain_failed_file,
@@ -304,7 +304,7 @@ fun GainAnalysisScreen(
                             colors = ListItemDefaults.colors(
                                         containerColor = androidx.compose.ui.graphics.Color.Transparent,
                                     ),
-                            headlineContent = {
+                            content = {
                                 Text(
                                     text = video.fileName,
                                     maxLines = 1,

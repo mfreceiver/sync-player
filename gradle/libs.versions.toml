@@ -12,7 +12,7 @@ navigation = "2.10.2"
 hilt = "2.61"
 hilt-navigation-compose = "1.4.0"
 room = "2.8.5"
-media3 = "1.11.1"
+media3 = "1.11.2"
 jcifs = "2.1.10"
 sshj = "0.41.2"
 bouncycastle = "1.87"
@@ -20,13 +20,13 @@ security-crypto = "1.1.0"
 coroutines = "1.11.0"
 datastore = "1.3.0"
 appcompat = "1.8.0"
-exifinterface = "1.4.1"
+exifinterface = "1.4.2"
 junit = "4.13.2"
-mockk = "1.14.12"
+mockk = "1.14.13"
 robolectric = "4.18.1"
-turbine = "1.2.0"
-androidx-test-ext-junit = "1.2.1"
-androidx-test-espresso = "3.6.1"
+turbine = "1.2.1"
+androidx-test-ext-junit = "1.3.0"
+androidx-test-espresso = "3.7.0"
 detekt = "2.0.0-alpha.7"
 
 [libraries]
@@ -53,7 +53,6 @@ hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref
 hilt-compiler = { group = "com.google.dagger", name = "hilt-compiler", version.ref = "hilt" }
 hilt-navigation-compose = { group = "androidx.hilt", name = "hilt-navigation-compose", version.ref = "hilt-navigation-compose" }
 room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
 room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
 media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
 media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "media3" }
@@ -75,10 +74,8 @@ mockk-android = { group = "io.mockk", name = "mockk-android", version.ref = "moc
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
 coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
 turbine = { group = "app.cash.turbine", name = "turbine", version.ref = "turbine" }
-hilt-android-testing = { group = "com.google.dagger", name = "hilt-android-testing", version.ref = "hilt" }
 androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidx-test-ext-junit" }
 androidx-test-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "androidx-test-espresso" }
-room-testing = { group = "androidx.room", name = "room-testing", version.ref = "room" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

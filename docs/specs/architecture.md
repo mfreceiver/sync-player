@@ -12,15 +12,15 @@
 | UI | Jetpack Compose + Material 3 | BOM 2026.12.00 |
 | Architecture | MVI (Player) / MVVM + Repository, Hilt DI | Hilt 2.61 |
 | Database | Room (schema **v6**, `exportSchema=true`) | 2.8.5 |
-| Player | Media3 / ExoPlayer | 1.11.1 |
+| Player | Media3 / ExoPlayer | 1.11.2 |
 | SMB | jcifs-ng | 2.1.10 |
 | SFTP | SSHJ (with custom TOFU Verifier) | 0.41.2 |
-| Testing | JUnit 4, MockK, Robolectric, Coroutines Test, Turbine | 4.13.2 / 1.14.12 / 4.18.1 / 1.2.0（JBR 25 要求 Robolectric ≥ 4.17、MockK ≥ 1.14） |
+| Testing | JUnit 4, MockK, Robolectric, Coroutines Test, Turbine | 4.13.2 / 1.14.13 / 4.18.1 / 1.2.1（JBR 25 要求 Robolectric ≥ 4.17、MockK ≥ 1.14） |
 | Crypto | BouncyCastle (`bcprov-jdk18on` for NTLM MD4; `bcutil-jdk18on` + `bcpkix-jdk18on` pinned to the same `version.ref`) | 1.87 |
 | Security | androidx.security.crypto | 1.1.0 |
 | Biometric | androidx.biometric | 1.1.0 |
 | Images | Coil Compose | 2.7.0 |
-| EXIF | androidx.exifinterface | 1.4.1 |
+| EXIF | androidx.exifinterface | 1.4.2 |
 | Async | Coroutines + Flow | 1.11.0 |
 | Preferences | DataStore Preferences | 1.3.0 |
 | Navigation / Lifecycle / Activity | Navigation 2.10.2 / Lifecycle 2.11.1 / Activity-Compose 1.13.1 / Core-KTX 1.20.0 / AppCompat 1.8.0 | - |

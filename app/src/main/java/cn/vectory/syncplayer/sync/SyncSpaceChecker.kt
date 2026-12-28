@@ -9,7 +9,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 /**
- * 字节数的人类可读格式化（空间预检日志与 `R.string.storage_volume_free_space` 共用）。
+ * 字节数的人类可读格式化（空间预检日志）。
  *
  * 从 [SyncEngine] 提取为包级函数：[SyncSpaceChecker] 与 [SyncEngine] 都需要它，
  * 提为顶层避免在两处重复实现。

@@ -20,13 +20,11 @@ plugins {
 //     so installable as upgrade).
 // Do NOT hand-edit versionCode/versionName; tag a release via scripts/release.sh.
 fun gitOut(vararg args: String): String = try {
-    val proc = ProcessBuilder("git", *args)
-        .directory(rootProject.projectDir)
-        .redirectError(ProcessBuilder.Redirect.DISCARD)
-        .start()
-    val out = proc.inputStream.bufferedReader().readText().trim()
-    proc.waitFor()
-    out
+    providers.exec {
+        workingDir(rootProject.projectDir)
+        commandLine("git", *args)
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim()
 } catch (e: Exception) { "" }
 
 val releaseVersionOverride = providers.gradleProperty("releaseVersion").orNull?.trim()?.orEmpty()
@@ -276,7 +274,6 @@ dependencies {
 
     // Room
     implementation(libs.room.runtime)
-    implementation(libs.room.ktx)
     ksp(libs.room.compiler)
 
     // Media3 / ExoPlayer
@@ -326,7 +323,6 @@ dependencies {
     testImplementation(libs.mockk)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.turbine)
-    testImplementation(libs.room.testing)
     // Compose layout tests on the JVM (Robolectric): real resources + native
     // graphics text metrics, so width assertions are meaningful.
     testImplementation(libs.robolectric)
@@ -335,15 +331,10 @@ dependencies {
     testImplementation(libs.compose.ui.test.junit4)
 
     // Android Instrumentation Testing
-    androidTestImplementation(libs.room.testing)
-
-    // Android Instrumentation Testing
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.espresso.core)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
-    androidTestImplementation(libs.hilt.android.testing)
-    kspAndroidTest(libs.hilt.compiler)
     androidTestImplementation(libs.mockk.android)
 
     // The ComponentActivity test manifest must be merged into the target debug APK,

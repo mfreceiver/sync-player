@@ -218,7 +218,7 @@ fun StorageManagementScreen(
             externalVolumes.forEach { volume ->
                 val label = state.externalCandidates.find { it.volumeId == volume.volumeId }?.label
                     ?: stringResource(R.string.storage_volume_external)
-                ListItem(headlineContent = { Text(label) }, trailingContent = {
+                ListItem(content = { Text(label) }, trailingContent = {
                     TextButton(
                         onClick = { viewModel.requestUnregister(volume.volumeId) },
                         enabled = volumeOperationsEnabled,
@@ -247,7 +247,7 @@ fun StorageManagementScreen(
                     LazyColumn(Modifier.heightIn(max = 320.dp)) {
                         items(state.externalCandidates, key = { it.volumeId }) { card ->
                             ListItem(
-                                headlineContent = { Text(card.label) },
+                                content = { Text(card.label) },
                                 trailingContent = if (card.isRegistered) {
                                     { Text(stringResource(R.string.storage_volume_registered)) }
                                 } else null,

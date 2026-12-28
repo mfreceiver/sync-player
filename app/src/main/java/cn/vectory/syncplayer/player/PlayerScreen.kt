@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.core.content.edit
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -330,7 +331,7 @@ internal fun PlayerScreen(
     var showGestureGuide by remember { mutableStateOf(!guidePreferences.getBoolean("read", false)) }
     if (showGestureGuide) {
         val dismissGuide = {
-            guidePreferences.edit().putBoolean("read", true).apply()
+            guidePreferences.edit { putBoolean("read", true) }
             showGestureGuide = false
         }
         GlassAlertDialog(
@@ -375,7 +376,7 @@ internal fun PlayerScreen(
     LaunchedEffect(uiState.showControls, uiState.videoItem?.id) { speedMenu = false }
     val queue by viewModel.allVideoIds.collectAsStateWithLifecycle()
     val index = remember(queue, uiState.videoItem?.id) { queue.indexOf(uiState.videoItem?.id) }
-    val idleModifier = playerIdleModifier(
+    val idleModifier = Modifier.playerIdleControls(
         state = uiState,
         blocked = showSettingsPopup || showGestureGuide || speedMenu || seekSource != SeekSource.NONE,
         onTimeout = viewModel::hideIdleControls,
@@ -616,31 +617,28 @@ internal class SeekCommitListener(private val viewModel: PlayerViewModel) : Play
             // ITS issuance deadline; callback timing is not attribution evidence.
             return
         }
-        when (reason) {
-            Player.DISCONTINUITY_REASON_SEEK -> {
-                if (!flight.sawSeek) {
-                    flight.sawSeek = true
-                    flight.confirmed = true
-                    if (viewModel.pendingSeekCommit == flight.intent.record) {
-                        viewModel.acknowledgeSeek(flight.intent.record, newPosition.positionMs)
-                    } else viewModel.observeSeekPosition(newPosition.positionMs)
+        if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+            if (!flight.sawSeek) {
+                flight.sawSeek = true
+                flight.confirmed = true
+                if (viewModel.pendingSeekCommit == flight.intent.record) {
+                    viewModel.acknowledgeSeek(flight.intent.record, newPosition.positionMs)
+                } else viewModel.observeSeekPosition(newPosition.positionMs)
+            } else viewModel.observeSeekPosition(newPosition.positionMs)
+            scheduleQuietDrain()
+        } else {
+            // The first adjustment of the first clean flight can confirm it.
+            // Once a predecessor could still adjust, this event is ambiguous.
+            val attributable = !flight.sawSeek && !predecessorAdjustmentPossible
+            if (attributable) {
+                flight.confirmed = true
+                if (viewModel.pendingSeekCommit == flight.intent.record) {
+                    viewModel.acknowledgeSeek(flight.intent.record, newPosition.positionMs)
                 } else viewModel.observeSeekPosition(newPosition.positionMs)
                 scheduleQuietDrain()
-            }
-            Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT -> {
-                // The first adjustment of the first clean flight can confirm it.
-                // Once a predecessor could still adjust, this event is ambiguous.
-                val attributable = !flight.sawSeek && !predecessorAdjustmentPossible
-                if (attributable) {
-                    flight.confirmed = true
-                    if (viewModel.pendingSeekCommit == flight.intent.record) {
-                        viewModel.acknowledgeSeek(flight.intent.record, newPosition.positionMs)
-                    } else viewModel.observeSeekPosition(newPosition.positionMs)
-                    scheduleQuietDrain()
-                } else {
-                    viewModel.observeSeekPosition(newPosition.positionMs)
-                    if (flight.sawSeek) scheduleQuietDrain()
-                }
+            } else {
+                viewModel.observeSeekPosition(newPosition.positionMs)
+                if (flight.sawSeek) scheduleQuietDrain()
             }
         }
     }

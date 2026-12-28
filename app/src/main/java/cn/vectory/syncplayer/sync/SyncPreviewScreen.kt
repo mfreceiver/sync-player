@@ -683,7 +683,7 @@ internal fun SyncActionItem(
     val isPermanent = action.type == SyncActionType.DELETE_BOTH
     ListItem(
         modifier = Modifier.heightIn(min = 48.dp),
-        headlineContent = {
+        content = {
             Text(
                 text = action.relativePath.substringAfterLast('/'),
                 maxLines = 1,

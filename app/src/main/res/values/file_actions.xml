@@ -4,8 +4,6 @@
     <string name="file_batch_select_all">全选</string>
     <string name="file_batch_invert">反选</string>
     <string name="file_batch_clear">清空</string>
-    <string name="file_batch_rating">批量评级</string>
-    <string name="file_batch_stars">%1$d 星</string>
     <string name="file_batch_trash">移入回收站</string>
     <string name="file_batch_restore">恢复</string>
     <string name="file_batch_confirm_title">确认批量操作</string>

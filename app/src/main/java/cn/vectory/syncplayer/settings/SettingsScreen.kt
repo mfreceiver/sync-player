@@ -110,19 +110,19 @@ fun SettingsScreen(
             Column(Modifier.fillMaxWidth().glassSurface(GlassRole.Card, GlassTokens.cardRadius)) {
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    headlineContent = { Text(stringResource(R.string.settings_configure_source)) },
+                    content = { Text(stringResource(R.string.settings_configure_source)) },
                     modifier = Modifier.clickable { onNavigateToSyncSourceList() }
                 )
                 SettingsDivider()
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    headlineContent = { Text(stringResource(R.string.settings_configure_sync)) },
+                    content = { Text(stringResource(R.string.settings_configure_sync)) },
                     modifier = Modifier.clickable { onNavigateToSyncRelationList() }
                 )
                 SettingsDivider()
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    headlineContent = { Text(stringResource(R.string.storage_management)) },
+                    content = { Text(stringResource(R.string.storage_management)) },
                     supportingContent = { Text(stringResource(R.string.storage_management_desc, locationLabel)) },
                     modifier = Modifier.clickable { onNavigateToStorageManagement() }
                 )
@@ -131,7 +131,7 @@ fun SettingsScreen(
                 // The first background sync asks once; a dismissed prompt must not become a dead end.
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    headlineContent = { Text(stringResource(R.string.settings_notifications)) },
+                    content = { Text(stringResource(R.string.settings_notifications)) },
                     supportingContent = {
                         Text(
                             stringResource(
@@ -145,7 +145,7 @@ fun SettingsScreen(
                 SettingsDivider()
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    headlineContent = { Text(stringResource(R.string.settings_show_onboarding)) },
+                    content = { Text(stringResource(R.string.settings_show_onboarding)) },
                     supportingContent = { Text(stringResource(R.string.settings_show_onboarding_desc)) },
                     modifier = Modifier.clickable { viewModel.resetOnboardingDismissed() }
                 )
@@ -161,7 +161,7 @@ fun SettingsScreen(
             Column(Modifier.fillMaxWidth().glassSurface(GlassRole.Card, GlassTokens.cardRadius)) {
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    headlineContent = { Text(stringResource(R.string.settings_quick_recycle)) },
+                    content = { Text(stringResource(R.string.settings_quick_recycle)) },
                     supportingContent = { Text(stringResource(R.string.settings_quick_recycle_desc)) },
                     trailingContent = {
                         Switch(
@@ -178,7 +178,7 @@ fun SettingsScreen(
                 SettingsDivider()
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    headlineContent = { Text(stringResource(R.string.settings_volume_balance)) },
+                    content = { Text(stringResource(R.string.settings_volume_balance)) },
                     trailingContent = {
                         Switch(checked = state.volumeBalance, onCheckedChange = null)
                     },
@@ -191,13 +191,13 @@ fun SettingsScreen(
                 SettingsDivider()
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    headlineContent = { Text(stringResource(R.string.gain_title)) },
+                    content = { Text(stringResource(R.string.gain_title)) },
                     modifier = Modifier.clickable(onClick = onNavigateToGainAnalysis)
                 )
                 SettingsDivider()
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    headlineContent = { Text(stringResource(R.string.settings_orientation_follow_system)) },
+                    content = { Text(stringResource(R.string.settings_orientation_follow_system)) },
                     trailingContent = {
                         Switch(
                             checked = state.followSystemOrientation,
@@ -223,7 +223,7 @@ fun SettingsScreen(
                 if (glassSettings != null) {
                     ListItem(
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        headlineContent = { Text(stringResource(R.string.settings_reduce_transparency)) },
+                        content = { Text(stringResource(R.string.settings_reduce_transparency)) },
                         trailingContent = {
                             Switch(checked = glassSettings.reduceTransparency, onCheckedChange = null)
                         },
@@ -238,7 +238,7 @@ fun SettingsScreen(
 
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    headlineContent = { Text(stringResource(R.string.settings_app_lock)) },
+                    content = { Text(stringResource(R.string.settings_app_lock)) },
                     supportingContent = {
                         if (!authCapabilityInfo.canAuthenticate) {
                             Text(stringResource(R.string.settings_no_auth), color = MaterialTheme.colorScheme.error)
@@ -275,20 +275,20 @@ fun SettingsScreen(
             Column(Modifier.fillMaxWidth().glassSurface(GlassRole.Card, GlassTokens.cardRadius)) {
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    headlineContent = { Text(stringResource(R.string.settings_rebuild_metadata)) },
+                    content = { Text(stringResource(R.string.settings_rebuild_metadata)) },
                     supportingContent = { Text(stringResource(R.string.settings_rebuild_metadata_desc)) },
                     modifier = Modifier.clickable { onNavigateToMetadataRebuild() }
                 )
                 SettingsDivider()
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    headlineContent = { Text(stringResource(R.string.debug_log_title)) },
+                    content = { Text(stringResource(R.string.debug_log_title)) },
                     modifier = Modifier.clickable { onNavigateToDebugLog() }
                 )
                 SettingsDivider()
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    headlineContent = { Text(stringResource(R.string.settings_app_version)) },
+                    content = { Text(stringResource(R.string.settings_app_version)) },
                     trailingContent = {
                         Text(
                             BuildConfig.VERSION_NAME,

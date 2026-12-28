@@ -97,7 +97,7 @@ fun SyncRelationListScreen(
                             colors = ListItemDefaults.colors(
                                 containerColor = androidx.compose.ui.graphics.Color.Transparent,
                             ),
-                            headlineContent = { Text(item.relation.name) },
+                            content = { Text(item.relation.name) },
                             supportingContent = {
                                 Text(
                                     stringResource(R.string.relation_last_sync, lastSync?.let {

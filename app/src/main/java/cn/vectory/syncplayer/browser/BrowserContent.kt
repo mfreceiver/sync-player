@@ -122,7 +122,6 @@ internal fun resolveBrowserContentState(
 @Composable
 internal fun BrowserContent(
     viewMode: BrowserViewModel.ViewMode,
-    browseMode: BrowserViewModel.BrowseMode = BrowserViewModel.BrowseMode.DIRECTORY,
     browseItems: List<BrowseItem>,
     folder: String,
     browseItemsFolder: String,
@@ -136,13 +135,14 @@ internal fun BrowserContent(
     onFileLongClick: (BrowseItem) -> Unit,
     onSaveScrollPosition: (String, Int, Int) -> Unit,
     onGetScrollPosition: (String) -> Pair<Int, Int>?,
+    modifier: Modifier = Modifier,
+    browseMode: BrowserViewModel.BrowseMode = BrowserViewModel.BrowseMode.DIRECTORY,
     pendingReturnFocus: ReturnFocusTarget? = null,
     onResolveReturnFocusIndex: (List<BrowseItem>, ReturnFocusTarget) -> Int? = { _, _ -> null },
     onConsumeReturnFocus: (String) -> Unit = {},
     contentState: BrowserContentState = BrowserContentState.Content,
     onClearFilters: () -> Unit = {},
-    onRetry: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onRetry: () -> Unit = {}
 ) {
     // Keep the scroll tracker alive while a status replaces the list. Otherwise
     // navigating into an empty/loading folder disposes it before it can save the
@@ -1032,9 +1032,9 @@ private fun FolderItem(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FileItem(
-    compact: Boolean = false,
     item: BrowseItem,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
