@@ -60,6 +60,11 @@
 - 设置页的开关使用整行切换及单一开关无障碍语义；设置条目不显示图标，音量均衡下方的独立「增益分析」行进入分析页。应用锁行不可用时禁用整行，启用或停用仍须经过认证。
 
 - Media3 ExoPlayer，保留手势控制：全画面滑动 seek/音量/亮度、长按 2x、双击四区动作。
+- **视频手势状态机与引擎会话**：手势信号由 `ui.gesture.GestureKernel` 归一化，业务相位由 `player.PlayerGestureReducer`（Idle / Pending / EdgePending / EdgeBackCommitted / Seeking / Brightness / Volume / Boosting / SuppressedUntilUp）决定；引擎 prepare 代次与一次性 EOF 由 `PlayerEngineSession` 以 `EngineBinding(mediaId, epoch)` 维护，退出 / 窗口释放时失效，迟到的旧代次回调被忽略。
+- **定位会话单一发布与冻结时长**：`SeekPresentation` 是轨道与手势共用的定位会话，`PlayerViewModel.publishSeek` 是唯一发布口，同步投影 `progressScrubState`（轨道）/ `gestureSeekState`（手势进度）/ `uiState.isUserSeeking` 与 `seekTarget` / `currentPosition`。手势开始时冻结起点与时长（`GesturePlayerView.frozenSeekDurationMs` → `onGestureSeekStarted(anchorMs, frozenDurationMs)`），松手按 `base + offset` 提交并夹到冻结时长；`CANCEL` / 第二指 / 禁用只取消定位（`SeekCancel`）不 seek；轨道进度条的取消同样回滚且不改变播放位置。
+- **边缘返回保持 MOVE 达标触发**：左右各 24dp 边缘区域起手，向内横滑 `≥ 48dp` 且横向占优（`|dx| > 1.5×|dy|`）只在 `ACTION_MOVE` 提交 `EdgeBack`；向外滑、未达阈值、第二指、布局 / 焦点 / 生命周期 / 引擎错误等统一走取消清理（`cancelActiveGesture` → `GestureKernel.reset`）且不退出；边缘竖滑转为亮度 / 音量。系统手势排除区随 `edgeBackEnabled` 更新。
+- **双击在第二次合法 UP 提交**：`TapArbiter` 仅在第二次触点满足双击距离 / 时间窗并抬起时发出 `DoubleTap`；分区与 Ripple 均取**首击按下坐标**（宽/高归一化：左/右 25% 为上一个/下一个，其余上半/下半为播放切换 / 中下快捷回收；退化尺寸按 0.5 计）。第二击按下后滑动或超时按长按 / 单击处理；队尾 / 队首的手动切换按钮禁用并保留占位，而双击边界仍提示「没有上一个 / 没有下一个」，不切换也不退出（500ms 下一次切换守卫留在监听器）。
+- **长按与临时提示**：长按 2× 结束（松开、第二指、取消）只发 `BoostEnd` 并只清除倍速提示（`setSpeedOverlay(null)`），不触发单击 / 双击 / 定位提交；临时覆盖层经 `TransientFeedback` 默认 750ms、单调 token，加载完成不提前清除。
 - 视觉方向为“聚焦极光”：黑色视频画布、深色悬浮控制组与反馈胶囊、`#64B5F6 → #9575CD` 激活渐变；播放器专用 token 不跟随动态主题色。
 - 顶栏保留退出和文件名，背景不透明度 56%，宽度随标题变化，上限为安全区扣除边距后的 80%，长标题中间省略。
 - 底部共用半透明面板。可用宽度不足 400dp 时，设置在时间左侧，倍速和旋转在右侧。宽屏时设置与旋转分居播放按钮组两端，中间五键组最大宽度 420dp。播放暂停 64dp 居中，其他按钮通常 48dp，上一部、下一部在队列边界禁用并保留占位。
@@ -72,7 +77,13 @@
 
 ## 图片查看手势
 
-放大后单指平移，松手速度按 Android 系统最小、最大滑行速度逐轴过滤和限幅，使用 Compose 样条衰减。各轴到达图片边缘即停，惯性不触发翻页或退出。按下可就地停止滑行，停滑轻触不切换控件。多指切换清空速度历史。手动越界后向回拖动先抵消越界量，再平移图片。双指接管时翻页和下拉反馈回到原位。
+- **输入归属与三槽位窗口**：指针输入由 `ViewerPointerInput` 单一所有者接收，经 `ui.gesture.GestureKernel` 归一化后交给 `ViewerGestureReducer`；缩放 / 平移 / 越界 / 下拉的逐帧变换只保存在 `ViewerMotionController` 的 Compose state（`MotionTokenGuard` 保证只有最新动画代次可写帧或完成），不经过 ViewModel StateFlow。窗口最多三槽（`ViewerWindow`：previous / current / next，槽位身份 `ImageSlotKey(imageId, generation)`），翻页只在 `ViewerPageCoordinator` 校验通过并 `commitTurn` 时原子旋转；`ViewerSemantics` 只对当前页暴露一个无障碍节点。
+- **距离或速度翻页（起始设计值，非设备实测结论）**：窗口宽 `W`、密度 `d`、touchSlop 与平台最小 fling 速度下，距离阈值 `D = min(60dp, 0.25W)`，速度翻页最小位移 `F = min(D, max(16dp, touchSlop))`，最小速度 `V = max(minFling, 600dp/s)`，横向优势 `1.25×`（`|vx| ≥ 1.25×|vy|`）。松手满足 `|pageX| ≥ D`，或同向且 `|pageX| ≥ F` 且速度达标 → 翻页；反向强速度或未达阈值 → 回中；无相邻页 → 边界提示 + 回中。翻页速度历史在 `pageX == 0` 或换指时重置；松手前停顿超过 `80ms` 时速度按 0 处理（只能靠距离翻页）。
+- **跟手与边界阻尼**：有相邻页时当前 / 邻页按 1:1 跟随（位移夹在 ±宽度内）；无邻页时按 `resistedDistance(raw, limit)` 阻尼，上限 `min(72dp, 0.18W)`。放大后水平拖动先由 `distributeHorizontal` 在内容边界内平移，余量连续进入越界翻页；**回拖先抵消越界量，再平移内容**。采样频率不改变拖动手势结果。
+- **缩放与滑行**：放大后单指平移，松手速度按 Android 系统最小、最大滑行速度逐轴过滤和限幅，使用 Compose 样条衰减；内容到达边界即停，惯性不触发翻页或退出。按下即接管并停止滑行，刚滑行 / 接管翻页动画后的轻触不切换控件。多指切换清空速度历史；双指 pinch 按两指中点锚定缩放（单帧比例夹在 0.5×–2×，缩放范围 1×–5×），双指接管时翻页和下拉反馈回到原位。Pinch 后剩余一指只平移、禁用翻页 / 下拉；全松开（`AllUp`）恢复导航，缩放 `≤ 1.02×` 时收敛回适屏（1×、无偏移）。双击在适屏处按点击位置放大到 2.5×，已放大时复位；无障碍缩放步进 2×。
+- **取消语义**：`CANCEL`（平台取消、被消费、指针丢失、几何 / 媒体变化、生命周期、分离等 `CancelReason`）只清理手势状态与越界反馈（必要时发出 `Return` 视觉动作），**不触发**翻页、退出、单击、双击或滑行等任何业务提交。
+- **已看、失败页与分享守卫**：当前页只有在元数据与**正文解码**都成功（`MetadataState.Ready` 且 `DecodeState.Ready`）后才写已看；仅元数据 / 缩略图就绪不记录，快速翻过的页面不记为已看，写入在独立 `progressSaveScope`（单条 5s 超时）。元数据或解码失败的槽位保留在窗口中，显示失败与重试且可继续翻到相邻页。图片分享准备中切页、重载或退出会自动取消旧准备并使 `ViewerShareGuard` 的 token / slot 失效；准备完成前再次核对 token 与当前槽位，旧页不会弹出分享面板或迟到的失败提示。
+- **临时提示与无障碍**：翻页 / 回收等覆盖层经 `TransientFeedback` 默认显示 `750ms`（单调 token，新提示覆盖旧计时；加载完成不提前清除）。`ViewerSemantics` 用 `clearAndSetSemantics` 只对当前页暴露一个焦点：朗读文件名、单击切换控件，自定义动作只列可用的放大 / 缩小（当前页正文就绪且未超出 1×–5×）与上一张 / 下一张（无相邻页时不提供）。
 
 ## Browse 排序约定（浏览排序）
 
