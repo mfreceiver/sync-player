@@ -10,14 +10,17 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -183,10 +186,14 @@ class MediaOverlayClockTest {
         }
         composeRule.mainClock.advanceTimeByFrame()
         assertClearOfTopBar("player_top_island", "player_feedback_pill")
+        val exitingBarBottom = composeRule.onNodeWithTag("player_top_island").fetchSemanticsNode().boundsInRoot.bottom
 
         composeRule.runOnIdle { visible = false }
         composeRule.mainClock.advanceTimeBy(40L)
-        assertClearOfTopBar("player_top_island", "player_feedback_pill")
+        assertTrue(
+            "pill top (${pillTopPx()}) must clear exiting top bar snapshot ($exitingBarBottom)",
+            pillTopPx() >= exitingBarBottom - 0.5f,
+        )
 
         composeRule.runOnIdle { visible = true; containerWidth = 320.dp; fontScale = 1.8f }
         composeRule.mainClock.advanceTimeByFrame()
@@ -347,11 +354,14 @@ class MediaOverlayClockTest {
         config: ChromeExitConfig,
         onTopHeight: (Int) -> Unit,
         onBottomHeight: (Int) -> Unit,
+        onSafeBottom: (Int) -> Unit = {},
     ) {
         val (vm, player) = mockedPlayerChromeDeps()
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             MaterialTheme {
+                val safeBottom = WindowInsets.safeDrawing.getBottom(LocalDensity.current)
+                SideEffect { onSafeBottom(safeBottom) }
                 val snackbarHostState = remember { SnackbarHostState() }
                 if (config.showSnackbar) {
                     LaunchedEffect(Unit) { snackbarHostState.showTrashUndoSnackbar("trash", "undo") }
@@ -436,10 +446,12 @@ class MediaOverlayClockTest {
         var containerHeight by mutableStateOf(720.dp)
         var topReported = -1
         var bottomReported = -1
+        var observedSafeBottom = -1
         setChromeExitContent(
             ChromeExitConfig(visible = { visible }, width = { 480.dp }, height = { containerHeight }),
             onTopHeight = { topReported = it },
             onBottomHeight = { bottomReported = it },
+            onSafeBottom = { observedSafeBottom = it },
         )
         advanceFrames(3)
         val density = composeRule.density.density
@@ -458,11 +470,13 @@ class MediaOverlayClockTest {
         composeRule.runOnIdle { visible = true }
         dispatchInsets(top = 32, navBottom = 24, cutoutBottom = 160)
         advanceFrames(4)
+        assertEquals("safeDrawing bottom must stay masked by cutout", 160, observedSafeBottom)
         composeRule.runOnIdle { visible = false }
         composeRule.mainClock.advanceTimeBy(40L)
         assertTrue(topReported > 0 && bottomReported > 0)
         dispatchInsets(top = 32, navBottom = 80, cutoutBottom = 160)
         composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("safeDrawing bottom must remain unchanged at cutout", 160, observedSafeBottom)
         assertEquals(0, topReported)
         assertEquals(0, bottomReported)
         assertEquals(32 + 12f * density, pillTopPx(), 1.5f)

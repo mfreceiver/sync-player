@@ -562,22 +562,22 @@ class MediaOverlayPositionTest {
 
     @Test
     @Config(qualifiers = "w320dp-h360dp")
-    fun narrowShort320Font150ProductionChromeProtectsBottomAndKeepsSpeedCentered() =
+    fun narrowShort320Font150ProductionChromeSkipsTopPillsToProtectBottomAndMidline() =
         assertNarrowShortProductionChrome(320.dp, 1.5f, expectSpeedPlaced = false, expectTransientPlaced = false)
 
     @Test
     @Config(qualifiers = "w320dp-h360dp")
-    fun narrowShort320Font200ProductionChromeProtectsBottomAndKeepsSpeedCentered() =
+    fun narrowShort320Font200ProductionChromeSkipsTopPillsToProtectBottomAndMidline() =
         assertNarrowShortProductionChrome(320.dp, 2.0f, expectSpeedPlaced = false, expectTransientPlaced = false)
 
     @Test
     @Config(qualifiers = "w360dp-h360dp")
-    fun narrowShort360Font150ProductionChromeProtectsBottomAndKeepsSpeedCentered() =
+    fun narrowShort360Font150ProductionChromeSkipsTopPillsToProtectBottomAndMidline() =
         assertNarrowShortProductionChrome(360.dp, 1.5f, expectSpeedPlaced = false, expectTransientPlaced = false)
 
     @Test
     @Config(qualifiers = "w360dp-h360dp")
-    fun narrowShort360Font200ProductionChromeProtectsBottomAndKeepsSpeedCentered() =
+    fun narrowShort360Font200ProductionChromeSkipsTopPillsToProtectBottomAndMidline() =
         assertNarrowShortProductionChrome(360.dp, 2.0f, expectSpeedPlaced = false, expectTransientPlaced = false)
 
     @Test fun imageLoadingSpinnerResetsDelayWhenSlotChanges() {
