@@ -1256,3 +1256,49 @@
 ## ADR-055 允许系统截屏和录屏
 
 按用户要求取消 ADR-054 中的正式窗口截屏限制。主窗口不再设置 `FLAG_SECURE`，应用锁仍控制业务内容的显示。解锁后可截取当前画面，录屏和系统任务预览也可能记录可见内容。
+
+## ADR-056 自定义三槽位图片翻页与原子提交
+
+- **状态**：已采纳
+- **日期**：2027-01-01
+- **背景**：图片查看器同时承载缩放 / 平移、连续跟手的左右翻页、放大贴边后的越界移交、下拉退出与分享。若把水平翻页交给通用分页组件，指针输入会分散在分页容器与缩放/平移手势之间：连续越界、贴边移交、边界阻尼、双指接管回位、按下停止滑行等都需要跨两者协调；旧式多 owner 写法还会出现同一手势重复提交、动画互相覆盖、切页后旧解码 / 定位回调落进新槽位等问题。另一方面，媒体来自加密存储，正文解码不应把明文写入磁盘缓存；队列需要不可变快照与 revision 来判断陈旧过渡；已看记录若在元数据或缩略图阶段就写入，会在正文解码失败或用户快速翻过时产生错误记录。
+- **决策**：
+  1. **不引入 `HorizontalPager`，保留单一输入所有者**：`ViewerPointerInput` 是 Compose 指针事件的唯一所有者，经共享内核 `ui.gesture.GestureKernel` 输出归一化信号，再由 `imageviewer.ViewerGestureReducer` 转成业务动作（`ToggleControls` / `DoubleTap` / `Turn` / `Boundary` / `Dismiss` / `Return` / `Glide`）。逐帧缩放、平移、越界与下拉只写 `ViewerMotionController` 的 Compose state，`MotionTokenGuard` 保证只有最新动画代次可写帧或完成；不逐帧写 ViewModel StateFlow。
+  2. **三槽位窗口**：`ViewerWindow(revision, previous, current, next)` 最多保留当前页及左右邻页；每槽 `ImageSlot(ImageSlotKey(imageId, generation), entity, metadata, decode, decodeKey, intrinsic)` 只放纯数据，不持有平台资源。`beginDecode` / `completeDecode` 以 `ViewerDecodeKey(slot, revision, widthPx, heightPx, kind)` 精确匹配，切页或重开使用新的 `ImageSlotKey.generation`，旧回调无法写入新槽位。邻页按拖动方向按需预取 Full，其余用 Thumbnail 占位；`buildViewerImageRequest` 只开内存缓存、显式禁用磁盘缓存（加密来源不落明文磁盘缓存），缓存键包含内容身份（id / dateSynced / fileSize / generation / 尺寸 / kind）。
+  3. **翻页原子提交**：用户松手后先由 `ViewerPageCoordinator` 生成 `PageTransition(token, source, target, queueRevision, direction)`；动画完成回调必须同时通过 token、窗口 `revision`、当前槽位 `source`、目标槽位 `target` 校验，再由 `ImageViewerViewModel.commitTurn` 追加校验 `MediaQueueSnapshot` 的相邻关系（方向一致且目标确为相邻页）后才旋转窗口。任一条件不符返回失败并让动画回中，不提交任何半切换状态。队列变化经不可变 `MediaQueueSnapshot` 更新（内容相同复用 revision），`loadImage` / `commitTurn` 经 `MediaRequestGate` 分配新的 `MediaRequestKey`（mediaId + 单调 generation），迟到异步结果按 `isCurrent` 丢弃。
+  4. **已看记录延后到正文解码成功**：`maybeMarkCompleted` 只在当前页 `MetadataState.Ready` 且 `DecodeState.Ready`（Full 正文解码成功）时写入；`completedVisit` 每次 `loadImage` / `commitTurn` 重置，快速翻过或解码失败不记已看。写入在独立 `progressSaveScope` 中执行，单条 5s 有界超时，不随 ViewModel 销毁丢弃已启动保存。
+  5. **失败页可重试可继续翻页、分享带身份守卫**：元数据或解码失败的槽位保留在窗口中并显示失败与重试，可用上下张继续翻页；重试只重载当前页。分享准备使用 `SharePreparation`（busy + 可取消 Job）与 `ViewerShareGuard`（token + `ImageSlotKey`），切页、重载、退出或手动取消立即取消旧准备并使旧 token 失效；准备完成与失败提示都再次核对 token 与当前槽位，旧页不弹面板也不弹迟到失败提示。`ViewerSemantics` 用 `clearAndSetSemantics` 只暴露当前页一个焦点与可用的缩放/翻页自定义动作。
+- **放弃的方案**：
+  - 使用 `HorizontalPager` 承担翻页：分页容器自己消费水平指针与滚动、边界回弹和页面动画，缩放/平移/下拉/越界移交必须与它跨层协商；无法用一个输入所有者保证「放大贴边连续移交、回拖先抵消越界、边界阻尼、Pinch 残指导航禁用」这些统一语义。
+  - 无界邻页预取或预取整个队列：每张图都要走 Provider 与外部卷解密，三槽位已足够覆盖当前页与相邻跟手，更多槽位只增加内存与解密成本；缩略图占位已覆盖远邻。
+  - 元数据就绪即写已看，或翻页时立即写已看：正文可能解码失败、文件可能缺失，快速翻过也不等于用户看过；延后到正文 Ready 才写入，代价是用户必须停留到正文解码成功才记为已看。
+  - 把逐帧变换放进 `ViewerWindow` / ViewModel `StateFlow`：每帧都会使 ViewModel 与整页重组，违背高频状态隔离原则；UI 层 `ViewerMotionController` 的 Compose state 加 `graphicsLayer` 直接读才是最小重组面。
+  - 允许磁盘缓存加速二次打开：媒体来源含加密卷，磁盘缓存可能把明文落到缓存目录；只开内存缓存，代价是二次打开仍需重新解码。
+- **后果**：
+  - 正面：输入只有一个所有者，翻页、缩放、越界和下拉的优先级与取消清理在同一条链上可测；三槽位与 decode key 防止旧异步结果串页；翻页提交是一个原子校验；已看与分享有明确成功条件。新增 `ViewerPagePhysicsTest`、`ViewerPageCoordinatorTest`、`ViewerPageWindowTest`、`ViewerSlotLayoutTest`、`ViewerPointerInputTest`、`ViewerGestureReducerTest`、`ZoomedViewerGestureTest`、`ViewerSemanticsPolicyTest`、`ViewerShareGuardTest`、`ViewerMotionOwnershipTest`、`ViewerImageRequestTest` 等 JVM 测试覆盖。
+  - 代价：需要自己维护跟手位移、阻尼、动画所有权、原子提交与无障碍语义，代码量高于直接套分页组件；三槽位之外没有预取，远邻首次显示可能先见缩略图或等待解码。
+  - 需要守住的不变量：单一指针输入所有者；逐帧变换不经过 ViewModel StateFlow；翻页只在 `ViewerPageCoordinator` + `commitTurn` 校验通过后提交；`CANCEL` 不触发翻页 / 退出 / 单击 / 双击 / 滑行；已看只在当前页正文解码成功后写入；`buildViewerImageRequest` 保持磁盘缓存禁用；分享启动前必须核对 `ViewerShareGuard` 的 token 与槽位。
+- **影响文件**：`imageviewer/ImageViewerViewModel.kt`、`imageviewer/ImageViewerScreen.kt`、`imageviewer/ZoomableImage.kt`、`imageviewer/ViewerPageWindow.kt`、`imageviewer/ViewerImageSlots.kt`、`imageviewer/ViewerPageCoordinator.kt`、`imageviewer/ViewerPagePhysics.kt`、`imageviewer/ViewerMotionController.kt`、`imageviewer/ViewerGestureReducer.kt`、`imageviewer/ViewerPointerInput.kt`、`imageviewer/GestureGeometry.kt`、`imageviewer/ImageViewerGestureTypes.kt`、`imageviewer/ImageViewerGesturePipeline.kt`、`imageviewer/ViewerImageRequest.kt`、`imageviewer/ViewerSemantics.kt`、`imageviewer/ViewerShareGuard.kt`、`playback/queue/MediaQueueSnapshot.kt`、`playback/queue/SavedQueueIds.kt`、`playback/session/MediaRequestGate.kt`、`playback/actions/MediaActionGuard.kt`、`ui/state/TransientFeedback.kt`、`ui/gesture/*`、`docs/specs/{architecture,conventions}.md`、`ARCHITECTURE.md`、`SMOKE_TESTS.md`
+
+## ADR-057 共享物理输入识别内核与独立业务状态机
+
+- **状态**：已采纳
+- **日期**：2027-01-01
+- **背景**：播放器（`GesturePlayerView`，Android `MotionEvent`）与图片查看器（`ViewerPointerInput`，Compose 指针节点）需要同一套物理输入识别：touchSlop 观测、轴锁定（1.25× 优势）、单击 / 双击 / 长按仲裁、速度过滤与边缘分类；但两者业务语义完全不同——播放器是定位、亮度 / 音量、长按倍速、双击分区与边缘返回，图片查看器是缩放平移、跟手翻页、边界阻尼与下拉退出。若内核复制两份，阈值与取消规则会漂移；若把两端业务塞进同一共享状态机，共享层会混入业务类型，且 `ui` 不得依赖功能包、`playback` 只依赖 `domain`。另外两端都需要请求代次 / 队列快照 / 动作防重入、一次性错误事件与限时提示，这些跨查看器的非 UI 能力应下沉到契约层与共享表现状态。
+- **决策**：
+  1. **共享纯 Kotlin 物理输入内核 `ui.gesture`**：`GestureKernel`（Idle / Tracking / Dragging / Holding / Multi / Reanchored）、`AxisResolver`（touchSlop、1.25× 轴比、观测阈值与有效位移）、`TapArbiter`（单击、第二次合法 UP 提交双击、长按超时与 token 守卫）、`GestureVelocity`（`filterVelocity` 按最小 / 最大速度逐轴过滤限幅）、`GestureEdges`（`classifyEdge`），协议类型在 `GestureInput` / `GesturePolicy`（`GestureSignal`、`GestureDeadline`、`CancelReason` 等）。内核不 import Android / Compose、不持有业务状态；两端适配器各自把平台事件转成 `GestureInput`，把 `GestureSignal` 交给各自业务 reducer。
+  2. **共享契约下沉 `playback`**：`playback.queue.MediaQueueSnapshot`（不可变队列快照、revision、首次出现索引、相邻 / `QueueNeighbors` 查询）与 `SavedQueueIds.parseSavedQueueIds`；`playback.session.MediaRequestGate`（`MediaRequestKey(mediaId, generation)` 单调请求代次、`isCurrent`、`invalidate` 不清计数）；`playback.actions.MediaActionGuard`（按媒体 `tryBegin` / `finish` 防重入，`RefreshTicket` 以独立 operation 与 `loadGeneration` 防过期覆盖）。`playback` 仍只依赖 `domain`。
+  3. **共享表现状态下沉 `ui.state`**：`TransientFeedback` 管理限时 UI 值（默认 750ms、单调 token、新 `show` 取消旧计时、`clearIfCurrent`，加载完成不提前清除）；`ErrorEventPublisher` 复用既有 `ErrorEvent(message, seq)`，提供 `show` / seq 守卫 `clear` / `events` 与兼容旧 `MutableStateFlow<String?>` 赋值的 `legacyFlow`。两者都不含业务类型。
+  4. **两端业务状态机独立留在各自功能包**：`player/PlayerGestureReducer` + `PlayerGestureTypes` 实现显式相位（Idle / Pending / EdgePending / EdgeBackCommitted / Seeking / Brightness / Volume / Boosting / SuppressedUntilUp）；`player/PlayerEngineSession` 以 `EngineBinding(mediaId, epoch)` 绑定 prepare 代次并保证每次绑定 `tryAcceptEof` 至多一次。`imageviewer/ViewerGestureReducer` + `ViewerMotionController` + `ViewerPageCoordinator` + `ViewerPointerInput` 实现图片手势与动画所有权。两端只共享 `ui.gesture` 的信号协议与 `playback` / `ui.state` 的通用能力，不共享业务状态、动作类型或 reducer，也不互相引用。
+  5. **保留 ADR-019 接线**：`PlayerScreen` 仍是组合根（无 key `remember`、`createPlayer` 接缝、`PlayerSessionState` 同一批 `MutableState`）；**当前为 4 个 `DisposableEffect`**，顺序保持 window → engine listener → lifecycle → gesture（窗口 → 引擎监听 → 生命周期 → 手势），不因新增 `PlayerGestureReducer.kt` / `PlayerGestureTypes.kt` / `PlayerEngineSession.kt` 增删 effect；`SeekPresentation` 仍由 `publishSeek` 单一发布，手势起点与时长在开始时冻结。取消统一经 `GestureKernel.reset` 输出 `Cancelled`，两端 reducer 只做清理（视频 `SeekCancel` / `BoostEnd`，图片必要时 `Return`），不产生业务提交。
+- **放弃的方案**：
+  - 内核放在 `player`、由 `imageviewer` 引用：违反功能包互不直引的依赖矩阵，且 `arch_check.py` 会立即失败。
+  - 把业务状态机并入 `ui.gesture` 或其他共享层：共享层会出现 `PlayerTapZone` / `PageDirection` / 定位 / 翻页等业务类型，`ui` 的「不含业务类型」约束失守；使用 Compose/Android 类型的内核也无法保持在 `ui` 允许的依赖方向内。
+  - 写一个带 `isPlayer` 标志的通用手势状态机：两端相位与取消清理不同，标志位分支会把业务差异藏进共享层，单测难以穷举，最终仍退化成两份逻辑。
+  - 两端各留一份物理识别实现：阈值、双击提交时机与取消清理会再次漂移，这正是本次整合要消除的重复。
+  - 把 `MediaRequestGate` / `MediaActionGuard` / 队列快照放进 `domain` 或 `ui`：它们是查看器消费方契约（`playback`），`domain` 应保持纯叶子最小类型，`ui` 不得承接查看方队列/请求会话语义。
+- **后果**：
+  - 正面：物理输入规则（轴锁定、双击第二次 UP、取消 token、速度过滤、边缘分类）只有一份实现并在两端复用；业务相位保持独立可测（`PlayerGestureReducerTest`、`ViewerGestureReducerTest`、`GestureKernelTest`、`TapArbiterTest`、`GestureVelocityTest`、`GestureEdgesTest`）；请求代次、队列快照与防重入在 `playback` 有序收口，错误事件与临时反馈在 `ui.state` 复用。依赖矩阵与白名单保持 0 违例。
+  - 代价：两端各需写一层适配器（Android `MotionEvent` / Compose 指针节点）与各自 reducer，新增共享能力要同时考虑两端语义是否一致；`playback` 与 `ui.gesture` 的公开面变大，后续修改需同时回归两个查看器。
+  - 需要守住的不变量：`ui.gesture` 保持纯 Kotlin 且无业务状态；业务状态机不得上移到共享层，两端不得互引；取消路径永不产生业务提交；保留 ADR-019 的组合根接线与当前 4 个 effect 顺序；`playback` 只依赖 `domain`。
+- **影响文件**：`ui/gesture/{GestureKernel,AxisResolver,TapArbiter,GestureVelocity,GestureEdges,GestureInput,GesturePolicy}.kt`、`ui/state/{TransientFeedback,ErrorEventPublisher,ErrorEvent}.kt`、`playback/queue/{AnchoredIdQueue,MediaQueueSnapshot,SavedQueueIds}.kt`、`playback/session/MediaRequestGate.kt`、`playback/actions/{PlaybackUndo,MediaActionGuard}.kt`、`player/{PlayerGestureReducer,PlayerGestureTypes,PlayerEngineSession,GesturePlayerView,PlayerGestureBinding,PlayerScreen,PlayerSessionState,PlayerViewModel,PlayerLifecycleEffects}.kt`、`imageviewer/*`、`app/src/test/java/cn/vectory/syncplayer/{ui/gesture,ui/state,playback,player,imageviewer}/` 对应测试、`ARCHITECTURE.md`、`docs/specs/{architecture,conventions}.md`

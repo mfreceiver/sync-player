@@ -64,7 +64,8 @@ Room DAO / RemoteFileClient (SMB/SFTP)
 
 ### State Splitting（高频状态隔离）
 - 高频更新（如播放位置）**必须**放在独立 `StateFlow`，与主 `UiState` 分离，防止全屏重组。
-- `PlayerViewModel.currentPosition`（200ms 轮询）独立于低频 `PlayerUiState`。
+- `PlayerViewModel.currentPosition`（200ms 轮询）独立于低频 `PlayerUiState`。定位相关的高频/中间状态也各自独立：`seekPresentation`（`SeekPresentation`，唯一发布口 `publishSeek` 同步投影）、`progressScrubState`（轨道拖动）、`gestureSeekState`（手势 seek 进度）、`overlayState`（临时提示与长按倍速）。屏幕根只订阅低频布尔（例如 `gestureSeekState.map { it.isSeeking }.distinctUntilChanged()`），拖动 tick 留在进度区子树。
+- **图片查看器的高频变换不进 ViewModel**：`ImageViewerViewModel` 只发布低频 `uiState`（当前实体、播放记录、控件显隐、覆盖层、加载状态）与 `window: StateFlow<ViewerWindow?>`（三槽位身份、元数据/解码状态、队列 revision）。缩放、平移、越界跟手、下拉与滑行动画逐帧保存在 `ViewerMotionController` 的 Compose state，经 `graphicsLayer` 直接读取；指针输入由 `ViewerPointerInput` 单一所有者驱动 `ViewerGestureReducer`，不逐帧写回 VM StateFlow。翻页仅在 `ViewerPageCoordinator` 校验通过并调用 `commitTurn` 时旋转窗口。
 - 同步与双端永久删除均由前台 `SyncService`（`RunKey`）统一执行。离开页面后由后台服务继续运行，重进预览页按 `SyncEngine.activeRunKey` 与 `runReceipts` 重连运行或终态，进度从引擎独立订阅。
 - 冷启动锁态先发布 READING。导航内容仅在 UNLOCKED 时组合，锁定时业务窗口随导航内容撤下。
 
@@ -72,6 +73,15 @@ Room DAO / RemoteFileClient (SMB/SFTP)
 - 订阅高频状态的 Composable（如进度条）**必须**提取为独立函数，使轮询驱动的重组不传播到兄弟 UI（按钮、图标）。
 - 低频状态（isPlaying, isFullscreen）**必须**以 primitive 参数下传，不在子 Composable 内用 StateFlow 订阅。
 - 顶层 Screen 收集的 StateFlow 订阅不应扩散到子 Composable；用稳定参数/`derivedStateOf` 隔离。
+- 图片查看器的 `ViewerImageSlots` 每槽以 `ImageSlotKey(imageId, generation)` 为 `key`：当前页始终 Full 解码，邻页始终以 Thumbnail 占位，并最多为一个邻页（优先拖动方向、且元数据就绪）发起 Full 预取；`ViewerSemantics` 用 `clearAndSetSemantics` 只暴露当前页一个无障碍节点（相邻槽位不单独聚焦）。
+
+### 媒体手势分层：共享内核 vs 独立业务状态机
+- **共享层（无业务状态）**：
+  - `ui.gesture`（`GestureKernel` / `AxisResolver` / `TapArbiter` / `GestureVelocity` / `GestureEdges` / `GestureInput` / `GesturePolicy`）是纯 Kotlin 物理输入识别内核：轴锁定（默认横向优势 1.25×）、touchSlop 观测、单击/双击/长按仲裁、速度过滤与边缘分类；`GestureInput` / `GestureSignal` / `CancelReason` 是两端共用的归一化协议，不 import Android/Compose，也不认识播放器或图片查看器。
+  - `ui.state` 放跨功能表现状态：`ErrorEventPublisher`（复用既有 `ErrorEvent(message, seq)`）、`TransientFeedback`（默认 750ms 单调 token 计时）与 `RetryableSubscription`。
+  - `playback.queue` 放不可变队列快照与相邻查询（`MediaQueueSnapshot` / `QueueDirection` / `QueueNeighbors`）及保存队列解析（`SavedQueueIds.parseSavedQueueIds`）；`playback.session.MediaRequestGate` 负责每次加载的单调代次，`playback.actions.MediaActionGuard` 负责按媒体防重入与 `RefreshTicket` 过期守卫。`playback` 仍只依赖 `domain`。
+- **独立层（业务状态机，各留功能包）**：`player.PlayerGestureReducer` / `PlayerGestureTypes` 只实现视频相位（定位、亮度/音量、长按倍速、边缘返回、抑制到全松）；`player.PlayerEngineSession` 只维护引擎 prepare 代次与一次性 EOF。`imageviewer.ViewerGestureReducer` / `ViewerPageCoordinator` / `ViewerMotionController` / `ViewerPointerInput` 只实现图片平移/缩放、跟手翻页、下拉退出与动画所有权。两端都消费 `GestureSignal`，但业务类型与动作互不引用，也不把任何一端的分支塞进共享内核。
+- 取消协议统一：适配器把平台取消（Compose 指针取消、`ACTION_CANCEL`、被消费、指针丢失、几何/媒体变化、生命周期、分离等）归一为 `CancelReason`，经 `GestureKernel.reset` 输出 `Cancelled`；业务 reducer 只做清理（视频：`SeekCancel` / `BoostEnd`，图片：必要时 `Return`），**不触发任何业务提交**。
 
 浏览页用筛选图标角标提示筛选已启用，在菜单中选「全部」清除筛选；播放状态可选未播放、播放中或已看完，也可筛选回收站（平铺模式覆盖全库），评分和星级筛选入口隐藏，旧星级筛选请求保持关闭，不影响现有评分数据。文件长按打开操作面板，可分享或从面板进入多选。点击当前目录名打开目录树。标准与紧凑列表、网格及瀑布流分别记住文件夹滚动位置；网格和瀑布流各自持久化列数，列表样式作为布局偏好持久化。
 
@@ -79,7 +89,7 @@ Room DAO / RemoteFileClient (SMB/SFTP)
 
 ## Key Directories
 
-> 生产代码共 184 个 `.kt`（`app/src/main/java`），下表全部列出。组件分类规则与存量违例见
+> 生产代码共 249 个 `.kt`（`app/src/main/java`），下表按包列出关键文件。组件分类规则与存量违例见
 > [`ARCHITECTURE.md`](../../ARCHITECTURE.md) 与 `scripts/arch_check.py`；标 ⚠ 的条目是已知待改造项。
 
 ```
@@ -165,8 +175,25 @@ app/src/main/java/cn/vectory/syncplayer/
 │   │                               #   绝不含 message / path / cause 链），browser / player / imageviewer / settings 共用
 │   └── coroutines/IoDispatcher.kt  # @IoDispatcher qualifier（javax.inject.Qualifier，Hilt 注入用；DispatchersModule 提供）
 │
-├── imageviewer/                 # Image viewer (encrypted image playback)
-│   ├── ImageViewerScreen.kt / ImageViewerViewModel.kt   # 回收/撤销只依赖 playback.actions.PlaybackUndo（不引用 browser）
+├── imageviewer/                 # Image viewer（三槽位窗口 + 单一输入所有者；只依赖 playback / ui）
+│   ├── ImageViewerScreen.kt / ImageViewerViewModel.kt   # 回收/撤销只依赖 playback.actions.PlaybackUndo（不引用 browser）；
+│   │                                #   VM 只发布低频 uiState 与 ViewerWindow；MediaQueueSnapshot / MediaRequestGate /
+│   │                                #   MediaActionGuard / ErrorEventPublisher / TransientFeedback 组合复用
+│   ├── ZoomableImage.kt            # 组合根：viewport/geometry、ViewerPageCoordinator、ViewerMotionController、
+│   │                                #   语义与指针输入接线，ViewerAction 分发
+│   ├── ViewerPageWindow.kt         # ImageSlotKey / ViewerWindow / ImageSlot / ViewerDecodeKey / PageDirection /
+│   │                                #   PageAvailability / ViewerTransform / ImageRequestKind / MetadataState / DecodeState
+│   ├── ViewerImageSlots.kt         # 至多三槽渲染（computeSlotOffsets 1:1 跟手/边界阻尼、邻页缩略图占位、最多一个邻页 Full 预取）
+│   ├── ViewerPageCoordinator.kt    # PageTransition token + queueRevision/source/target 原子校验
+│   ├── ViewerPagePhysics.kt        # 翻页阈值（起始设计值）、distributeHorizontal、resolvePageRelease、阻尼
+│   ├── ViewerMotionController.kt   # 逐帧 transform Compose state + MotionTokenGuard 动画所有权（glide/zoom/turn/回中）
+│   ├── ViewerGestureReducer.kt     # 图片业务 FSM（Horizontal / VerticalPan / PullDismiss / Pinching / Suppressed）
+│   ├── GestureGeometry.kt / ImageViewerGestureTypes.kt / ImageViewerGesturePipeline.kt  # 适配 ContentScale.Fit 几何、
+│   │                                #   pinch/anchoredZoom/doubleTapTarget、缩放 1×–5×（双击 2.5×、无障碍 2×）
+│   ├── ViewerPointerInput.kt       # Compose PointerInputModifierNode 单一输入所有者 → ui.gesture.GestureKernel
+│   ├── ViewerImageRequest.kt       # buildViewerImageRequest（内存缓存 + 禁磁盘缓存 + 内容身份缓存键）
+│   ├── ViewerSemantics.kt          # 当前页唯一无障碍节点 + 缩放/上一张/下一张自定义动作
+│   └── ViewerShareGuard.kt         # 分享 token + slot 身份守卫；切页/重载/退出/手动取消失效
 │
 ├── navigation/
 │   ├── AppNavHost.kt               # NavHost (cold queue restore before media ViewModels)；主机指纹路由的 ViewModel
@@ -180,18 +207,26 @@ app/src/main/java/cn/vectory/syncplayer/
 ├── playback/                    # 查看方（player / imageviewer）共享契约的顶层组件；只依赖 domain
 │   ├── actions/PlaybackUndo.kt      # PlaybackUndo（回收切换 + 撤销契约，实现是 browser 的 UndoDeleteUseCase）
 │   │                                #   与 UndoResult（Success / Failed(SyncException) / NothingToUndo）
-│   └── queue/AnchoredIdQueue.kt     # 队列契约：锚定一次性交接 AnchoredIdQueue + 单例 VideoQueue / ImageQueue
-│                                    #   + SavedStateHandle 键 SAVED_VIDEO_IDS_KEY / SAVED_IMAGE_IDS_KEY；
-│                                    #   快照 / token / 恢复顺序等协调仍留在 navigation
+│   ├── actions/MediaActionGuard.kt  # 按媒体防重入（tryBegin/finish）+ RefreshTicket（mediaId / operation / loadGeneration）
+│   ├── queue/AnchoredIdQueue.kt     # 队列契约：锚定一次性交接 AnchoredIdQueue + 单例 VideoQueue / ImageQueue
+│   │                                #   + SavedStateHandle 键 SAVED_VIDEO_IDS_KEY / SAVED_IMAGE_IDS_KEY；
+│   │                                #   快照 / token / 恢复顺序等协调仍留在 navigation
+│   ├── queue/MediaQueueSnapshot.kt  # 不可变队列快照（revision + 首次出现索引）、QueueDirection / QueueNeighbors / 相邻查询
+│   ├── queue/SavedQueueIds.kt       # parseSavedQueueIds：逗号分隔 id 解析（去空白/非数字、保序保留重复）
+│   └── session/MediaRequestGate.kt  # MediaRequestKey(mediaId, generation) 单调请求代次 + isCurrent / invalidate
 │
 ├── player/                      # Video player (MVI)
 │   ├── PlayerScreen.kt             # 组合根：会话状态与无 key 的 remember（ExoPlayer / GesturePlayerView / seek-commit / player / gesture listener）
 │   │                                #   的唯一声明处；手动切换 switchToVideo、退出（doExit 不存进度）、BackHandler，并按固定顺序无条件调用下列
 │   │                                #   拆出的子 Composable；SeekCommitListener / SeekCommitRouter 仍在本文件
-│   ├── PlayerSessionState.kt       # 会话状态句柄：currentMediaId / pendingAutoplay / isExiting 的同一批 MutableState（普通 class，
-│   │                                #   非 Composable），拆出的 effect 经它读写 PlayerScreen 声明的状态，不另存副本
-│   ├── PlayerGestureBinding.kt     # createGestureListener（手势 listener 工厂，body 原样自 PlayerScreen 迁出，身份由组合根 remember）+
-│   │                                #   GestureBindingEffect（绑定/解绑五个回调，dispose 时 cancelSeek）
+│   ├── PlayerSessionState.kt       # 会话状态句柄：currentMediaId / pendingAutoplay / isExiting 的同一批 MutableState + engineSession
+│   │                                #   （普通 class，非 Composable），拆出的 effect 经它读写 PlayerScreen 声明的状态，不另存副本
+│   ├── PlayerGestureBinding.kt     # createGestureListener（手势 listener 工厂，身份由组合根 remember）+ GestureBindingEffect
+│   │                                #   （绑定/解绑回调，dispose 时 cancelActiveGesture + cancelSeek；冻结时长取自 view.frozenSeekDurationMs）
+│   ├── PlayerGestureReducer.kt     # 显式视频手势 FSM：Idle / Pending / EdgePending / EdgeBackCommitted / Seeking /
+│   │                                #   Brightness / Volume / Boosting / SuppressedUntilUp；取消只清理不提交
+│   ├── PlayerGestureTypes.kt       # 相位/上下文/动作/双击分区（playerDoubleTap 分区与归一化坐标）
+│   ├── PlayerEngineSession.kt      # EngineBinding(mediaId, epoch) prepare 代次绑定与 tryAcceptEof 一次性结束守卫
 │   ├── PlayerLifecycleEffects.kt   # createPlayerListener + PlayerEngineEffect（注册 SeekCommitRouter / player listener）/
 │   │                                #   PlayerProgressPollEffect（200 ms 轮询，30 s checkpoint，AND-063）/ PlayerStopObserver（ON_STOP 暂停+存进度，AND-001）/
 │   │                                #   PlayerWindowEffect（沉浸式、亮度/系统栏恢复、save→detach→release）/ PlayerOrientationEffect（requestedOrientation）
@@ -201,13 +236,15 @@ app/src/main/java/cn/vectory/syncplayer/
 │   │                                #   PlayerErrorSnackbarEffect
 │   ├── PlayerLayout.kt             # PlayerTopChrome / PlayerBottomChrome / PlayerSettingsModalHost / PlayerFeedbackLayer /
 │   │                                #   PlayerErrorOverlay：无状态布局壳，内容仍是 AuroraPlayerUi 的控件
-│   ├── PlayerViewModel.kt          # MVI: PlayerUiState + currentPosition; hasPlayerError flag;
-│   │                                #   OrientationMode enum (FULLSCREEN/ROTATION overlay state);
+│   ├── PlayerViewModel.kt          # MVI: PlayerUiState + currentPosition / seekPresentation / progressScrubState /
+│   │                                #   gestureSeekState / overlayState；唯一 publishSeek 投影；MediaRequestGate /
+│   │                                #   MediaQueueSnapshot / MediaActionGuard / ErrorEventPublisher / TransientFeedback；
 │   │                                #   progress 保存 drain（单条 ≤ saveTimeoutMs 5s，onCleared 后有界收尾）；
 │   │                                #   回收/撤销只依赖 playback.actions.PlaybackUndo（不引用 browser）
 │   ├── PlayerIdleControls.kt       # 观察触摸与菜单状态，按系统无障碍超时调度播放控件隐藏
 │   ├── AuroraPlayerUi.kt           # 播放器专用 token 与控件（聚焦极光视觉，不跟随动态主题色）
-│   └── GesturePlayerView.kt        # 手势 FrameLayout：滑动 seek/音量/亮度、长按 2x、双击四区
+│   └── GesturePlayerView.kt        # 手势 FrameLayout：MotionEvent 适配到 ui.gesture.GestureKernel → PlayerGestureReducer；
+│                                    #   滑动 seek/音量/亮度、长按 2x、双击四区、边缘返回（仅 MOVE 达标）
 │
 ├── provider/                    # ContentProvider — see storage-security.md
 │   ├── MediaContentProvider.kt     # Non-leaking exception boundary; PLAIN 直通 / CTR_V2 proxy FD 解密
@@ -290,12 +327,22 @@ app/src/main/java/cn/vectory/syncplayer/
     ├── components/{NavigatingBackState,NavigatingBackTopBar}.kt  # 「正在返回」一次性守卫 + 带守卫的 TopAppBar（settings 页共用，
     │                              #   只做去重不含页面逻辑；长按菜单 ItemContextMenu 与网格项 FolderGridItem /
     │                              #   VideoGridItem / Thumbnail 属于 browser 包）
-    ├── state/{RetryableSubscription,ErrorEvent}.kt   # 跨功能共享的订阅助手（只依赖 kotlinx.coroutines）：
-    │                              #   SubscriptionState / RetryableSubscription（lazy 启动、失败可重试、取消透传）与
-    │                              #   ErrorEvent（message + seq 单调序号）；browser / settings / navigation / imageviewer 共用
+    ├── state/{RetryableSubscription,ErrorEvent,ErrorEventPublisher,TransientFeedback}.kt
+    │                              # 跨功能共享的表现状态：SubscriptionState / RetryableSubscription（lazy 启动、失败可重试、
+    │                              #   取消透传）、ErrorEvent(message, seq) 与 ErrorEventPublisher（一次性事件 + seq 守卫清除 +
+    │                              #   legacyFlow 兼容）、TransientFeedback（默认 750ms、单调 token、clearIfCurrent）
+    ├── gesture/{GestureKernel,AxisResolver,TapArbiter,GestureVelocity,GestureEdges,
+    │            GestureInput,GesturePolicy}.kt
+    │                              # 纯 Kotlin 物理输入识别内核（无 Android/Compose 依赖、无业务状态）：
+    │                              #   GestureKernel 状态机（Idle/Tracking/Dragging/Holding/Multi/Reanchored）、
+    │                              #   AxisResolver（1.25× 轴锁定 + touchSlop 观测）、TapArbiter（单击/双击在第二次
+    │                              #   合法 UP、长按超时）、GestureVelocity.filterVelocity、classifyEdge、
+    │                              #   GestureInput/GestureSignal/CancelReason/GesturePolicy 协议
     ├── theme/{Theme.kt,Color.kt}     # Material 3, dynamic color, extended colors
-    └── util/{FormatUtils.kt,VideoUtils.kt,FingerprintFormat.kt,MediaShareBuilder.kt}   # Android Intent 分享契约由 browser 实现、di 绑定；VideoUtils 的扩展名集合委托 domain MediaKind；
-                                       #   FingerprintFormat：SHA-256 指纹按 4 字符分组、统一 SHA256: 前缀，仅用于展示（sync / settings 页自绘的指纹卡用）
+    └── util/{FormatUtils.kt,VideoUtils.kt,FingerprintFormat.kt,MediaShareBuilder.kt,MediaShare.kt,SharePreparation.kt}
+                                       # Android Intent 分享契约由 browser 实现、di 绑定；VideoUtils 的扩展名集合委托 domain MediaKind；
+                                       #   FingerprintFormat：SHA-256 指纹按 4 字符分组、统一 SHA256: 前缀，仅用于展示（sync / settings 页自绘的指纹卡用）；
+                                       #   SharePreparation（busy 状态 + 可取消准备 Job）与 launchMediaShare 守卫分享生命周期
 
 app/schemas/cn.vectory.syncplayer.data.local.AppDatabase/<N>.json  # 当前版本 schema JSON
 app/src/main/res/values/strings.xml                                # All user-facing Chinese text
@@ -305,30 +352,39 @@ app/src/androidTest/java/cn/vectory/syncplayer/{data,player}/      # 真实 in-m
 
 关系编辑的 SMB 路径规则见[同步规格的适配器半建连段](sync.md#适配器的半建连)。
 
-> **组件归属（`playback`）**：查看方契约归 `playback`——撤销契约（`PlaybackUndo` / `UndoResult`，`playback.actions`）与播放队列 / 图片队列契约（`playback.queue`：`AnchoredIdQueue` 及其单例子类 `VideoQueue` / `ImageQueue`、SavedStateHandle 键 `SAVED_VIDEO_IDS_KEY` / `SAVED_IMAGE_IDS_KEY`）都在这里。
+> **组件归属（`playback`）**：查看方契约归 `playback`——撤销契约与动作守卫（`PlaybackUndo` / `UndoResult` / `MediaActionGuard`，`playback.actions`）、队列 / 快照契约（`playback.queue`：`AnchoredIdQueue` 及其单例子类 `VideoQueue` / `ImageQueue`、SavedStateHandle 键 `SAVED_VIDEO_IDS_KEY` / `SAVED_IMAGE_IDS_KEY`、`MediaQueueSnapshot` / `QueueDirection` / `QueueNeighbors`、`SavedQueueIds.parseSavedQueueIds`）与加载请求代次（`playback.session.MediaRequestGate` / `MediaRequestKey`）都在这里。
 > 该组件只依赖 `domain`；实现留在各自的 owner（撤销仍是 `browser` 的 `UndoDeleteUseCase`，经 `di/PlaybackUndoModule` 绑定为进程内唯一实例），
-> 所以 `player` / `imageviewer` 不再引用 `browser`。
+> 所以 `player` / `imageviewer` 不再引用 `browser`。`ui.gesture` 在共享层 `ui` 内，是两端共用的纯 Kotlin 物理输入内核；
+> `TransientFeedback` / `ErrorEventPublisher` 在 `ui.state`，两端共用同一份表现状态语义（ADR-057）。
 > **队列契约在 `playback.queue`，不在 `navigation`**：`navigation` 必须位于查看方之上（`navigation → player` / `navigation → imageviewer`），
 > 契约留在 `navigation` 会形成 `navigation ↔ player` / `navigation ↔ imageviewer` 包循环，下沉后查看方不再引用 `navigation`。
 > 契约是锚定一次性交接：`setIds(anchorId, ids)` 连同锚点（导航目标自身的 itemId）登记列表，`consumeIds(anchorId)` 只交给锚点匹配的查看方且只消费一次，
 > 锚点不符不消费、CAS 保证较新一次 `setIds` 不被旧消费者吃掉；`getIds()` 非消费读取、无登记时为空。
 > 队列的**协调**（快照、token、`restoreVideoQueue` / `restoreImageQueue` 恢复顺序）仍留在 `navigation` 的 `QueueNavigationCoordinator`。
-> **`PlayerScreen` 的拆分边界（`player`）**：`PlayerScreen` 是组合根——会话状态（`currentMediaId` / `pendingAutoplay` / `isExiting`）、ExoPlayer 与
-> `GesturePlayerView` 的无 key `remember`、各 listener（seek-commit / player / gesture）的 `remember` 只在它里面声明，`rememberSaveable` 的
-> `pendingAutoplay` 调用点不移动；
+> **`PlayerScreen` 的拆分边界（`player`，保留 ADR-019 接线）**：`PlayerScreen` 是组合根——会话状态（`currentMediaId` / `pendingAutoplay` /
+> `isExiting` / `engineSession`）、ExoPlayer 与 `GesturePlayerView` 的无 key `remember`、各 listener（seek-commit / player / gesture）的
+> `remember` 只在它里面声明，`rememberSaveable` 的 `pendingAutoplay` 调用点不移动；
 > 拆出的子 Composable 经 `PlayerSessionState` 拿到**同一批** `MutableState`，不得各存副本。布局壳在 `PlayerLayout.kt`，反馈类 effect 在
 > `PlayerFeedbackEffects.kt`，媒体加载在 `PlayerMediaSwitch.kt`，手势 listener 及其绑定在 `PlayerGestureBinding.kt`，窗口/生命周期 effect 在
-> `PlayerLifecycleEffects.kt`。listener 的 `deps` / `actions` / `callbacks` 只许放稳定引用（ExoPlayer、VM、GesturePlayerView、`PlayerSessionState`、
+> `PlayerLifecycleEffects.kt`；显式手势 FSM 在 `PlayerGestureReducer.kt` / `PlayerGestureTypes.kt`，引擎会话身份在 `PlayerEngineSession.kt`（普通类，不是
+> effect）。listener 的 `deps` / `actions` / `callbacks` 只许放稳定引用（ExoPlayer、VM、GesturePlayerView、`PlayerSessionState`、
 > `MutableState` 委托、`rememberUpdatedState` 值、`togglePlay` / `switchToVideo` / `doExit` 闭包）——它们在首次组合时创建，放快照值会读到旧值；
 > `currentMediaId` / `pendingAutoplay` 一律在**使用时**读取（`() -> Long?` 访问器或 session 句柄），不传 `Long?` 值。
-> 四个 `DisposableEffect` 的调用顺序固定为 window → `(exoPlayer)` → `(lifecycle)` → `(gestureView, gestureListener)`；
+> 当前为**四个** `DisposableEffect`，调用顺序固定为 window → `(exoPlayer)` → `(lifecycle)` → `(gestureView, gestureListener)`；
 > `exoPlayer.release()` 只发生在 window effect 的 dispose，且在 `getPlayerView().player = null` 与最终 `saveProgress` **之后**。
-> 手势 listener 的 JVM 覆盖在 `PlayerGestureListenerTest`，player listener 的在 `PlayerEngineListenerTest`（均断言调用与状态、不断言文案）。
+> 手势 listener 的 JVM 覆盖在 `PlayerGestureListenerTest`，player listener 的在 `PlayerEngineListenerTest`，reducer 的在 `PlayerGestureReducerTest`，
+> 会话绑定的在 `PlayerEngineSessionTest`（均断言调用与状态、不断言文案）。
 > 子 Composable 在原子树位置**无条件**调用、保持相对顺序（弹层守卫 → `BackHandler { doExit() }` → 撤销 Snackbar → 错误 Snackbar），
 > effect 的 key 集合随代码原样迁移（加载按 `videoItem` 整个实体、弹层守卫按 `videoItem?.id`）；错误遮罩永远是根 `Box` 的最后一个孩子。
 > 退出路径不变：`doExit` 不写进度——返回时进度由组合销毁的 `onDispose` 保存，两处都写会重复。
 > 接线由 `PlayerScreenWiringTest` 钉住（Robolectric，经 `internal` 重载的 `createPlayer` 工厂注入 fake ExoPlayer）：它断言调用与状态、不断言结构，
 > 重排 `PlayerScreen` 时该测试必须原样保持全绿。
+>
+> **图片查看器的边界（`imageviewer`，ADR-056）**：`ImageViewerViewModel` 只持有低频状态（`uiState`、三槽位 `window`）与契约工具；
+> 逐帧变换与动画所有权在 `ViewerMotionController`，翻页原子提交在 `ViewerPageCoordinator`（校验 token / queueRevision / source / target /
+> 队列相邻性），指针输入只有一个所有者 `ViewerPointerInput`（Compose `PointerInputModifierNode`）→ `ui.gesture.GestureKernel` →
+> `ViewerGestureReducer`。`ViewerImageRequest` 只开内存缓存、禁磁盘缓存；`ViewerShareGuard` 以 token + `ImageSlotKey` 守卫分享启动。
+> 业务状态机与 `player.PlayerGestureReducer` 相互独立，两端都只依赖共享内核与共享契约，不互引包（依赖矩阵与 `arch_check.py` 不变）。
 
 ## OrientationPreference vs OrientationMode
 

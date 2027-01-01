@@ -13,7 +13,7 @@
 | 导航 | `navigation/AppNavHost.kt` | `NavHost` 路由（Browser 为起点；Search / Player / ImageViewer / Settings* / SyncPreview / DebugLog）。把 `QueueNavigationCoordinator` 作为 `hiltViewModel()` 持有，并在目标页 ViewModel 构造**之前**回填内存队列（见 §4）。 |
 | ContentProvider | `provider/MediaContentProvider.kt` | 对 ExoPlayer / Coil / MediaMetadataRetriever / 分享暴露 `content://` URI（`MediaUris`）。内部卷直通 FD；外部卷经 `DecryptingFdCallback` 代理 FD 流式解密。冷进程先等卷就绪门（≤5s）。异常边界不泄漏 URI/id/path。 |
 | Service | `sync/SyncService.kt` | 前台 `dataSync` 服务，`START_NOT_STICKY`；经 `SyncServiceDrainCoordinator` 排空 pending 任务（BUG-018 尾部 pending 竞态在此处理）。 |
-| 功能页 | `browser/` `player/` `imageviewer/` `settings/` `sync/SyncPreview*.kt` | 每页 = `*Screen.kt`（Compose）+ `*ViewModel.kt`（状态 + 意图）。Player 为 MVI，其余 MVVM；Player 屏幕自 Stage 9 起是「组合根 + 无状态子文件」（见 §4）。 |
+| 功能页 | `browser/` `player/` `imageviewer/` `settings/` `sync/SyncPreview*.kt` | 每页 = `*Screen.kt`（Compose）+ `*ViewModel.kt`（状态 + 意图）。Player 为 MVI，其余 MVVM；Player 屏幕自 Stage 9 起是「组合根 + 无状态子文件」（见 §4）。图片查看器为三槽位窗口（`ViewerWindow`）+ 单一指针输入所有者（`ViewerPointerInput`）：高频缩放/翻页变换留在 UI 层（`ViewerMotionController`），ViewModel 只发布低频窗口与加载状态。 |
 
 ## 2. 目标依赖分层
 
@@ -30,9 +30,10 @@
                  ▼          ▼         ▼          ▼           ▼
             ┌─────────────────────────┐ ┌──────────────────────────────┐
  共享层      │ ui  共享组件 / 主题 / 工具│ │ sync_usecase   同步编排        │
-            │ (不含业务类型)           │ │  ├ sync_port_impl  端口实现     │
-            └─────────────────────────┘ │  └ adapter_remote   smb / sftp │
-                                       └──────────────────────────────┘
+            │ gesture 物理输入内核      │ │  ├ sync_port_impl  端口实现     │
+            │ state 共享表现状态        │ │  └ adapter_remote   smb / sftp │
+            │ (不含业务类型)           │ └──────────────────────────────┘
+            └─────────────────────────┘
                  ▼                                ▼
             ┌─────────────────────────────────────────────────────────────┐
  基础层      │ data（Room / Repository / model）· storage（MediaFileStore / 卷）│
@@ -40,7 +41,7 @@
             └─────────────────────────────────────────────────────────────┘
                   ▼
             ┌─────────────────────────────────────────────────────────────┐
- 契约层      │ playback（PlaybackUndo · 锚定队列 VideoQueue）       │
+ 契约层      │ playback（PlaybackUndo · VideoQueue · 媒体队列快照 · 请求代次/动作守卫）│
              │ 只被 browser / player / imageviewer / navigation / di 引用    │
             └─────────────────────────────────────────────────────────────┘
                   ▼
@@ -63,10 +64,10 @@
 | `sync_usecase` | `sync.**` 中除 `SyncPreviewScreen.kt`、`SyncRunningContent.kt`、`SyncPreviewViewModel.kt`、`HostFingerprintViewModel.kt`、`sync/smb`、`sync/sftp`、`DualVolumeSyncStoragePort` 以外的全部；四个 sync 组件都不得引用 `app_root`——sync 不命名 Activity，后台入口的 PendingIntent 经 `sync/SyncContentIntentFactory.kt` 契约取得，接线在 `di`（ADR-016） |
 | `sync_port_impl` / `adapter_remote` | `sync/DualVolumeSyncStoragePort.kt`（端口契约 `SyncStoragePort.kt`、`StorageExceptionTranslatingSink.kt` 归 `sync_usecase`；`RemoteFileClientFactory` 是只含契约的 `fun interface`，构造在 `di/SyncModule.kt`；`LegacySyncStoragePort` 已降级为测试源集替身，位于 `app/src/test`）/ `sync.smb.**`、`sync.sftp.**` |
 | `sync_ui` | `sync/SyncPreviewScreen.kt`、`sync/SyncRunningContent.kt`、`sync/SyncPreviewViewModel.kt`、`sync/HostFingerprintViewModel.kt` |
-| `ui` | `ui.**`（`glass` 依赖 `theme` 的颜色令牌和外观设置；`components` / `theme` / `util` / `state`——`state` 放跨功能共享的订阅助手与 `ErrorEvent`；`util.MediaShareBuilder` 承载 Android Intent 分享契约，实现在 browser、由 di 绑定；`components` 只放无业务类型的通用组件，如带一次性返回守卫的 `NavigatingBackTopBar`、只提供容器的 `DetailCard`） |
+| `ui` | `ui.**`（`glass` 依赖 `theme` 的颜色令牌和外观设置；`components` / `theme` / `util` / `state` / `gesture`——`state` 放跨功能共享的订阅助手、`ErrorEvent` / `ErrorEventPublisher` 与 `TransientFeedback`；`gesture` 是纯 Kotlin 物理输入识别内核（`GestureKernel`、`AxisResolver`、`TapArbiter`、`GestureVelocity`、`GestureEdges`、`GestureInput` / `GesturePolicy`），不依赖 Android/Compose，也不持有业务状态；`util.MediaShareBuilder` 承载 Android Intent 分享契约，实现在 browser、由 di 绑定；`components` 只放无业务类型的通用组件，如带一次性返回守卫的 `NavigatingBackTopBar`、只提供容器的 `DetailCard`） |
 | `navigation` / `di` | `navigation.**`（`AppNavHost`、`QueueNavigationCoordinator`、`QueueSnapshotStore`、`Route`；只做协调，不含队列契约本体）/ `di.**` |
-| 功能包 | `browser.**`（含 `ItemContextMenu` 与网格项 `FolderGridItem` / `VideoGridItem` / `Thumbnail`）/ `player.**`/ `imageviewer.**` / `settings.**` |
-| `playback` | `playback.**`（查看方契约：`playback.actions.PlaybackUndo` / `UndoResult`；队列契约 `playback.queue.AnchoredIdQueue` / `VideoQueue` / `ImageQueue` 与保存键 `SAVED_VIDEO_IDS_KEY` / `SAVED_IMAGE_IDS_KEY`；只依赖 `domain`；`settings` 与 `app_root` / `audio` / `security` / `debug` 不得引用它） |
+| 功能包 | `browser.**`（含 `ItemContextMenu` 与网格项 `FolderGridItem` / `VideoGridItem` / `Thumbnail`）/ `player.**`（含 `PlayerGestureReducer` / `PlayerGestureTypes` / `PlayerEngineSession`）/ `imageviewer.**`（含三槽位 `ViewerPageWindow` / `ViewerImageSlots` / `ViewerPageCoordinator` / `ViewerPagePhysics` / `ViewerMotionController` / `ViewerPointerInput` / `ViewerGestureReducer` / `ViewerImageRequest` / `ViewerSemantics` / `ViewerShareGuard`）/ `settings.**` |
+| `playback` | `playback.**`（查看方契约：`playback.actions.PlaybackUndo` / `UndoResult` / `MediaActionGuard`；队列契约 `playback.queue.AnchoredIdQueue` / `VideoQueue` / `ImageQueue` 与保存键 `SAVED_VIDEO_IDS_KEY` / `SAVED_IMAGE_IDS_KEY`，以及 `MediaQueueSnapshot` / `QueueDirection` / `QueueNeighbors` / `SavedQueueIds`；加载请求代次 `playback.session.MediaRequestGate` / `MediaRequestKey`；只依赖 `domain`；`settings` 与 `app_root` / `audio` / `security` / `debug` 不得引用它） |
 | 不受限引用方 | `security.**`、`audio.**`、`debug.**`（只被别人依赖；除 `playback` 外可引用任意层） |
 
 ### 2.2 矩阵（✗ = 禁止；未列出的组合允许）
@@ -92,6 +93,7 @@
 | `domain` 叶子层 | ✅ 已实施 | `domain/model/MediaKind.kt`、`domain/sync/{SyncException,SyncRunOutcome,SyncConfigurationGate}.kt`、`domain/io/SeekableReadHandle.kt`、`domain/coroutines/IoDispatcher.kt`；对内依赖为零（import 只有 `javax.inject` / `kotlinx.coroutines` / `java.io`） |
 | 存储端口抽象 | ✅ 已实施 | 生产只有一个实现 `DualVolumeSyncStoragePort`（`SyncStoragePort` 的唯一 DI 绑定，`di/SyncModule.kt`）；十个消费者的 `storagePort` 构造参数一律必填、无默认实现（`SyncEngine`、`SyncDownloadPipeline`、`SyncDeleteExecutor`、`FileOperationsUseCase`、`SettingsViewModel`、`MetadataRebuildViewModel`、`StorageManagementViewModel`、`ScanStorageProbe`、`VideoMetadataExtractor`、`ImageMetadataExtractor`；`legacy_storage_port` 0 条，Stage 6a1）；`SyncEngine` 为「两端删除确认」在注入端口外包了一层委托对象（只改写 `removeLocalFiles`，不是第二个实现）；`MediaContentProvider` 只经窄契约 `storage.VolumeRestorePort`（同一单例的视图）触发卷恢复。读路径已全部经端口（Stage 7b，ADR-020）：`SyncStoragePort` 的 ref 级成员 `probeFinalized(ref, expectedSize)`（不读 DB；卷不可用 → `IO_ERROR`；仅 `CancellationException` 传播），`ScanStorageProbe` 只经它探测；`SyncEngine` → `SyncDownloadPipeline` 的 `mediaFileStoreLazy` 直通与 `StorageManagementViewModel.usableSpace()` 直连已退役。缩略图写路径也已迁移（Stage 7c，ADR-022）：端口成员 `writeThumb(id, bytes)` / `writeThumb(ref, bytes)` 在契约与实现里都是纯转发（不捕获、不重试、不翻译，异常原样传播、仅 `CancellationException` 继续传播），行→ref 的路由留在两个 extractor 的 `writeThumbRouted`，大小上限校验与 tmp→rename 两阶段写只在 `MediaFileStore.writeThumb`（ADR-030：两个重载共用同一段落盘实现，rename 未发生同样算写失败；路由 fail-closed——外部 `CTR_V2` 行元数据齐全走 by-ref，`internal` + `PLAIN` 行走 by-id，其余（行取不到、外部卷元数据不全、其他卷 / 格式组合）只记安全日志、不写；by-ref 写失败经 store 的 `storageIo` 分类——普通 I/O ⇒ `StorageAccessFailure(IO_TRANSIENT)`，权限 / 只读 ⇒ `SyncException(ACCESS_DENIED)`，空间不足 ⇒ `SyncException(INSUFFICIENT_SPACE)`，卷缺失 ⇒ `StorageAccessFailure(VOLUME_UNAVAILABLE)`）。至此 sync 包内只有端口实现（`sync_port_impl`）引用 `MediaFileStore`，没有其它直连 |
 | 引擎侧高频进度隔离 | ✅ 已实施 | `SyncProgressPublisher.progress` 独立 `StateFlow`，节流 500ms |
+| 媒体手势与会话分层 | ✅ 已实施 | 物理输入识别内核在 `ui.gesture`（纯 Kotlin：`GestureKernel` / `AxisResolver` / `TapArbiter` / `GestureVelocity` / `GestureEdges`）；跨查看器契约在 `playback.queue` / `playback.session` / `playback.actions`（`MediaQueueSnapshot` / `SavedQueueIds` / `MediaRequestGate` / `MediaActionGuard`）；`ui.state` 提供 `TransientFeedback` 与 `ErrorEventPublisher`（复用 `ErrorEvent`）。两端业务状态机独立留在各自功能包（`player.PlayerGestureReducer` / `PlayerEngineSession`、`imageviewer.ViewerGestureReducer` / `ViewerMotionController` / `ViewerPageCoordinator`），互不引用；依赖矩阵不变，存量仍为 0 |
 | `@Module` 集中在 `di/` | ✅ 已实施 | `di/` 内现有 8 个 `@Module`（分布在 7 个文件）；`BitmapDecoderModule`（Stage 3）与 `SearchDispatcherModule`（Stage 5a，限定符 `browser.DefaultDispatcher` 留在消费方包，功能包不得引用 `di`，ADR-012）均在 `di/`；原 `PreviewDeleteScopeModule` 随阶段 3 统一执行编排移除（ADR-045） |
 | 预览页高频状态隔离 | ✅ 已实施 | `SyncPreviewScreen` 顶层只收低频状态；进度由 `RunningContent(progress: StateFlow<SyncProgress>, …)` 内部 `collectAsStateWithLifecycle()` 订阅（`sync/SyncRunningContentComposeTest`） |
 | 分层矩阵零违例 | ✅ 已达标 | 存量 0：T3 队列契约 4 条（Stage 6b）、T4 共享组件 4 条（Stage 6c）已清零，白名单为空；新增违例即门禁失败 |
@@ -183,6 +185,16 @@
 PlayerViewModel（MVI）
   PlayerUiState        低频：isPlaying / isFullscreen / hasPlayerError / OrientationMode
   currentPosition       独立 StateFlow（200ms 轮询），与 UiState 隔离重组
+  SeekPresentation      轨道/手势共用的定位会话（seekPresentation StateFlow）；唯一发布口 publishSeek 同步投影
+                        progressScrubState（轨道）/ gestureSeekState（手势进度）/ uiState.isUserSeeking & seekTarget /
+                        currentPosition。手势开始时冻结起点与时长（GesturePlayerView.frozenSeekDurationMs →
+                        onGestureSeekStarted(anchorMs, frozenDurationMs)），松手按 base + offset 夹到冻结时长；
+                        CANCEL 仅回滚（Idle）不 seek；commitSeek → Settling 由 SeekCommitListener 确认/超时收敛
+  MediaRequestGate      loadVideo 每次单调递增 generation（MediaRequestKey）；迟到结果按 isCurrent 丢弃
+  MediaQueueSnapshot    不可变队列快照 + revision（相同内容不变 revision）；相邻查询按首次出现（List.indexOf 语义）
+  MediaActionGuard      回收防重入（tryBegin/finish）与 RefreshTicket（mediaId + operation + loadGeneration）防过期刷新覆盖
+  ErrorEventPublisher   一次性 ErrorEvent(message, seq)，seq 守卫 clear；legacyFlow 兼容既有 errorFlow 调用
+  TransientFeedback     默认 750ms 单调 token 计时；新 show 取消旧计时，加载完成不提前清除，clearIfCurrent 可选
   媒体源               MediaContentProvider content URI → ExoPlayer
                         内部卷直通 FD / 外部卷 CTR_V2 代理 FD 流式解密
   进度保存             saveProgress → channel → 单消费者 drain（完成序 == 入队序，单条 ≤5s）
@@ -190,7 +202,7 @@ PlayerViewModel（MVI）
   onCleared            关闭 channel 并有界 drain，不泄漏 ViewModel 引用
 
 PlayerScreen 组合根（Stage 9，ADR-019）
-  PlayerScreen.kt    只持有：会话状态（PlayerSessionState：currentMediaId / pendingAutoplay / isExiting）、
+  PlayerScreen.kt    只持有：会话状态（PlayerSessionState：currentMediaId / pendingAutoplay / isExiting / engineSession）、
                      引擎对象（ExoPlayer / GesturePlayerView / 监听器——`remember` 无键，seek-commit 监听器以 `(viewModel, exoPlayer)` 为键；身份不随重组变化）、
                      四个 DisposableEffect 的调用顺序（窗口 → 引擎监听 → 生命周期 → 手势）
                      togglePlay / switchToVideo / doExit、子调用、BackHandler
@@ -199,17 +211,59 @@ PlayerScreen 组合根（Stage 9，ADR-019）
     PlayerFeedbackEffects.kt 增益与速度、面板守卫、撤销与错误 snackbar
     PlayerMediaSwitch.kt     换媒体：resetForMedia → preparePlayerForMedia
     PlayerGestureBinding.kt  手势监听器（createGestureListener）与绑定 effect（GestureBindingEffect）
+    PlayerGestureReducer.kt  显式视频手势 FSM：Idle / Pending / EdgePending / EdgeBackCommitted / Seeking /
+                      Brightness / Volume / Boosting / SuppressedUntilUp；输入为 ui.gesture 归一化信号
+    PlayerGestureTypes.kt    手势相位 / 上下文 / 动作 / 双击分区纯数据定义
     PlayerLifecycleEffects.kt 引擎监听器与注册（createPlayerListener / PlayerEngineEffect）、进度轮询、ON_STOP 观察者、
                      窗口 / 方向 effect（PlayerWindowEffect / PlayerOrientationEffect）
+    PlayerEngineSession.kt   prepare 代次绑定（EngineBinding mediaId + 单调 epoch）；引擎监听器经 validEngineBinding
+                     结合 session.current 校验当前媒体/URI；tryAcceptEof 保证每次绑定至多接受一次 EOF；退出/窗口释放 invalidate
+  手势语义            边缘返回只在 ACTION_MOVE 达阈值（内滑且横向占优）触发；双击在第二次合法 UP 提交，
+                     分区与 Ripple 取首击按下坐标；Cancelled / Multi / 禁用统一 finishGesture（只 SeekCancel / BoostEnd）；
+                     HoldEnd 只发 BoostEnd 清除倍速提示，不触发 Click
   测试入口           internal 重载多一个 createPlayer: (Context) -> ExoPlayer；公开签名不变，ExoPlayer.Builder 链
                      留在公开重载里 → PlayerScreenWiringTest 在 JVM 上断言 ViewModel / ExoPlayer 的调用与状态
   约定               新增播放器代码写进子文件，不写进 PlayerScreen.kt
   窗口归属           PlayerWindowEffect 进入时记下窗口亮度，退出时无条件写回（含「无覆写」）：亮度手势的覆写
                      不随退出残留（PlayerWindowEffectTest；SMOKE_TESTS.md 第 7 条第 6 步）
   仍需设备           进程重建后的 rememberSaveable、后台轮询真正停止、真实 setMediaItem / EOF 时序、手势命中、
-                     锁屏与加密外卡媒体 → SMOKE_TESTS.md 第 7、8 条 + connectedDebugAndroidTest
+                     锁屏与加密外卡媒体 → SMOKE_TESTS.md 第 7、8、15 条 + connectedDebugAndroidTest
   轮询输入           PlayerProgressPollEffect 的 effect 只以 isPlaying 为键；循环内用到的 composition 输入（isGestureSeeking）必须经
                      rememberUpdatedState 实时读取，不得改回启动时捕获的普通参数（6b5c39c 回归，1b41244 修复）
+
+ImageViewer（三槽位窗口 + 单一输入所有者）
+  ImageViewerViewModel
+    ImageQueue.consumeIds(anchorId) 或 SavedStateHandle SAVED_IMAGE_IDS_KEY → parseSavedQueueIds
+      → MediaQueueSnapshot（不可变 revision + 相邻查询）；MediaRequestGate.begin(id) 生成 (mediaId, generation)
+    ViewerWindow(revision, previous, current, next)：每槽 ImageSlot(ImageSlotKey(imageId, generation),
+      entity, metadata Loading/Ready/Failed, decode Empty/Loading/Ready/Failed, decodeKey, intrinsic)
+    loadImage(id) 创建/复用三槽并加载元数据；commitTurn 只在 ViewerPageCoordinator 校验通过后旋转窗口
+    loadMetadata → beginDecode（ViewerDecodeKey：slot / revision / widthPx / heightPx / kind）→ completeDecode
+      按 decodeKey 精确校验；邻页始终以 Thumbnail 占位，最多为一个邻页（优先拖动方向）发起 Full 预取
+    maybeMarkCompleted：仅当前页 metadata Ready 且 Full decode Ready 才写已看（completedVisit 每页重置；
+      写入在独立 progressSaveScope，单条 5s 超时）
+    MediaActionGuard：回收防重入 + RefreshTicket 防过期播放记录覆盖；ErrorEventPublisher / TransientFeedback
+      复用 ui.state（覆盖层默认 750ms，加载完成不提前清除）
+  ViewerImageSlots    至多 3 槽；当前页 ContentScale.Fit；邻页按 computeSlotOffsets 1:1 跟手（无邻页时 resistedDistance
+                      阻尼，上限 min(72dp, 0.18W)）；buildViewerImageRequest 只开内存缓存、禁磁盘缓存
+                      （加密来源不落明文缓存），缓存键含内容身份（id / dateSynced / fileSize / generation / 尺寸 / kind）
+  ViewerPointerInput  单一指针输入所有者（Compose PointerInputModifierNode）→ ui.gesture.GestureKernel
+                      → reduceViewerGesture（ViewerGestureReducer）→ ViewerAction（ToggleControls / DoubleTap / Turn /
+                      Boundary / Dismiss / Return / Glide）
+                      翻页判定（起始设计值，非设备实测）：D = min(60dp, 0.25W)、F = min(D, max(16dp, touchSlop))、
+                      V = max(minFling, 600dp/s)、水平优势 1.25×；停顿 >80ms 释放速度按 0
+                      放大贴边：distributeHorizontal 先夹在内容边界，余量连续移交 rawPageX；回拖先抵消越界
+                      Pinch：双指锚定中点；剩余一指导航禁用仅平移；AllUp/Cancelled 在 ≤1.02× 收敛回适屏并恢复导航
+                      CANCEL 只清 rawPageX/pullY（必要时 Return），不触发 Turn / Dismiss / Click / DoubleTap 业务提交
+  ViewerMotionController
+                      持有逐帧变换（ZoomPanState + rawPageX + pullY）与 MotionTokenGuard 动画所有权；每帧只写
+                      Compose state，不经过 ViewModel StateFlow；turn 完成回调才提交窗口旋转
+  ViewerPageCoordinator
+                      原子提交 turn：token / queueRevision / source / target / 队列相邻性任一不符即拒绝并回中
+  ViewerSemantics     clearAndSetSemantics 只暴露当前页单一焦点（文件名、单击切换控件、自定义动作；
+                      缩放需当前页正文就绪且未超出 1×–5×，上一张/下一张仅按相邻可用性提供，边界不提供）
+  ViewerShareGuard    分享 token + slot（ImageSlotKey）身份守卫；切页/重载/退出/手动取消使旧准备失效，
+                      准备完成前再次核对 token 与当前槽位，旧页不弹分享面板也不弹迟到失败提示
 
 进程重建后的恢复
   AppNavHost：在目标 ViewModel 构造之前异步 restoreVideoQueue / restoreImageQueue
@@ -217,8 +271,9 @@ PlayerScreen 组合根（Stage 9，ADR-019）
   进度：同视频重建用 live position；换视频 / 冷启动用 DB 记录
   同步与双端删除：统一走 SyncService（START_NOT_STICKY）+ RunKey；同进程重开页面按 activeRunKey / progress 重连并观察 runReceipts；进程死亡后不自动续跑，需用户重新扫描确认
 
-缩略图 / 图片：Coil → MediaContentProvider（thumbs）
+缩略图 / 图片：Coil → MediaContentProvider（thumbs / media）
   冷进程先等卷就绪门 ≤5s，再取管道槽位 ≤2s；声明长度须 ∈ (0, 4MiB]
+  图片查看器正文走 MediaUris.mediaUri(id)，邻页缩略图走 MediaUris.thumbUri(id)；两者均只开内存缓存（diskCachePolicy DISABLED）
 ```
 
 ## 5. 跨层关键不变量与决策索引
@@ -295,3 +350,5 @@ PlayerScreen 组合根（Stage 9，ADR-019）
 | [ADR-050](DECISIONS.md#adr-050-删除阶段进度按已完成路径计数并在进度卡展示) | 仅路径发布的进度把 `completedFiles` 抬到已完成路径数；删除阶段也渲染进度卡（只有文件计数） | sync |
 | [ADR-051](DECISIONS.md#adr-051-图片提取-exif-先于缩略图并按方向转正失败延后收敛) | 图片提取顺序 bounds → EXIF → 缩略图：缩略图按 EXIF 方向转正、提交显示宽高；EXIF 读取失败不早退，缩略图之后才收敛为提取失败 | sync / storage |
 | [ADR-052](DECISIONS.md#adr-052-镜像删除的缺席证明改用完整远端根索引空列表与不完整枚举不作为删除依据) | 镜像删除的缺席证明只信完整远端根索引：`presence == ProvenAbsent` 才删，空列表 / 不完整枚举 fail-closed；每个目录枚举两遍，符号链接与媒体同名目录记为阻断路径（取代逐个 `probePresence`） | sync |
+| [ADR-056](DECISIONS.md#adr-056-自定义三槽位图片翻页与原子提交) | 图片查看器不引入 `HorizontalPager`，保留单一输入所有者；三槽位窗口 + `ViewerPageCoordinator` 原子提交；已看延后到当前页正文解码成功 | imageviewer / ui / playback |
+| [ADR-057](DECISIONS.md#adr-057-共享物理输入识别内核与独立业务状态机) | 共享纯 Kotlin 物理输入内核 `ui.gesture` 与跨查看器契约（`playback` / `ui.state`）；两端业务状态机独立；保留 ADR-019 接线（当前 4 个 effect） | ui / playback / player / imageviewer |
