@@ -67,6 +67,22 @@ class ViewerGestureReducerTest {
         assertFalse(h.actions.any { it is ViewerAction.Turn || it is ViewerAction.Dismiss })
     }
 
+    @Test fun higherIdThirdFingerResetsPinchBaseline() {
+        val h = ReducerHarness()
+        h.down()
+        h.pointers(sample(1, 400f, 1000f), sample(2, 600f, 1000f))
+        h.pointers(sample(1, 300f, 1000f), sample(2, 700f, 1000f))
+        assertEquals(2f, h.state.transform.zoom.scale, EPSILON)
+        h.pointers(sample(1, 200f, 1000f), sample(2, 800f, 1000f), sample(3, 900f, 1000f))
+        assertEquals(2f, h.state.transform.zoom.scale, EPSILON)
+        h.pointers(sample(1, 100f, 1000f), sample(2, 900f, 1000f))
+        assertEquals(2f, h.state.transform.zoom.scale, EPSILON)
+        h.pointers(sample(1, 100f, 1000f))
+        assertFalse(h.state.navigationAllowed)
+        h.up()
+        assertTrue(h.state.navigationAllowed)
+    }
+
     @Test fun remainingFingerCannotDismissAtRest() {
         val h = ReducerHarness()
         h.down(); h.pointers(sample(1, 400f, 1000f), sample(2, 600f, 1000f))

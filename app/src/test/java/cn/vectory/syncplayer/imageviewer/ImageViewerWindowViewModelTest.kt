@@ -115,4 +115,75 @@ class ImageViewerWindowViewModelTest {
         advanceUntilIdle()
         assertEquals(MetadataState.Ready, vm.window.value?.current?.metadata)
     }
+
+    @Test fun `record failure never turns ready image into failed`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        coEvery { playback.getByVideoId(1L) } coAnswers {
+            gate.await()
+            error("record error")
+        }
+        val vm = vm()
+        vm.loadImage(1L)
+        runCurrent()
+        val key = requireNotNull(vm.window.value?.current?.key)
+        val decode = requireNotNull(vm.beginDecode(key, 100, 100, ImageRequestKind.Full))
+        assertTrue(vm.completeDecode(decode, true, null))
+        assertEquals(ImageLoadStatus.READY, vm.uiState.value.loadStatus)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(decode, vm.window.value?.current?.decodeKey)
+        assertEquals(ImageLoadStatus.READY, vm.uiState.value.loadStatus)
+        coVerify(exactly = 1) { playback.saveProgress(1L, 1L, 1L) }
+    }
+
+    @Test fun `duplicate id queue keeps first occurrence neighbors after rotation`() = runTest {
+        every { queue.consumeIds(any()) } returns listOf(1L, 2L, 3L, 2L)
+        val vm = vm()
+        vm.loadImage(3L)
+        runCurrent()
+        assertTrue(turn(vm, PageDirection.Previous))
+        val window = requireNotNull(vm.window.value)
+        assertEquals(2L, window.current.key.imageId)
+        assertEquals(1L, window.previous?.key?.imageId)
+        assertEquals(3L, window.next?.key?.imageId)
+        assertFalse(
+            vm.commitTurn(
+                PageTransition(
+                    99L,
+                    window.current.key,
+                    requireNotNull(window.next).key,
+                    window.revision,
+                    PageDirection.Previous,
+                ),
+            ),
+        )
+    }
+
+    @Test fun `evicting neighbor cancels metadata job while promoted slot finishes`() = runTest {
+        val evictedGate = CompletableDeferred<Unit>()
+        val promotedGate = CompletableDeferred<Unit>()
+        var evictedCancelled = false
+        coEvery { videos.getById(1L) } coAnswers {
+            try {
+                evictedGate.await()
+                VideoItemEntity(id = 1L, relativePath = "1.jpg", fileName = "1.jpg", fileSize = 1L)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                evictedCancelled = true
+                throw e
+            }
+        }
+        coEvery { videos.getById(3L) } coAnswers {
+            promotedGate.await()
+            VideoItemEntity(id = 3L, relativePath = "3.jpg", fileName = "3.jpg", fileSize = 1L)
+        }
+        val vm = vm()
+        vm.loadImage(2L)
+        runCurrent()
+        assertTrue(turn(vm, PageDirection.Next))
+        runCurrent()
+        assertTrue(evictedCancelled)
+        promotedGate.complete(Unit)
+        runCurrent()
+        assertEquals(MetadataState.Ready, vm.window.value?.current?.metadata)
+    }
 }

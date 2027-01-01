@@ -16,6 +16,7 @@ internal data class ViewerGestureState(
     val suppressTap: Boolean = false,
     val pullOriginY: Float = 0f,
     val pinchPointers: List<PointerSample> = emptyList(),
+    val pinchPointerIds: Set<Long> = emptySet(),
 )
 
 internal data class ViewerGestureContext(
@@ -54,7 +55,7 @@ internal fun reduceViewerGesture(
     is GestureSignal.Reanchor -> result(
         state.copy(
             phase = ViewerPhase.Suppressed, navigationAllowed = false,
-            suppressTap = true, pinchPointers = emptyList(),
+            suppressTap = true, pinchPointers = emptyList(), pinchPointerIds = emptySet(),
         ),
     )
     is GestureSignal.AllUp -> result(resetGesture(state))
@@ -117,11 +118,14 @@ private fun pinch(
     context: ViewerGestureContext,
 ): ViewerGestureResult {
     val pair = pointers.sortedBy { it.id }.take(PINCH_POINTER_COUNT)
+    val idSet = pointers.map { it.id }.toSet()
     val previous = state.pinchPointers
-    val samePair = pair.size == PINCH_POINTER_COUNT && previous.size == PINCH_POINTER_COUNT &&
+    val samePointerSet = pair.size == PINCH_POINTER_COUNT &&
+        previous.size == PINCH_POINTER_COUNT &&
+        idSet == state.pinchPointerIds &&
         pair.map { it.id } == previous.map { it.id }
     val transform = state.transform
-    val zoom = if (context.ready && samePair) {
+    val zoom = if (context.ready && samePointerSet) {
         context.geometry.pinch(
             transform.zoom, previous[0].point.asGesturePoint(), previous[1].point.asGesturePoint(),
             pair[0].point.asGesturePoint(), pair[1].point.asGesturePoint(),
@@ -131,7 +135,7 @@ private fun pinch(
     return result(
         state.copy(
             phase = ViewerPhase.Pinching, transform = transform.copy(zoom = zoom, rawPageX = 0f, pullY = 0f),
-            navigationAllowed = false, suppressTap = true, pinchPointers = pair,
+            navigationAllowed = false, suppressTap = true, pinchPointers = pair, pinchPointerIds = idSet,
         ),
         if (interrupted) listOf(ViewerAction.Return) else emptyList(),
     )
@@ -195,7 +199,7 @@ private fun resetGesture(state: ViewerGestureState): ViewerGestureState {
     val settled = if (zoom.scale <= REST_SCALE_TOLERANCE) ZoomPanState() else zoom
     return state.copy(
         phase = ViewerPhase.Idle, transform = state.transform.copy(zoom = settled),
-        navigationAllowed = true, suppressTap = false, pinchPointers = emptyList(),
+        navigationAllowed = true, suppressTap = false, pinchPointers = emptyList(), pinchPointerIds = emptySet(),
     )
 }
 

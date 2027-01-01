@@ -179,8 +179,8 @@ class ImageViewerViewModelToggleTest {
         every { playbackUndo.performTrashToggleNoGuard(any(), any(), any(), any()) } answers {
             calls++
             val scope = secondArg<CoroutineScope>()
-            val callback = fourthArg<() -> Unit>()
-            scope.launch { pending.await(); callback() }
+            val onDone = arg<() -> Unit>(3)
+            scope.launch { pending.await(); onDone.invoke() }
             Unit
         }
         val vm = createVm()
@@ -230,7 +230,7 @@ class ImageViewerViewModelToggleTest {
         val pending = CompletableDeferred<PlaybackRecordEntity?>()
         coEvery { playbackRepository.getByVideoId(id) } coAnswers { pending.await() }
         every { playbackUndo.performTrashToggleNoGuard(any(), any(), any(), any()) } answers {
-            fourthArg<() -> Unit>().invoke()
+            arg<() -> Unit>(3).invoke()
         }
         vm.toggleTrashed()
         runCurrent()
@@ -257,7 +257,7 @@ class ImageViewerViewModelToggleTest {
         val pending = CompletableDeferred<PlaybackRecordEntity?>()
         coEvery { playbackRepository.getByVideoId(id) } coAnswers { pending.await() }
         every { playbackUndo.performTrashToggleNoGuard(any(), any(), any(), any()) } answers {
-            fourthArg<() -> Unit>().invoke()
+            arg<() -> Unit>(3).invoke()
         }
         vm.toggleTrashed()
         runCurrent()
@@ -279,7 +279,7 @@ class ImageViewerViewModelToggleTest {
         val pending = CompletableDeferred<PlaybackRecordEntity?>()
         coEvery { playbackRepository.getByVideoId(200L) } coAnswers { pending.await() }
         every { playbackUndo.performTrashToggleNoGuard(any(), any(), any(), any()) } answers {
-            fourthArg<() -> Unit>().invoke()
+            arg<() -> Unit>(3).invoke()
         }
         vm.toggleTrashed()
         runCurrent()

@@ -1,3 +1,5 @@
+@file:Suppress("MatchingDeclarationName")
+
 package cn.vectory.syncplayer.imageviewer
 
 import androidx.compose.foundation.layout.Box
@@ -83,43 +85,55 @@ internal fun ViewerImageSlots(
         }.distinctUntilChanged().collect { dragDirection = it }
     }
     val fullNeighbor = fullDecodeNeighbor(window, dragDirection)
+    val slotEntries = buildList {
+        window.previous?.let { add(SlotEntry(it, PageDirection.Previous, it.key == fullNeighbor)) }
+        add(SlotEntry(window.current, null, true))
+        window.next?.let { add(SlotEntry(it, PageDirection.Next, it.key == fullNeighbor)) }
+    }
     Box(modifier.clipToBounds()) {
-        window.previous?.let { ImageSlotBox(it, PageDirection.Previous, it.key == fullNeighbor, rendering) }
-        ImageSlotBox(window.current, null, true, rendering)
-        window.next?.let { ImageSlotBox(it, PageDirection.Next, it.key == fullNeighbor, rendering) }
+        for (entry in slotEntries) {
+            key(entry.slot.key) {
+                ImageSlotBox(entry.slot, entry.direction, entry.full, rendering)
+            }
+        }
     }
 }
 
+private data class SlotEntry(
+    val slot: ImageSlot,
+    val direction: PageDirection?,
+    val full: Boolean,
+)
+
 @Composable
 private fun ImageSlotBox(slot: ImageSlot, direction: PageDirection?, full: Boolean, rendering: SlotRendering) {
-    key(slot.key) {
-        Box(Modifier.fillMaxSize().graphicsLayer {
-            val offsets = computeSlotOffsets(
-                rendering.transform().rawPageX, rendering.viewport.width, rendering.availability, rendering.resistance,
-            )
-            translationX = when (direction) {
-                PageDirection.Previous -> offsets.previousX
-                PageDirection.Next -> offsets.nextX
-                null -> offsets.currentX
-            }
-        }.clipToBounds()) {
-            val entity = slot.entity
-            if (entity != null && rendering.viewport.width > 0f && rendering.viewport.height > 0f) {
-                Box(Modifier.fillMaxSize().then(if (direction == null) {
-                    Modifier.graphicsLayer {
-                        val current = rendering.transform()
-                        val progress = (current.pullY / rendering.dismissDistance).coerceIn(0f, 1f)
-                        val shrink = 1f - ViewerGestureFeedback.PullScaleShrink * progress
-                        scaleX = current.zoom.scale * shrink
-                        scaleY = current.zoom.scale * shrink
-                        alpha = 1f - ViewerGestureFeedback.PullAlphaFade * progress
-                        translationX = current.zoom.offsetX
-                        translationY = current.zoom.offsetY + current.pullY
-                    }
-                } else Modifier)) {
-                    if (direction != null) SlotImage(entity, slot.key, ImageRequestKind.Thumbnail, rendering)
-                    if (full) SlotImage(entity, slot.key, ImageRequestKind.Full, rendering)
+    Box(Modifier.fillMaxSize().graphicsLayer {
+        val offsets = computeSlotOffsets(
+            rendering.transform().rawPageX, rendering.viewport.width, rendering.availability, rendering.resistance,
+        )
+        translationX = when (direction) {
+            PageDirection.Previous -> offsets.previousX
+            PageDirection.Next -> offsets.nextX
+            null -> offsets.currentX
+        }
+    }.clipToBounds()) {
+        val entity = slot.entity
+        if (entity != null && rendering.viewport.width > 0f && rendering.viewport.height > 0f) {
+            Box(Modifier.fillMaxSize().then(if (direction == null) {
+                Modifier.graphicsLayer {
+                    val current = rendering.transform()
+                    val progress = (current.pullY / rendering.dismissDistance).coerceIn(0f, 1f)
+                    val shrink = 1f - ViewerGestureFeedback.PullScaleShrink * progress
+                    scaleX = current.zoom.scale * shrink
+                    scaleY = current.zoom.scale * shrink
+                    alpha = 1f - ViewerGestureFeedback.PullAlphaFade * progress
+                    translationX = current.zoom.offsetX
+                    translationY = current.zoom.offsetY + current.pullY
                 }
+            } else Modifier)) {
+                val showThumbnail = direction != null || slot.decode != DecodeState.Ready
+                if (showThumbnail) SlotImage(entity, slot.key, ImageRequestKind.Thumbnail, rendering)
+                if (full) SlotImage(entity, slot.key, ImageRequestKind.Full, rendering)
             }
         }
     }

@@ -31,6 +31,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -96,6 +97,7 @@ class ImageViewerViewModel @Inject constructor(
     }
     private val gate = MediaRequestGate()
     private val actionGuard = MediaActionGuard()
+    private val metadataJobs = mutableMapOf<ImageSlotKey, Job>()
     private var queue = MediaQueueSnapshot.empty()
     private var slotGeneration = 0L
     private var decodeRevision = 0L
@@ -128,19 +130,25 @@ class ImageViewerViewModel @Inject constructor(
         if (updated === queue) return
         queue = updated
         _allImageIds.value = queue.ids
-        val current = _window.value?.current ?: return
-        val neighbors = queue.neighbors(current.key.imageId)
-        val previous = neighbors.previousId?.let(::newSlot)
-        val next = neighbors.nextId?.let(::newSlot)
-        _window.value = ViewerWindow(queue.revision, previous, current, next)
-        pruneThumbnails()
-        previous?.let(::loadMetadata)
-        next?.let(::loadMetadata)
+        val old = _window.value ?: return
+        val neighbors = queue.neighbors(old.current.key.imageId)
+        val previous = neighbors.previousId?.let { id -> reuseOrCreateSlot(id, old) }
+        val next = neighbors.nextId?.let { id -> reuseOrCreateSlot(id, old) }
+        val newWindow = ViewerWindow(queue.revision, previous, old.current, next)
+        _window.value = newWindow
+        syncWindowResources(newWindow)
+        previous?.takeIf { it.metadata == MetadataState.Loading }?.let(::loadMetadata)
+        next?.takeIf { it.metadata == MetadataState.Loading }?.let(::loadMetadata)
     }
 
-    private fun pruneThumbnails() {
-        val keys = _window.value?.allSlots()?.map { it.key }?.toSet().orEmpty()
+    private fun reuseOrCreateSlot(id: Long, old: ViewerWindow): ImageSlot =
+        old.allSlots().firstOrNull { it.key.imageId == id } ?: newSlot(id)
+
+    private fun syncWindowResources(window: ViewerWindow) {
+        val keys = window.allSlots().map { it.key }.toSet()
         thumbnails.keys.retainAll(keys)
+        val evicted = metadataJobs.keys.filter { it !in keys }
+        evicted.forEach { key -> metadataJobs.remove(key)?.cancel() }
     }
 
     private fun newSlot(id: Long): ImageSlot = ImageSlot(
@@ -156,7 +164,9 @@ class ImageViewerViewModel @Inject constructor(
         val previous = neighbors.previousId?.let(::newSlot)
         val current = newSlot(imageItemId)
         val next = neighbors.nextId?.let(::newSlot)
-        _window.value = ViewerWindow(queue.revision, previous, current, next)
+        val window = ViewerWindow(queue.revision, previous, current, next)
+        _window.value = window
+        syncWindowResources(window)
         projectCurrent(request, clearRecord = true)
         loadMetadata(current)
         previous?.let(::loadMetadata)
@@ -195,7 +205,8 @@ class ImageViewerViewModel @Inject constructor(
     }
 
     private fun loadMetadata(slot: ImageSlot) {
-        viewModelScope.launch {
+        if (metadataJobs[slot.key]?.isActive == true) return
+        val job = viewModelScope.launch {
             try {
                 val image = videoRepository.getById(slot.key.imageId)
                 updateSlot(slot.key) {
@@ -210,23 +221,16 @@ class ImageViewerViewModel @Inject constructor(
                 updateSlot(slot.key) { it.copy(metadata = MetadataState.Failed, decode = DecodeState.Failed) }
             }
         }
+        metadataJobs[slot.key] = job
+        job.invokeOnCompletion {
+            if (metadataJobs[slot.key] === job) metadataJobs.remove(slot.key)
+        }
     }
 
     private fun loadRecord(request: MediaRequestKey) {
+        val ticket = actionGuard.nextRefresh(request.mediaId, request.generation)
         viewModelScope.launch {
-            try {
-                val record = playbackRepository.getByVideoId(request.mediaId)
-                if (gate.isCurrent(request)) _uiState.update { it.copy(playbackRecord = record) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to load playback record: ${safeErrorDetail(e)}")
-                if (gate.isCurrent(request)) {
-                    _window.value?.current?.key?.let { key ->
-                        updateSlot(key) { it.copy(metadata = MetadataState.Failed, decode = DecodeState.Failed) }
-                    }
-                }
-            }
+            refreshPlaybackRecord(ticket)
         }
     }
 
@@ -302,23 +306,28 @@ class ImageViewerViewModel @Inject constructor(
     internal fun commitTurn(transition: PageTransition): Boolean {
         val old = _window.value ?: return false
         val target = old.slot(transition.direction) ?: return false
-        if (transition.queueRevision != old.revision ||
-            old.current.key != transition.source || target.key != transition.target
-        ) return false
-        val neighbors = queue.neighbors(target.key.imageId)
-        val outerId = if (transition.direction == PageDirection.Next) neighbors.nextId else neighbors.previousId
-        val outer = outerId?.let(::newSlot)
-        _window.value = if (transition.direction == PageDirection.Next) {
-            ViewerWindow(old.revision, old.current, target, outer)
+        val queueDirection = if (transition.direction == PageDirection.Next) {
+            QueueDirection.Next
         } else {
-            ViewerWindow(old.revision, outer, target, old.current)
+            QueueDirection.Previous
         }
-        pruneThumbnails()
+        val valid = transition.queueRevision == old.revision &&
+            old.current.key == transition.source &&
+            target.key == transition.target &&
+            queue.isAdjacent(old.current.key.imageId, target.key.imageId, queueDirection)
+        if (!valid) return false
+        val neighbors = queue.neighbors(target.key.imageId)
+        val previous = neighbors.previousId?.let { id -> reuseOrCreateSlot(id, old) }
+        val next = neighbors.nextId?.let { id -> reuseOrCreateSlot(id, old) }
+        val newWindow = ViewerWindow(old.revision, previous, target, next)
+        _window.value = newWindow
+        syncWindowResources(newWindow)
         val request = gate.begin(target.key.imageId)
         completedVisit = false
         projectCurrent(request, clearRecord = true)
         maybeMarkCompleted()
-        outer?.let(::loadMetadata)
+        previous?.takeIf { it.metadata == MetadataState.Loading }?.let(::loadMetadata)
+        next?.takeIf { it.metadata == MetadataState.Loading }?.let(::loadMetadata)
         loadRecord(request)
         return true
     }
@@ -377,13 +386,19 @@ class ImageViewerViewModel @Inject constructor(
 
     /** Undo the pending delete and refresh its record only after a successful undo. */
     suspend fun undoDelete(expectedId: Long? = null): UndoResult {
-        val result = playbackUndo.undo(expectedId)
         val targetId = expectedId ?: _window.value?.current?.key?.imageId
-        val generation = gate.current?.generation
-        if (result == UndoResult.Success && targetId != null && generation != null) {
-            refreshPlaybackRecord(actionGuard.nextRefresh(targetId, generation))
+        val capturedGeneration = gate.current?.generation
+        val result = playbackUndo.undo(expectedId)
+        if (result == UndoResult.Success && isCapturedVisitCurrent(targetId, capturedGeneration)) {
+            refreshPlaybackRecord(actionGuard.nextRefresh(requireNotNull(targetId), requireNotNull(capturedGeneration)))
         }
         return result
+    }
+
+    private fun isCapturedVisitCurrent(targetId: Long?, capturedGeneration: Long?): Boolean {
+        if (targetId == null || capturedGeneration == null) return false
+        return _window.value?.current?.key?.imageId == targetId &&
+            gate.current?.generation == capturedGeneration
     }
 
     fun toggleControls() {

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.DecayAnimationSpec
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableFloatStateOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -47,11 +48,14 @@ internal class ViewerZoom(
     fun current() = ZoomPanState(scale.value, offsetX.value, offsetY.value)
 
     private var glide: Job? = null
+    private var motionGen: Long = 0L
 
-    /** Stop at the visible position before the next gesture takes its snapshot. */
+    /** Stop at the visible position synchronously before the next gesture takes its snapshot. */
     suspend fun takeOver(): Boolean {
         val moving = glide?.isActive == true
-        glide?.cancelAndJoin()
+        motionGen++
+        glide?.cancel()
+        glide = null
         scale.stop()
         offsetX.stop()
         offsetY.stop()
@@ -62,17 +66,25 @@ internal class ViewerZoom(
 
     fun fling(velocity: GesturePoint, bounds: PanBounds) {
         if (velocity == GesturePoint.Zero) return
+        val token = ++motionGen
+        glide?.cancel()
         glide = scope.launch {
-            launch { offsetX.glideWithin(velocity.x, bounds.maxX) }
-            offsetY.glideWithin(velocity.y, bounds.maxY)
+            launch { offsetX.glideWithin(velocity.x, bounds.maxX) { motionGen == token } }
+            offsetY.glideWithin(velocity.y, bounds.maxY) { motionGen == token }
         }
     }
 
-    private suspend fun Animatable<Float, AnimationVector1D>.glideWithin(speed: Float, limit: Float) {
-        if (speed == 0f || limit <= 0f) return
+    private suspend fun Animatable<Float, AnimationVector1D>.glideWithin(
+        speed: Float,
+        limit: Float,
+        isCurrent: () -> Boolean,
+    ) {
+        if (speed == 0f || limit <= 0f || !isCurrent()) return
         updateBounds(-limit, limit)
         try {
-            animateDecay(speed, decay)
+            animateDecay(speed, decay) {
+                if (!isCurrent()) throw CancellationException()
+            }
         } finally {
             updateBounds(null, null)
         }

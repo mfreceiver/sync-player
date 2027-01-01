@@ -89,104 +89,117 @@ internal class DefaultViewerMotionController(
 
     override fun snapshot(): ViewerTransform = frame
 
-    private fun stop() {
+    private fun start(glide: Boolean = false, turn: PageTransition? = null, block: suspend (Long) -> Unit) {
+        val token = guard.begin(glide, turn)
         job?.cancel()
-        job = null
+        job = scope.launch { block(token) }
     }
 
     override fun takeOver(): MotionSnapshot {
         val result = guard.takeOver(frame)
-        stop()
+        job?.cancel()
+        job = null
         return result
     }
 
     override fun apply(frame: ViewerTransform) {
         guard.begin()
-        stop()
+        job?.cancel()
+        job = null
         this.frame = frame
     }
 
     override fun cancel(reason: CancelReason) {
         guard.begin()
-        stop()
+        job?.cancel()
+        job = null
         frame = frame.copy(rawPageX = 0f, pullY = 0f)
     }
 
-    private fun start(glide: Boolean = false, turn: PageTransition? = null, block: suspend (Long) -> Unit) {
-        val token = guard.begin(glide, turn)
-        stop()
-        job = scope.launch { block(token) }
-    }
-
-    private suspend fun animate(
-        from: Float,
-        to: Float,
-        duration: Int,
-        token: Long,
-        update: (Float) -> Unit,
-    ) {
-        AnimationState(initialValue = from).animateTo(
-            to,
-            tween(duration, easing = MotionTokens.StandardEasing),
-        ) {
-            if (guard.owns(token)) update(value) else cancelAnimation()
-        }
-    }
-
     override fun returnToCenter() = start { token ->
+        val owns = { guard.owns(token) }
         coroutineScope {
-            launch { animate(frame.rawPageX, 0f, MotionTokens.StandardMs, token) { frame = frame.copy(rawPageX = it) } }
-            launch { animate(frame.pullY, 0f, MotionTokens.StandardMs, token) { frame = frame.copy(pullY = it) } }
+            launch { animateValue(frame.rawPageX, 0f, MotionTokens.StandardMs, owns) {
+                frame = frame.copy(rawPageX = it)
+            } }
+            launch { animateValue(frame.pullY, 0f, MotionTokens.StandardMs, owns) {
+                frame = frame.copy(pullY = it)
+            } }
         }
         guard.finish(token)
     }
 
     override fun turn(transition: PageTransition) = start(turn = transition) { token ->
         val target = turnTarget(transition.direction, viewport().width)
-        animate(frame.rawPageX, target, turnDuration(MotionTokens.StandardMs), token) {
+        animateValue(frame.rawPageX, target, turnDuration(MotionTokens.StandardMs), { guard.owns(token) }) {
             frame = frame.copy(rawPageX = it)
         }
         if (guard.finish(token)) onTurnFinished(transition)
     }
 
     override fun zoomTo(target: ZoomPanState) = start { token ->
+        val owns = { guard.owns(token) }
         coroutineScope {
-            launch { animate(frame.zoom.scale, target.scale, MotionTokens.EmphasisMs, token) {
+            launch { animateValue(frame.zoom.scale, target.scale, MotionTokens.EmphasisMs, owns) {
                 frame = frame.copy(zoom = frame.zoom.copy(scale = it))
             } }
-            launch { animate(frame.zoom.offsetX, target.offsetX, MotionTokens.EmphasisMs, token) {
+            launch { animateValue(frame.zoom.offsetX, target.offsetX, MotionTokens.EmphasisMs, owns) {
                 frame = frame.copy(zoom = frame.zoom.copy(offsetX = it))
             } }
-            launch { animate(frame.zoom.offsetY, target.offsetY, MotionTokens.EmphasisMs, token) {
+            launch { animateValue(frame.zoom.offsetY, target.offsetY, MotionTokens.EmphasisMs, owns) {
                 frame = frame.copy(zoom = frame.zoom.copy(offsetY = it))
             } }
         }
         guard.finish(token)
-    }
-
-    private suspend fun glideAxis(start: Float, speed: Float, limit: Float, token: Long, update: (Float) -> Unit) {
-        val safeLimit = limit.coerceAtLeast(0f)
-        AnimationState(initialValue = start.coerceIn(-safeLimit, safeLimit), initialVelocity = speed).animateDecay(decay) {
-            if (guard.owns(token)) {
-                val bounded = value.coerceIn(-safeLimit, safeLimit)
-                update(bounded)
-                if (bounded != value || safeLimit == 0f) cancelAnimation()
-            } else {
-                cancelAnimation()
-            }
-        }
     }
 
     override fun glide(velocity: VelocityPx, bounds: PanBounds) = start(glide = true) { token ->
+        val owns = { guard.owns(token) }
         coroutineScope {
-            launch { glideAxis(frame.zoom.offsetX, velocity.x, bounds.maxX, token) {
+            launch { glideAxisValue(frame.zoom.offsetX, velocity.x, bounds.maxX, decay to owns) {
                 frame = frame.copy(zoom = frame.zoom.copy(offsetX = it))
             } }
-            launch { glideAxis(frame.zoom.offsetY, velocity.y, bounds.maxY, token) {
+            launch { glideAxisValue(frame.zoom.offsetY, velocity.y, bounds.maxY, decay to owns) {
                 frame = frame.copy(zoom = frame.zoom.copy(offsetY = it))
             } }
         }
         guard.finish(token)
+    }
+}
+
+private suspend fun animateValue(
+    from: Float,
+    to: Float,
+    duration: Int,
+    owns: () -> Boolean,
+    update: (Float) -> Unit,
+) {
+    AnimationState(initialValue = from).animateTo(
+        to,
+        tween(duration, easing = MotionTokens.StandardEasing),
+    ) {
+        if (owns()) update(value) else cancelAnimation()
+    }
+}
+
+private suspend fun glideAxisValue(
+    start: Float,
+    speed: Float,
+    limit: Float,
+    spec: Pair<DecayAnimationSpec<Float>, () -> Boolean>,
+    update: (Float) -> Unit,
+) {
+    val (decay, owns) = spec
+    val safeLimit = limit.coerceAtLeast(0f)
+    val initial = start.coerceIn(-safeLimit, safeLimit)
+    AnimationState(initialValue = initial, initialVelocity = speed).animateDecay(decay) {
+        if (owns()) {
+            val bounded = value.coerceIn(-safeLimit, safeLimit)
+            update(bounded)
+            if (bounded != value || safeLimit == 0f) cancelAnimation()
+        } else {
+            cancelAnimation()
+        }
     }
 }
 
