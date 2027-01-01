@@ -61,6 +61,7 @@ data class ImageViewerUiState(
     val currentOverlay: ImageOverlay? = null,
     val loadRequest: ImageLoadRequest? = null,
     val loadStatus: ImageLoadStatus = ImageLoadStatus.LOADING,
+    val hasThumbnail: Boolean = false,
 )
 
 @HiltViewModel
@@ -181,12 +182,14 @@ class ImageViewerViewModel @Inject constructor(
             current.decode == DecodeState.Ready -> ImageLoadStatus.READY
             else -> ImageLoadStatus.LOADING
         }
+        val hasThumbnail = thumbnails[current.key]?.second == true
         _uiState.update {
             it.copy(
                 currentImage = current.entity,
                 playbackRecord = if (clearRecord) null else it.playbackRecord,
                 loadRequest = request?.let { key -> ImageLoadRequest(key.mediaId, key.generation) },
                 loadStatus = status,
+                hasThumbnail = hasThumbnail,
             )
         }
     }
@@ -261,6 +264,7 @@ class ImageViewerViewModel @Inject constructor(
     private fun completeThumbnailDecode(key: ViewerDecodeKey): Boolean {
         if (thumbnails[key.slot] != (key to false)) return false
         thumbnails[key.slot] = key to true
+        if (_window.value?.current?.key == key.slot) projectCurrent()
         return true
     }
 

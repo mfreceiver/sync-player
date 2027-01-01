@@ -398,6 +398,15 @@ internal fun PlayerScreen(
         uiState.loadFailure == null &&
         uiState.videoItem != null &&
         currentMediaId == uiState.videoItem?.id
+    var topBarHeightPx by remember { mutableIntStateOf(0) }
+    var bottomChromeHeightPx by remember { mutableIntStateOf(0) }
+    val showBottomChrome = chromeVisibility.showProgressZone || chromeVisibility.showControlRow
+    LaunchedEffect(chromeVisibility.showControlRow) {
+        if (!chromeVisibility.showControlRow) topBarHeightPx = 0
+    }
+    LaunchedEffect(showBottomChrome) {
+        if (!showBottomChrome) bottomChromeHeightPx = 0
+    }
     SideEffect {
         gestureView.interactionEnabled = canInteractWithGesture
     }
@@ -416,6 +425,7 @@ internal fun PlayerScreen(
             fileName = uiState.videoItem?.fileName?.substringBeforeLast(".") ?: "",
             visible = chromeVisibility.showControlRow,
             onExit = ::doExit,
+            onHeightChanged = { topBarHeightPx = it },
         )
 
         CompositionLocalProvider(LocalCancelScreenGesture provides {
@@ -451,6 +461,7 @@ internal fun PlayerScreen(
                 onSeekBy = { seekBy(viewModel, exoPlayer, it) },
                 viewModel = viewModel,
                 exoPlayer = exoPlayer,
+                onHeightChanged = { bottomChromeHeightPx = it },
             )
         }
 
@@ -488,6 +499,10 @@ internal fun PlayerScreen(
             overlayState = overlayState,
             rippleEvent = rippleEvent,
             snackbarHostState = snackbarHostState,
+            controlsVisible = chromeVisibility.showControlRow,
+            topBarHeightPx = topBarHeightPx,
+            bottomChromeVisible = showBottomChrome,
+            bottomChromeHeightPx = bottomChromeHeightPx,
         )
 
         uiState.loadFailure?.let { failedId ->

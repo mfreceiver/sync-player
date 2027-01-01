@@ -7,9 +7,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material3.Button
@@ -25,11 +31,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.media3.exoplayer.ExoPlayer
 import cn.vectory.syncplayer.R
+import cn.vectory.syncplayer.ui.glass.GlassTokens
 
 /**
  * State-less layout of the player screen: every value is hoisted, nothing here owns state
@@ -40,10 +49,16 @@ import cn.vectory.syncplayer.R
 
 /** Title row shown while player controls are visible. */
 @Composable
-internal fun BoxScope.PlayerTopChrome(fileName: String, visible: Boolean, onExit: () -> Unit) {
+internal fun BoxScope.PlayerTopChrome(
+    fileName: String,
+    visible: Boolean,
+    onHeightChanged: (Int) -> Unit = {},
+    onExit: () -> Unit,
+) {
     AuroraTopRow(
         fileName = fileName,
         visible = visible,
+        onHeightChanged = onHeightChanged,
         onExit = onExit,
     )
 }
@@ -69,10 +84,12 @@ internal fun BoxScope.PlayerBottomChrome(
     onSeekBy: (Long) -> Unit,
     viewModel: PlayerViewModel,
     exoPlayer: ExoPlayer,
+    onHeightChanged: (Int) -> Unit = {},
 ) {
     AuroraBottomChrome(
         visible = chromeVisibility.showProgressZone || chromeVisibility.showControlRow,
         modifier = Modifier.align(Alignment.BottomCenter),
+        onHeightChanged = onHeightChanged,
     ) {
         AuroraBottomArea(
             visibility = chromeVisibility,
@@ -144,18 +161,44 @@ internal fun BoxScope.PlayerFeedbackLayer(
     overlayState: PlayerOverlayUiState,
     rippleEvent: RippleEvent?,
     snackbarHostState: SnackbarHostState,
+    controlsVisible: Boolean = true,
+    topBarHeightPx: Int = -1,
+    bottomChromeVisible: Boolean = false,
+    bottomChromeHeightPx: Int = 0,
 ) {
     val speedOverlayMultiplier = overlayState.speedMultiplier
     if (speedOverlayMultiplier != null) {
-        AuroraSpeedPill(speedOverlayMultiplier)
+        AuroraSpeedPill(
+            multiplier = speedOverlayMultiplier,
+            controlsVisible = controlsVisible,
+            topBarHeightPx = topBarHeightPx,
+        )
     } else {
-        AuroraPill(overlayState.overlay)
+        AuroraPill(
+            overlay = overlayState.overlay,
+            controlsVisible = controlsVisible,
+            topBarHeightPx = topBarHeightPx,
+        )
     }
     DoubleTapRipple(rippleEvent)
 
+    val density = LocalDensity.current.density.coerceAtLeast(0.01f)
+    val snackbarModifier = Modifier
+        .align(Alignment.BottomCenter)
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+        .padding(horizontal = GlassTokens.gutter)
+        .let { base ->
+            if (bottomChromeVisible && bottomChromeHeightPx > 0) {
+                base.padding(bottom = (bottomChromeHeightPx / density).dp + GlassTokens.gap)
+            } else {
+                base.navigationBarsPadding().padding(bottom = GlassTokens.gap)
+            }
+        }
+        .testTag("player_snackbar_host")
+
     SnackbarHost(
         hostState = snackbarHostState,
-        modifier = Modifier.align(Alignment.BottomCenter)
+        modifier = snackbarModifier,
     )
 }
 

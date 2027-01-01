@@ -13,6 +13,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
@@ -29,6 +30,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -45,6 +48,7 @@ import cn.vectory.syncplayer.ui.components.showTrashUndoSnackbar
 import androidx.compose.ui.platform.LocalContext
 import cn.vectory.syncplayer.ui.util.SharePreparation
 import cn.vectory.syncplayer.ui.util.launchMediaShare
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
@@ -52,6 +56,7 @@ import cn.vectory.syncplayer.playback.actions.UndoResult
 import cn.vectory.syncplayer.ui.glass.GlassTokens
 import cn.vectory.syncplayer.ui.glass.GlassRole
 import cn.vectory.syncplayer.ui.glass.glassSurface
+import cn.vectory.syncplayer.ui.theme.GlassViewer
 import cn.vectory.syncplayer.ui.theme.MotionTokens
 
 /** Top bar: drops in from above and leaves upwards, on the shared control timing. */
@@ -60,10 +65,14 @@ private val ImageControlsEnter: EnterTransition = fadeIn(tween(MotionTokens.Fast
 private val ImageControlsExit: ExitTransition = fadeOut(tween(MotionTokens.FastMs)) +
     slideOutVertically(tween(MotionTokens.FastMs, easing = MotionTokens.StandardEasing)) { -it }
 
-/** Transient overlays (page flip, trash action): a short scale+fade in, a plain fade out. */
-private val ImageOverlayEnter: EnterTransition = fadeIn(tween(MotionTokens.FastMs)) +
-    scaleIn(initialScale = 0.92f, animationSpec = tween(MotionTokens.StandardMs, easing = MotionTokens.StandardEasing))
-private val ImageOverlayExit: ExitTransition = fadeOut(tween(MotionTokens.FastMs))
+/** Transient overlays (page flip, boundary): in-place subtle fade+scale on the pill only. */
+private val ImageOverlayEnter: EnterTransition = fadeIn(tween(120)) +
+    scaleIn(initialScale = 0.96f, animationSpec = tween(120))
+private val ImageOverlayExit: ExitTransition = fadeOut(tween(150))
+
+private val ImageTopBarMinHeight = 48.dp
+private val ImageFeedbackCompactTopMargin = 12.dp
+private const val ImageLoadingSpinnerDelayMs = 250L
 
 @Composable
 fun ImageViewerScreen(
@@ -96,6 +105,10 @@ fun ImageViewerScreen(
     var pendingUndoId by remember { mutableStateOf<Long?>(null) }
 
     var isExiting by remember { mutableStateOf(false) }
+    var topBarHeightPx by remember { mutableIntStateOf(0) }
+    LaunchedEffect(uiState.controlsVisible) {
+        if (!uiState.controlsVisible) topBarHeightPx = 0
+    }
 
     val window = activity.window
 
@@ -203,24 +216,20 @@ fun ImageViewerScreen(
         }
 
         if (viewerWindow != null && uiState.loadStatus == ImageLoadStatus.LOADING) {
-            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+            val isDecodingFull = viewerWindow?.current?.decode == DecodeState.Loading
+            ImageLoadingIndicator(
+                hasThumbnail = uiState.hasThumbnail,
+                isDecodingFull = isDecodingFull,
+                controlsVisible = uiState.controlsVisible,
+                topBarHeightPx = topBarHeightPx,
+            )
         }
 
         if (uiState.loadStatus == ImageLoadStatus.FAILED) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.align(Alignment.Center).padding(16.dp),
-            ) {
-                Text(
-                    stringResource(R.string.image_viewer_load_failed),
-                    color = Color.White,
-                    textAlign = TextAlign.Center
-                )
-                FilledTonalButton(onClick = viewModel::retryImage) {
-                    Text(stringResource(R.string.common_retry))
-                }
-            }
+            ImageLoadFailedCard(
+                onRetry = viewModel::retryImage,
+                modifier = Modifier.align(Alignment.Center),
+            )
         }
 
         AnimatedVisibility(
@@ -269,11 +278,16 @@ fun ImageViewerScreen(
                             pendingUndoTrigger++
                         }
                     }
-                }
+                },
+                onHeightChanged = { topBarHeightPx = it },
             )
         }
 
-        ImageOverlayHost(uiState.currentOverlay)
+        ImageOverlayHost(
+            overlay = uiState.currentOverlay,
+            controlsVisible = uiState.controlsVisible,
+            topBarHeightPx = topBarHeightPx,
+        )
 
         SnackbarHost(
             hostState = snackbarHostState,
@@ -293,12 +307,14 @@ internal fun ImageTopBar(
     sharing: Boolean,
     onCancelShare: () -> Unit,
     onTrashToggle: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onHeightChanged: (Int) -> Unit = {},
 ) {
     Box(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .onSizeChanged { onHeightChanged(it.height) }
             .padding(top = GlassTokens.gap)
     ) {
         Row(
@@ -306,7 +322,7 @@ internal fun ImageTopBar(
                 .fillMaxWidth()
                 .padding(horizontal = GlassTokens.gutter)
                 // A minimum, not a fixed height: a large-font title grows the island instead of being clipped.
-                .heightIn(min = 48.dp)
+                .heightIn(min = ImageTopBarMinHeight)
                 .glassSurface(GlassRole.Viewer, GlassTokens.islandRadius)
                 .testTag("image_top_island")
                 .padding(horizontal = 4.dp),
@@ -388,65 +404,199 @@ private fun ImageTrailingActions(
 }
 
 @Composable
-private fun ImageOverlayHost(overlay: ImageOverlay?) {
-    // Keep the last overlay for the exit fade: AnimatedVisibility still composes content while
-    // the leave animation runs.
-    var retained by remember { mutableStateOf<ImageOverlay?>(null) }
-    SideEffect { if (overlay != null) retained = overlay }
-    AnimatedVisibility(
-        visible = overlay != null,
-        modifier = Modifier.fillMaxSize(),
-        enter = ImageOverlayEnter,
-        exit = ImageOverlayExit,
-    ) {
-        retained?.let { ImageOverlayView(it) }
+internal fun ImageLoadingIndicator(
+    hasThumbnail: Boolean,
+    isDecodingFull: Boolean,
+    controlsVisible: Boolean,
+    topBarHeightPx: Int,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current.density
+    val topOffset = if (controlsVisible && topBarHeightPx > 0) {
+        (topBarHeightPx / density.coerceAtLeast(0.01f)).dp + 2.dp
+    } else if (controlsVisible && topBarHeightPx < 0) {
+        ImageTopBarMinHeight + GlassTokens.gap + 2.dp
+    } else {
+        0.dp
+    }
+    if (hasThumbnail || isDecodingFull) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                ),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = topOffset)
+                    .height(2.dp)
+                    .testTag("image_loading_indicator"),
+                color = Color.White.copy(alpha = 0.72f),
+                trackColor = Color.White.copy(alpha = 0.16f),
+            )
+        }
+        return
+    }
+    var showSpinner by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(ImageLoadingSpinnerDelayMs)
+        showSpinner = true
+    }
+    if (showSpinner) {
+        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Surface(
+                shape = CircleShape,
+                color = GlassViewer.copy(alpha = 0.56f),
+                modifier = Modifier.testTag("image_loading_spinner"),
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.padding(12.dp).size(24.dp),
+                    color = Color.White.copy(alpha = 0.85f),
+                    strokeWidth = 2.dp,
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun ImageOverlayView(overlay: ImageOverlay) {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
+internal fun ImageLoadFailedCard(
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(GlassTokens.cardRadius),
+        color = Color.Transparent,
+        tonalElevation = 0.dp,
+        modifier = modifier
+            .padding(horizontal = GlassTokens.gutter)
+            .glassSurface(GlassRole.Viewer, GlassTokens.cardRadius)
+            .testTag("image_load_failed_card"),
     ) {
-        Surface(
-            shape = RoundedCornerShape(GlassTokens.islandRadius),
-            modifier = Modifier.glassSurface(GlassRole.Viewer, GlassTokens.islandRadius),
-            color = Color.Transparent,
-            tonalElevation = 0.dp
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val icon: ImageVector = when (overlay) {
-                    is ImageOverlay.Previous -> Icons.Filled.SkipPrevious
-                    is ImageOverlay.Next -> Icons.Filled.SkipNext
-                    is ImageOverlay.NoPrevious -> Icons.Filled.Block
-                    is ImageOverlay.NoNext -> Icons.Filled.Block
-                    is ImageOverlay.TrashAction -> if (overlay.isIn) Icons.Filled.Delete else Icons.Outlined.DeleteOutline
-                }
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp)
-                )
-
-                val text: String = when (overlay) {
-                    is ImageOverlay.Previous -> stringResource(R.string.player_overlay_previous)
-                    is ImageOverlay.Next -> stringResource(R.string.player_overlay_next)
-                    is ImageOverlay.NoPrevious -> stringResource(R.string.player_overlay_no_previous)
-                    is ImageOverlay.NoNext -> stringResource(R.string.player_overlay_no_next)
-                    is ImageOverlay.TrashAction -> if (overlay.isIn) stringResource(R.string.player_overlay_trash_in) else stringResource(R.string.player_overlay_trash_out)
-                }
-                Text(
-                    text = text,
-                    color = Color.White,
-                    style = MaterialTheme.typography.bodyMedium
-                )
+            Text(
+                stringResource(R.string.image_viewer_load_failed),
+                color = Color.White,
+                textAlign = TextAlign.Center,
+            )
+            FilledTonalButton(onClick = onRetry) {
+                Text(stringResource(R.string.common_retry))
             }
+        }
+    }
+}
+
+@Composable
+private fun resolveImageOverlayTopOffset(controlsVisible: Boolean, topBarHeightPx: Int) = when {
+    !controlsVisible -> ImageFeedbackCompactTopMargin
+    topBarHeightPx > 0 -> (topBarHeightPx / LocalDensity.current.density.coerceAtLeast(0.01f)).dp + GlassTokens.gap
+    topBarHeightPx < 0 -> ImageTopBarMinHeight + GlassTokens.gap * 2
+    else -> ImageFeedbackCompactTopMargin
+}
+
+@Composable
+private fun ImageOverlayHost(
+    overlay: ImageOverlay?,
+    controlsVisible: Boolean = true,
+    topBarHeightPx: Int = -1,
+) {
+    // Keep the last overlay for the exit fade while animating only the pill surface itself.
+    var retained by remember { mutableStateOf<ImageOverlay?>(null) }
+    SideEffect { if (overlay != null) retained = overlay }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+            )
+            .padding(
+                top = resolveImageOverlayTopOffset(controlsVisible, topBarHeightPx),
+                start = GlassTokens.gutter,
+                end = GlassTokens.gutter,
+            ),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        AnimatedVisibility(
+            visible = overlay != null,
+            enter = ImageOverlayEnter,
+            exit = ImageOverlayExit,
+        ) {
+            retained?.let { ImageOverlayPill(it) }
+        }
+    }
+}
+
+@Composable
+internal fun ImageOverlayView(
+    overlay: ImageOverlay,
+    controlsVisible: Boolean = true,
+    topBarHeightPx: Int = -1,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+            )
+            .padding(
+                top = resolveImageOverlayTopOffset(controlsVisible, topBarHeightPx),
+                start = GlassTokens.gutter,
+                end = GlassTokens.gutter,
+            ),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        ImageOverlayPill(overlay)
+    }
+}
+
+@Composable
+private fun ImageOverlayPill(overlay: ImageOverlay) {
+    Surface(
+        shape = RoundedCornerShape(GlassTokens.islandRadius),
+        modifier = Modifier
+            .testTag("image_feedback_pill")
+            .glassSurface(GlassRole.Viewer, GlassTokens.islandRadius),
+        color = Color.Transparent,
+        tonalElevation = 0.dp
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val icon: ImageVector = when (overlay) {
+                is ImageOverlay.Previous -> Icons.Filled.SkipPrevious
+                is ImageOverlay.Next -> Icons.Filled.SkipNext
+                is ImageOverlay.NoPrevious -> Icons.Filled.Block
+                is ImageOverlay.NoNext -> Icons.Filled.Block
+                is ImageOverlay.TrashAction -> if (overlay.isIn) Icons.Filled.Delete else Icons.Outlined.DeleteOutline
+            }
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(20.dp)
+            )
+
+            val text: String = when (overlay) {
+                is ImageOverlay.Previous -> stringResource(R.string.player_overlay_previous)
+                is ImageOverlay.Next -> stringResource(R.string.player_overlay_next)
+                is ImageOverlay.NoPrevious -> stringResource(R.string.player_overlay_no_previous)
+                is ImageOverlay.NoNext -> stringResource(R.string.player_overlay_no_next)
+                is ImageOverlay.TrashAction -> if (overlay.isIn) stringResource(R.string.player_overlay_trash_in) else stringResource(R.string.player_overlay_trash_out)
+            }
+            Text(
+                text = text,
+                color = Color.White,
+                style = MaterialTheme.typography.bodyMedium
+            )
         }
     }
 }

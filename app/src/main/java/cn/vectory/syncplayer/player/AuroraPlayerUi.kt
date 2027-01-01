@@ -223,7 +223,8 @@ internal object AuroraTokens {
     val AuroraPillEnter: FiniteAnimationSpec<Float> =
         tween(durationMillis = MotionTokens.FastMs, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
     val AuroraPillExit: FiniteAnimationSpec<Float> = tween(durationMillis = 110, easing = androidx.compose.animation.core.FastOutLinearInEasing)
-    val AuroraRipple: FiniteAnimationSpec<Float> = tween(durationMillis = 360, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+    val AuroraRipple: FiniteAnimationSpec<Float> =
+        tween(durationMillis = 260, easing = androidx.compose.animation.core.FastOutSlowInEasing)
 
     val AuroraProgressFill: FiniteAnimationSpec<Float> =
         tween(durationMillis = MotionTokens.StandardMs, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
@@ -294,60 +295,87 @@ internal class TrackSeekResolver(
 }
 
 @Composable
-internal fun AuroraTopRow(fileName: String, visible: Boolean, onExit: () -> Unit) {
+internal fun AuroraTopRow(
+    fileName: String,
+    visible: Boolean,
+    onHeightChanged: (Int) -> Unit = {},
+    onExit: () -> Unit,
+) {
+    LaunchedEffect(visible) {
+        if (!visible) onHeightChanged(0)
+    }
     AuroraChromeTransition(
         visible = visible,
     ) {
-        Row(
+        Box(
             modifier = Modifier
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .onSizeChanged { onHeightChanged(it.height) }
                 .padding(top = GlassTokens.gap)
-                .padding(horizontal = AuroraTokens.AuroraEdgePadding)
-                .layout { measurable, constraints ->
-                    val title = measurable.measure(constraints.copy(maxWidth = (constraints.maxWidth * 0.8f).toInt()))
-                    layout(title.width, title.height) { title.placeRelative(0, 0) }
-                }
-                .height(AuroraTokens.AuroraTopRowHeight)
-                .background(AuroraTokens.AuroraSurface.copy(alpha = 0.56f), CircleShape)
-                .testTag("player_top_island"),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = AuroraTokens.AuroraEdgePadding),
         ) {
-            Surface(
-                modifier = Modifier.size(AuroraTokens.AuroraControlSize),
-                shape = CircleShape,
-                color = Color.Transparent,
+            Row(
+                modifier = Modifier
+                    .layout { measurable, constraints ->
+                        val title = measurable.measure(constraints.copy(maxWidth = (constraints.maxWidth * 0.8f).toInt()))
+                        layout(title.width, title.height) { title.placeRelative(0, 0) }
+                    }
+                    .heightIn(min = AuroraTokens.AuroraTopRowHeight)
+                    .background(AuroraTokens.AuroraSurface.copy(alpha = 0.56f), CircleShape)
+                    .testTag("player_top_island"),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onExit, modifier = Modifier.fillMaxSize().testTag("player_aurora_exit")) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = stringResource(R.string.player_exit),
-                        tint = AuroraTokens.AuroraText,
-                        modifier = Modifier.size(AuroraTokens.AuroraIconSize),
-                    )
+                Surface(
+                    modifier = Modifier.size(AuroraTokens.AuroraControlSize),
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                ) {
+                    IconButton(onClick = onExit, modifier = Modifier.fillMaxSize().testTag("player_aurora_exit")) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.player_exit),
+                            tint = AuroraTokens.AuroraText,
+                            modifier = Modifier.size(AuroraTokens.AuroraIconSize),
+                        )
+                    }
                 }
+                Spacer(Modifier.width(AuroraTokens.AuroraTopBarGap))
+                Text(
+                    text = fileName,
+                    color = AuroraTokens.AuroraText,
+                    fontSize = AuroraTokens.AuroraFileNameSize,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                    modifier = Modifier.weight(1f, fill = false).padding(end = GlassTokens.gutter),
+                )
             }
-            Spacer(Modifier.width(AuroraTokens.AuroraTopBarGap))
-            Text(
-                text = fileName,
-                color = AuroraTokens.AuroraText,
-                fontSize = AuroraTokens.AuroraFileNameSize,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis,
-                modifier = Modifier.weight(1f, fill = false).padding(end = GlassTokens.gutter),
-            )
         }
     }
 }
 
 @Composable
-internal fun AuroraBottomChrome(visible: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    AuroraChromeTransition(visible, modifier, content = content)
+internal fun AuroraBottomChrome(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    onHeightChanged: (Int) -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    LaunchedEffect(visible) {
+        if (!visible) onHeightChanged(0)
+    }
+    AuroraChromeTransition(
+        visible = visible,
+        modifier = modifier,
+        onHeightChanged = onHeightChanged,
+        content = content,
+    )
 }
 
 @Composable
 private fun AuroraChromeTransition(
     visible: Boolean,
     modifier: Modifier = Modifier,
+    onHeightChanged: (Int) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     val layer = rememberGraphicsLayer()
@@ -363,8 +391,10 @@ private fun AuroraChromeTransition(
         // handlers remain above the gesture view while the image fades away.
         Box(
             Modifier.fillMaxWidth()
-                .then(if (visible) Modifier.onSizeChanged { retainedHeightPx = it.height }
-                    else Modifier.height(with(density) { retainedHeightPx.toDp() }))
+                .then(if (visible) Modifier.onSizeChanged {
+                    retainedHeightPx = it.height
+                    onHeightChanged(it.height)
+                } else Modifier.height(with(density) { retainedHeightPx.toDp() }))
                 .drawWithContent {
                     if (visible) layer.record { this@drawWithContent.drawContent() }
                     drawLayer(layer)
@@ -1041,35 +1071,70 @@ private fun feedbackAlignment(overlay: PlayerOverlay) = when (overlay) {
     is PlayerOverlay.Volume -> Alignment.CenterEnd
     is PlayerOverlay.Brightness -> Alignment.CenterStart
     is PlayerOverlay.Skip -> if (overlay.deltaMs < 0) Alignment.CenterStart else Alignment.CenterEnd
-    else -> Alignment.Center
+    else -> Alignment.TopCenter
 }
 
 @Composable
-internal fun AuroraPill(overlay: PlayerOverlay?) {
-    AnimatedContent(
-        targetState = overlay,
-        transitionSpec = {
-            (fadeIn(animationSpec = AuroraTokens.AuroraOverlayAlpha) + scaleIn(animationSpec = AuroraTokens.AuroraPillEnter, initialScale = 0.86f)) togetherWith
-                (fadeOut(animationSpec = AuroraTokens.AuroraOverlayFadeOut) + scaleOut(animationSpec = AuroraTokens.AuroraPillExit, targetScale = 0.96f))
-        },
-        contentKey = { it?.let { value -> value::class } },
-        label = "aurora_pill",
-    ) { current ->
-        if (current == null) return@AnimatedContent Box(Modifier)
-        Box(
-            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                .padding(horizontal = AuroraTokens.AuroraEdgePadding),
-            contentAlignment = feedbackAlignment(current),
-        ) {
-            if (current is PlayerOverlay.Volume) return@Box SideLevel(current, current.percent)
-            if (current is PlayerOverlay.Brightness) return@Box SideLevel(current, current.percent)
+private fun Modifier.auroraTopPillOffset(
+    controlsVisible: Boolean,
+    topBarHeightPx: Int,
+): Modifier {
+    val density = LocalDensity.current.density.coerceAtLeast(0.01f)
+    val topPadding = when {
+        !controlsVisible -> 12.dp
+        topBarHeightPx > 0 -> (topBarHeightPx / density).dp + GlassTokens.gap
+        topBarHeightPx < 0 -> AuroraTokens.AuroraTopRowHeight + AuroraTokens.AuroraTopBarGap * 2
+        else -> 12.dp
+    }
+    return this
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+        .padding(horizontal = AuroraTokens.AuroraEdgePadding)
+        .padding(top = topPadding)
+}
+
+@Composable
+internal fun AuroraPill(
+    overlay: PlayerOverlay?,
+    controlsVisible: Boolean = true,
+    topBarHeightPx: Int = -1,
+) {
+    val alignment = overlay?.let(::feedbackAlignment) ?: Alignment.TopCenter
+    val baseModifier = Modifier.fillMaxSize()
+    val positioning = if (alignment == Alignment.TopCenter) {
+        baseModifier.auroraTopPillOffset(controlsVisible, topBarHeightPx)
+    } else {
+        baseModifier
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .padding(horizontal = AuroraTokens.AuroraEdgePadding)
+    }
+    Box(
+        modifier = positioning,
+        contentAlignment = alignment,
+    ) {
+        AnimatedContent(
+            targetState = overlay,
+            transitionSpec = {
+                (fadeIn(tween(120)) + scaleIn(tween(120), initialScale = 0.96f)) togetherWith
+                    fadeOut(tween(150))
+            },
+            contentKey = { value ->
+                value?.let { Pair(it::class, (it as? PlayerOverlay.Skip)?.deltaMs?.let { d -> d < 0 }) }
+            },
+            label = "aurora_pill",
+        ) { current ->
+            if (current == null) return@AnimatedContent Box(Modifier)
+            if (current is PlayerOverlay.Volume) return@AnimatedContent SideLevel(current, current.percent)
+            if (current is PlayerOverlay.Brightness) return@AnimatedContent SideLevel(current, current.percent)
             Surface(
-                modifier = Modifier,
+                modifier = Modifier.testTag("player_feedback_pill"),
                 shape = RoundedCornerShape(AuroraTokens.AuroraPillRadius),
                 color = AuroraTokens.AuroraPillFill,
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = AuroraTokens.AuroraPillPaddingH, vertical = AuroraTokens.AuroraPillPaddingV),
+                    modifier = Modifier.padding(
+                        horizontal = AuroraTokens.AuroraPillPaddingH,
+                        vertical = AuroraTokens.AuroraPillPaddingV,
+                    ),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(AuroraTokens.AuroraTopBarGap),
                 ) {
@@ -1079,7 +1144,11 @@ internal fun AuroraPill(overlay: PlayerOverlay?) {
                         tint = AuroraTokens.AuroraText,
                         modifier = Modifier.size(AuroraTokens.AuroraIconSize),
                     )
-                    Text(auroraOverlayText(current), color = AuroraTokens.AuroraText, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        auroraOverlayText(current),
+                        color = AuroraTokens.AuroraText,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
             }
         }
@@ -1092,11 +1161,13 @@ internal fun formatSpeedMultiplier(multiplier: Float): String =
     }.getOrDefault(multiplier.toString())
 
 @Composable
-internal fun AuroraSpeedPill(multiplier: Float) {
+internal fun AuroraSpeedPill(
+    multiplier: Float,
+    controlsVisible: Boolean = true,
+    topBarHeightPx: Int = -1,
+) {
     Box(
-        modifier = Modifier.fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-            .padding(top = AuroraTokens.AuroraTopRowHeight + AuroraTokens.AuroraTopBarGap * 2),
+        modifier = Modifier.fillMaxSize().auroraTopPillOffset(controlsVisible, topBarHeightPx),
         contentAlignment = Alignment.TopCenter,
     ) {
         Surface(
@@ -1158,21 +1229,33 @@ private fun auroraOverlayIcon(overlay: PlayerOverlay): ImageVector = when (overl
 
 internal data class RippleEvent(val sequence: Long, val xFraction: Float, val yFraction: Float)
 
+internal const val DOUBLE_TAP_RIPPLE_PEAK_ALPHA = 0.30f
+internal const val DOUBLE_TAP_RIPPLE_FRACTION = 0.14f
+internal val DoubleTapRippleMaxRadius = 64.dp
+
+internal fun resolveDoubleTapRippleRadius(widthPx: Float, heightPx: Float, maxRadiusPx: Float): Float =
+    min(min(widthPx, heightPx) * DOUBLE_TAP_RIPPLE_FRACTION, maxRadiusPx).coerceAtLeast(0f)
+
 @Composable
 internal fun DoubleTapRipple(event: RippleEvent?) {
     if (event == null) return
     val progress = remember { Animatable(0f) }
+    var completedSequence by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(event.sequence) {
+        completedSequence = null
         progress.snapTo(0f)
         progress.animateTo(1f, animationSpec = AuroraTokens.AuroraRipple)
+        completedSequence = event.sequence
     }
-    Canvas(Modifier.fillMaxSize()) {
+    if (completedSequence == event.sequence) return
+    Canvas(Modifier.fillMaxSize().testTag("player_double_tap_ripple")) {
         val center = Offset(size.width * event.xFraction, size.height * event.yFraction)
+        val maxRadius = resolveDoubleTapRippleRadius(size.width, size.height, DoubleTapRippleMaxRadius.toPx())
         drawCircle(
             brush = AuroraTokens.AuroraGradient,
-            radius = min(size.width, size.height) * 0.32f * progress.value,
+            radius = maxRadius * progress.value,
             center = center,
-            alpha = 0.52f * (1f - progress.value),
+            alpha = DOUBLE_TAP_RIPPLE_PEAK_ALPHA * (1f - progress.value),
             style = Stroke(width = AuroraTokens.AuroraPanelBorder.toPx()),
         )
     }
