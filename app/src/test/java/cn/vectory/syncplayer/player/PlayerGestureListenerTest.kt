@@ -240,6 +240,22 @@ class PlayerGestureListenerTest {
     }
 
     @Test
+    fun `zero maximum volume does not set volume or show overlay`() {
+        val context = mockk<android.content.Context>()
+        val audio = mockk<AudioManager>()
+        every { context.getSystemService(android.content.Context.AUDIO_SERVICE) } returns audio
+        every { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) } returns 0
+        val zeroVolumeListener = createGestureListener(
+            GestureBindingDeps(context, window, exoPlayer, viewModel, uiState, rippleEvent, pendingUndoId,
+                pendingUndoTrigger),
+            PlayerActions({}, { _, _ -> }, {}),
+        )
+        zeroVolumeListener.onVolumeChanged(1f)
+        verify(exactly = 0) { audio.setStreamVolume(any(), any(), any()) }
+        verify(exactly = 0) { viewModel.showOverlay(any()) }
+    }
+
+    @Test
     fun `volume swipe raises the stream volume and reports the clamped percent`() {
         val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, max / 2, 0)

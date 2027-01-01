@@ -11,6 +11,7 @@ import androidx.compose.runtime.State
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.exoplayer.ExoPlayer
 import cn.vectory.syncplayer.player.GesturePlayerView.DoubleTapZone
+import cn.vectory.syncplayer.ui.gesture.CancelReason
 
 /**
  * Stable references the gesture listener reads. Created once by [PlayerScreen] from objects that
@@ -57,11 +58,11 @@ internal fun createGestureListener(
     val pendingUndoId = deps.pendingUndoId
     val pendingUndoTrigger = deps.pendingUndoTrigger
     return object : GesturePlayerView.GestureListener {
+        private var boostMultiplier = 2.0f
         override fun onSpeedUpChanged(speedUp: Boolean) {
             viewModel.setLongPressing(speedUp)
             if (speedUp) {
-                val multiplier = 2.0f // Or from prefs
-                exoPlayer.playbackParameters = PlaybackParameters(multiplier)
+                exoPlayer.playbackParameters = PlaybackParameters(boostMultiplier)
             } else {
                 exoPlayer.playbackParameters = PlaybackParameters(uiStateRef.value.playbackSpeed)
             }
@@ -97,6 +98,7 @@ internal fun createGestureListener(
         override fun onVolumeChanged(totalDelta: Float) {
             val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            if (maxVolume <= 0) return
             val newVolume = (initialVolume + (totalDelta * maxVolume).toInt()).coerceIn(0, maxVolume)
             audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, newVolume, 0)
             val percent = (newVolume * 100 / maxVolume).coerceIn(0, 100)
@@ -167,6 +169,7 @@ internal fun createGestureListener(
         }
 
         override fun onLongPressSpeedOverlay(multiplier: Float) {
+            boostMultiplier = multiplier
             viewModel.setSpeedOverlay(multiplier)
         }
 
@@ -202,7 +205,7 @@ internal fun GestureBindingEffect(
         gestureView.seekPrecisionProvider = { viewModel.seekPresentation.value.precision.factor }
         gestureView.edgeBackEnabled = true
         onDispose {
-            gestureView.cancelSeekGesture()
+            gestureView.cancelActiveGesture(CancelReason.Detached)
             viewModel.cancelSeek()
             gestureView.positionProvider = null
             gestureView.durationProvider = null

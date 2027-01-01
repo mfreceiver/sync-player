@@ -3,26 +3,35 @@ package cn.vectory.syncplayer.player
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Rect
-import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.util.AttributeSet
-import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import androidx.media3.ui.PlayerView
-import kotlin.math.abs
-
+import cn.vectory.syncplayer.ui.gesture.CancelReason
+import cn.vectory.syncplayer.ui.gesture.Edge
+import cn.vectory.syncplayer.ui.gesture.GestureInput
+import cn.vectory.syncplayer.ui.gesture.GestureKernel
+import cn.vectory.syncplayer.ui.gesture.GestureOutput
+import cn.vectory.syncplayer.ui.gesture.GesturePolicy
+import cn.vectory.syncplayer.ui.gesture.GestureSignal
+import cn.vectory.syncplayer.ui.gesture.PointPx
+import cn.vectory.syncplayer.ui.gesture.PointerSample
+import cn.vectory.syncplayer.ui.gesture.VelocityPx
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class GesturePlayerView @JvmOverloads constructor(
+open class GesturePlayerView @JvmOverloads constructor(
     context: Context,
-    attrs: AttributeSet? = null
+    attrs: AttributeSet? = null,
 ) : FrameLayout(context, attrs) {
-
     private companion object {
-        const val VERTICAL_GESTURE_THRESHOLD = 20f
         const val EDGE_BACK_WIDTH_DP = 24f
         const val EDGE_BACK_THRESHOLD_DP = 48f
+        const val DOUBLE_TAP_MIN_MS = 40L
+        const val DEFAULT_SPEED_MULTIPLIER = 2.0f
     }
 
     private val playerView = PlayerView(context).apply {
@@ -32,28 +41,32 @@ class GesturePlayerView @JvmOverloads constructor(
     private val systemGestureExclusionRects = listOf(Rect(), Rect())
 
     var gestureListener: GestureListener? = null
-    var speedMultiplier: Float = 2.0f
+    var speedMultiplier: Float = DEFAULT_SPEED_MULTIPLIER
     var videoDuration: Long = 0L
     var currentPosition: Long = 0L
     var positionProvider: (() -> Long)? = null
     var durationProvider: (() -> Long)? = null
     var seekPrecisionProvider: (() -> Float)? = null
-    private var isLongPressing = false
-    private var isSeeking = false
-    /** True while a horizontal seek gesture is active — the seek base is frozen. */
-    val isGestureSeeking: Boolean get() = isSeeking
-    private var seekOffsetMs = 0L
-    private var seekBasePositionMs = 0L
-    private var seekLastX = 0f
-    private var seekTargetMs = 0L
-    private var seekFactor = 1f
-    private var seekCancelledUntilDown = false
-    private var touchStartX = 0f
-    private var touchStartY = 0f
-    private var isInLeftHalf = false
-    private var initialBrightness = 0f
-    private var edgeBackStart: EdgeBackStart? = null
-    private var edgeBackTriggered = false
+    private val configuration = ViewConfiguration.get(context)
+    private val kernel = GestureKernel(GesturePolicy(
+        touchSlopPx = configuration.scaledTouchSlop.toFloat(),
+        doubleTapSlopPx = configuration.scaledDoubleTapSlop.toFloat(),
+        doubleTapMinMs = DOUBLE_TAP_MIN_MS,
+        doubleTapTimeoutMs = ViewConfiguration.getDoubleTapTimeout().toLong(),
+        longPressTimeoutMs = ViewConfiguration.getLongPressTimeout().toLong(),
+    ))
+    private var gestureState = PlayerGestureState()
+    private var activePointerId: Int? = null
+    private val deadlineHandler = Handler(Looper.getMainLooper())
+    private var deadlineCallback: Runnable? = null
+    internal var interactionEnabled: Boolean = true
+        set(value) {
+            if (field && !value) cancelActiveGesture(CancelReason.Consumed)
+            field = value
+        }
+    internal val frozenSeekDurationMs: Long?
+        get() = (gestureState.phase as? PlayerGesturePhase.Seeking)?.durationMs
+    val isGestureSeeking: Boolean get() = gestureState.phase is PlayerGesturePhase.Seeking
 
     /**
      * The player UI is unconditionally immersive (system bars always hidden, video
@@ -102,10 +115,19 @@ class GesturePlayerView @JvmOverloads constructor(
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        if (changed) cancelSeekGesture()
+        if (changed) cancelActiveGesture(CancelReason.GeometryChanged)
         super.onLayout(changed, left, top, right, bottom)
-
         updateSystemGestureExclusionRects()
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelActiveGesture(CancelReason.Detached)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) cancelActiveGesture(CancelReason.FocusLost)
     }
 
     private fun updateSystemGestureExclusionRects() {
@@ -125,200 +147,144 @@ class GesturePlayerView @JvmOverloads constructor(
     private val edgeBackThresholdPx: Float
         get() = EDGE_BACK_THRESHOLD_DP * resources.displayMetrics.density
 
-    private enum class EdgeBackStart { LEFT, RIGHT }
-
     fun getPlayerView(): PlayerView = playerView
 
     fun cancelSeekGesture() {
-        if (isSeeking) gestureListener?.onSeekCancelled()
-        seekCancelledUntilDown = true
-        isSeeking = false
-        seekOffsetMs = 0L
+        cancelActiveGesture(CancelReason.Superseded)
     }
 
-    private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
-        override fun onLongPress(e: MotionEvent) {
-            if (edgeBackStart != null) return
-            isLongPressing = true
-            gestureListener?.onLongPressSpeedOverlay(speedMultiplier)
-            gestureListener?.onSpeedUpChanged(true)
-        }
-
-        override fun onScroll(
-            e1: MotionEvent?,
-            e2: MotionEvent,
-            distanceX: Float,
-            distanceY: Float
-        ): Boolean {
-            if (e1 == null) return false
-            if (seekCancelledUntilDown) return false
-            if (isLongPressing) return false
-
-            val dxFromStart = e2.x - touchStartX
-            val dyFromStart = e2.y - touchStartY
-            val absDxFromStart = abs(dxFromStart)
-            val absDyFromStart = abs(dyFromStart)
-
-            // An edge-originating horizontal drag belongs to edge return before it can
-            // become a seek. A clearly vertical drag releases the reservation so the
-            // existing brightness/volume gestures keep their full behavior.
-            edgeBackStart?.let { start ->
-                if (edgeBackTriggered) return true
-                if (absDyFromStart > absDxFromStart && absDyFromStart > VERTICAL_GESTURE_THRESHOLD) {
-                    edgeBackStart = null
-                } else {
-                    val movesInward = when (start) {
-                        EdgeBackStart.LEFT -> dxFromStart > 0f
-                        EdgeBackStart.RIGHT -> dxFromStart < 0f
-                    }
-                    if (
-                        movesInward &&
-                        absDxFromStart >= edgeBackThresholdPx &&
-                        absDxFromStart > absDyFromStart * 1.5f
-                    ) {
-                        edgeBackTriggered = true
-                        gestureListener?.onEdgeBack()
-                    }
-                    return true
-                }
-            }
-
-            if (!isSeeking && !isAdjustingVertical) {
-                if (absDyFromStart > absDxFromStart && absDyFromStart > VERTICAL_GESTURE_THRESHOLD) {
-                    isAdjustingVertical = true
-                    isInLeftHalf = e1.x < width / 2f
-                    if (isInLeftHalf) {
-                        val window = (context as? android.app.Activity)?.window
-                        initialBrightness = window?.attributes?.screenBrightness ?: 0.5f
-                        if (initialBrightness < 0) initialBrightness = 0.5f
-                    } else {
-                        gestureListener?.onVolumeGestureStart()
-                    }
-                } else if (absDxFromStart > absDyFromStart && absDxFromStart > ViewConfiguration.get(context).scaledTouchSlop) {
-                    videoDuration = durationProvider?.invoke()?.coerceAtLeast(0L) ?: videoDuration
-                    isSeeking = true
-                    seekOffsetMs = 0L
-                    seekBasePositionMs = positionProvider?.invoke() ?: currentPosition
-                    seekTargetMs = seekBasePositionMs
-                    seekLastX = e2.x
-                    gestureListener?.onSeekStarted(seekBasePositionMs)
-                    seekFactor = 1f
-                }
-            }
-
-            if (isSeeking) {
-                // One viewport spans one duration, independent of pixel density or a 10-minute boundary.
-                // Horizontal seek always uses the full-duration scale.
-                seekTargetMs = resolveSegmentTargetMs(seekLastX, e2.x, width.coerceAtLeast(1), videoDuration, seekTargetMs, seekFactor)
-                seekLastX = e2.x
-                seekFactor = 1f
-                seekOffsetMs = seekTargetMs - seekBasePositionMs
-                gestureListener?.onSeekOverlay(seekTargetMs, videoDuration)
-                return true
-            }
-
-            if (isAdjustingVertical) {
-                if (isInLeftHalf) {
-                    val delta = distanceY / height.toFloat()
-                    gestureListener?.onBrightnessChanged(delta)
-                } else {
-                    val totalDelta = (touchStartY - e2.y) / height.toFloat()
-                    gestureListener?.onVolumeChanged(totalDelta)
-                }
-                return true
-            }
-            return false
-        }
-
-        override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-            return performClick()
-        }
-
-        override fun onDoubleTap(e: MotionEvent): Boolean {
-            val x = e.x
-            val y = e.y
-            val w = width.toFloat()
-            val h = height.toFloat()
-            val zone = when {
-                x < w / 4f -> DoubleTapZone.PREVIOUS
-                x > w * 3f / 4f -> DoubleTapZone.NEXT
-                y < h / 2f -> DoubleTapZone.CENTER_TOP
-                else -> DoubleTapZone.CENTER_BOTTOM
-            }
-            gestureListener?.onDoubleTap(
-                zone = zone,
-                xFraction = if (w > 0f) (x / w).coerceIn(0f, 1f) else 0.5f,
-                yFraction = if (h > 0f) (y / h).coerceIn(0f, 1f) else 0.5f,
-            )
-            return true
-        }
-    })
-
-    private var isAdjustingVertical = false
+    internal fun cancelActiveGesture(reason: CancelReason) {
+        activePointerId = null
+        process(kernel.accept(GestureInput.Cancel(reason)))
+        gestureState = PlayerGestureState()
+        clearDeadline()
+    }
 
     override fun performClick(): Boolean {
-        val superHandled = super.performClick()
-        val callback = singleTapCallback
-        return if (callback != null) {
-            callback()
-            true
-        } else {
-            superHandled
-        }
+        val handled = super.performClick()
+        val callback = singleTapCallback ?: return handled
+        callback()
+        return true
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        when (event.action) {
-            MotionEvent.ACTION_DOWN -> {
-                seekCancelledUntilDown = false
-                touchStartX = event.x
-                touchStartY = event.y
-                isAdjustingVertical = false
-                isSeeking = false
-                edgeBackTriggered = false
-                edgeBackStart = if (edgeBackEnabled) {
-                    when {
-                        event.x <= edgeBackWidthPx -> EdgeBackStart.LEFT
-                        event.x >= width - edgeBackWidthPx -> EdgeBackStart.RIGHT
-                        else -> null
-                    }
-                } else {
-                    null
-                }
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (isLongPressing) {
-                    isLongPressing = false
-                    gestureListener?.onSpeedUpChanged(false)
-                    gestureListener?.onHideOverlay()
-                }
-                if (isSeeking) {
-                    // AND-014: clamp relative to the FROZEN gesture-start base
-                    // (seekBasePositionMs), not the live currentPosition — the
-                    // commit target must match what the overlay previewed.
-                    val clampedOffset = if (videoDuration > 0) {
-                        seekOffsetMs.coerceIn(-seekBasePositionMs, videoDuration - seekBasePositionMs)
-                    } else {
-                        seekOffsetMs
-                    }
-                    if (event.action == MotionEvent.ACTION_UP) {
-                        gestureListener?.onSeekTo(clampedOffset, seekBasePositionMs)
-                    } else {
-                        gestureListener?.onSeekCancelled()
-                    }
-                    isSeeking = false
-                    seekOffsetMs = 0L
-                    gestureListener?.onHideOverlay()
-                }
-                isAdjustingVertical = false
-                edgeBackStart = null
-            }
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> handleDown(event)
+            MotionEvent.ACTION_POINTER_DOWN -> cancelActiveGesture(CancelReason.Consumed)
+            MotionEvent.ACTION_MOVE -> handleMove(event)
+            MotionEvent.ACTION_UP -> handleUp(event)
+            MotionEvent.ACTION_CANCEL -> cancelActiveGesture(CancelReason.Platform)
+            MotionEvent.ACTION_POINTER_UP -> cancelActiveGesture(CancelReason.Consumed)
         }
-        gestureDetector.onTouchEvent(event)
-        if (isSeeking || isAdjustingVertical || isLongPressing) {
+        if (gestureState.phase !is PlayerGesturePhase.Idle && gestureState.phase !is PlayerGesturePhase.Pending) {
             parent?.requestDisallowInterceptTouchEvent(true)
         }
         return true
+    }
+
+    private fun handleDown(event: MotionEvent) {
+        if (activePointerId != null) cancelActiveGesture(CancelReason.Superseded)
+        if (!interactionEnabled) return
+        val index = event.actionIndex
+        activePointerId = event.getPointerId(index)
+        process(kernel.accept(GestureInput.Down(sample(event, index), event.eventTime)))
+    }
+
+    private fun handleMove(event: MotionEvent) {
+        val pointerId = activePointerId ?: return
+        val index = event.findPointerIndex(pointerId)
+        if (index < 0) {
+            cancelActiveGesture(CancelReason.PointerLost)
+        } else {
+            process(kernel.accept(GestureInput.Move(listOf(sample(event, index)), event.eventTime)))
+        }
+    }
+
+    private fun handleUp(event: MotionEvent) {
+        val pointerId = activePointerId ?: return
+        val index = event.findPointerIndex(pointerId)
+        if (index < 0 || event.getPointerId(event.actionIndex) != pointerId) {
+            cancelActiveGesture(CancelReason.PointerLost)
+        } else {
+            process(kernel.accept(GestureInput.Up(sample(event, index), event.eventTime, VelocityPx(0f, 0f))))
+            activePointerId = null
+        }
+    }
+
+    private fun sample(event: MotionEvent, index: Int) = PointerSample(
+        event.getPointerId(index).toLong(), PointPx(event.getX(index), event.getY(index)),
+    )
+
+    private fun process(output: GestureOutput) {
+        output.signals.forEach { signal ->
+            val point = (signal as? GestureSignal.Press)?.point
+            val result = reducePlayerGesture(gestureState, signal, gestureContext(point))
+            gestureState = result.state
+            result.actions.forEach(::dispatch)
+        }
+        clearDeadline()
+        output.deadlines.firstOrNull()?.let { deadline ->
+            val callback = Runnable {
+                process(kernel.accept(GestureInput.Timeout(deadline.token, SystemClock.uptimeMillis())))
+            }
+            deadlineCallback = callback
+            deadlineHandler.postDelayed(callback, (deadline.atMs - SystemClock.uptimeMillis()).coerceAtLeast(0L))
+        }
+    }
+
+    private fun clearDeadline() {
+        deadlineCallback?.let(deadlineHandler::removeCallbacks)
+        deadlineCallback = null
+    }
+
+    private fun gestureContext(pressPoint: PointPx?): PlayerGestureContext {
+        val point = pressPoint ?: gestureState.startPoint
+        val edge = when {
+            !edgeBackEnabled -> Edge.None
+            point.x <= edgeBackWidthPx -> Edge.Left
+            point.x >= width - edgeBackWidthPx -> Edge.Right
+            else -> Edge.None
+        }
+        return PlayerGestureContext(
+            width, height, edge, edgeBackThresholdPx,
+            positionProvider?.invoke() ?: currentPosition,
+            durationProvider?.invoke()?.coerceAtLeast(0L) ?: videoDuration,
+            interactionEnabled, speedMultiplier,
+        )
+    }
+
+    private fun dispatchDoubleTap(action: PlayerGestureAction.DoubleTap, listener: GestureListener?) {
+        val zone = when (action.zone) {
+            PlayerTapZone.Previous -> DoubleTapZone.PREVIOUS
+            PlayerTapZone.Next -> DoubleTapZone.NEXT
+            PlayerTapZone.CenterTop -> DoubleTapZone.CENTER_TOP
+            PlayerTapZone.CenterBottom -> DoubleTapZone.CENTER_BOTTOM
+        }
+        listener?.onDoubleTap(zone, action.xFraction, action.yFraction)
+    }
+
+    private fun dispatch(action: PlayerGestureAction) {
+        val listener = gestureListener
+        when (action) {
+            PlayerGestureAction.Click -> performClick()
+            is PlayerGestureAction.DoubleTap -> dispatchDoubleTap(action, listener)
+            is PlayerGestureAction.SeekStarted -> listener?.onSeekStarted(action.anchorMs)
+            is PlayerGestureAction.SeekPreview -> listener?.onSeekOverlay(action.targetMs, action.durationMs)
+            is PlayerGestureAction.SeekCommit -> listener?.onSeekTo(action.offsetMs, action.baseMs)
+            PlayerGestureAction.SeekCancel -> listener?.onSeekCancelled()
+            PlayerGestureAction.VolumeStart -> listener?.onVolumeGestureStart()
+            is PlayerGestureAction.VolumeChange -> listener?.onVolumeChanged(action.totalDelta)
+            is PlayerGestureAction.BrightnessChange -> listener?.onBrightnessChanged(action.delta)
+            is PlayerGestureAction.BoostStart -> {
+                listener?.onLongPressSpeedOverlay(action.multiplier)
+                listener?.onSpeedUpChanged(true)
+            }
+            PlayerGestureAction.BoostEnd -> {
+                listener?.onSpeedUpChanged(false)
+                listener?.onHideOverlay()
+            }
+            PlayerGestureAction.EdgeBack -> listener?.onEdgeBack()
+        }
     }
 }
