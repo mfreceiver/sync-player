@@ -157,7 +157,8 @@ open class GesturePlayerView @JvmOverloads constructor(
         activePointerId = null
         process(kernel.accept(GestureInput.Cancel(reason)))
         gestureState = PlayerGestureState()
-        clearDeadline()
+        deadlineCallback?.let(deadlineHandler::removeCallbacks)
+        deadlineCallback = null
     }
 
     override fun performClick(): Boolean {
@@ -169,13 +170,13 @@ open class GesturePlayerView @JvmOverloads constructor(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> handleDown(event)
-            MotionEvent.ACTION_POINTER_DOWN -> cancelActiveGesture(CancelReason.Consumed)
-            MotionEvent.ACTION_MOVE -> handleMove(event)
-            MotionEvent.ACTION_UP -> handleUp(event)
-            MotionEvent.ACTION_CANCEL -> cancelActiveGesture(CancelReason.Platform)
-            MotionEvent.ACTION_POINTER_UP -> cancelActiveGesture(CancelReason.Consumed)
+        val transition = resolveTouchInput(event, activePointerId, interactionEnabled)
+        if (transition.cancelReason != null) {
+            cancelActiveGesture(transition.cancelReason)
+        }
+        if (transition.input != null) {
+            activePointerId = transition.nextPointerId
+            process(kernel.accept(transition.input))
         }
         if (gestureState.phase !is PlayerGesturePhase.Idle && gestureState.phase !is PlayerGesturePhase.Pending) {
             parent?.requestDisallowInterceptTouchEvent(true)
@@ -183,47 +184,22 @@ open class GesturePlayerView @JvmOverloads constructor(
         return true
     }
 
-    private fun handleDown(event: MotionEvent) {
-        if (activePointerId != null) cancelActiveGesture(CancelReason.Superseded)
-        if (!interactionEnabled) return
-        val index = event.actionIndex
-        activePointerId = event.getPointerId(index)
-        process(kernel.accept(GestureInput.Down(sample(event, index), event.eventTime)))
-    }
-
-    private fun handleMove(event: MotionEvent) {
-        val pointerId = activePointerId ?: return
-        val index = event.findPointerIndex(pointerId)
-        if (index < 0) {
-            cancelActiveGesture(CancelReason.PointerLost)
-        } else {
-            process(kernel.accept(GestureInput.Move(listOf(sample(event, index)), event.eventTime)))
-        }
-    }
-
-    private fun handleUp(event: MotionEvent) {
-        val pointerId = activePointerId ?: return
-        val index = event.findPointerIndex(pointerId)
-        if (index < 0 || event.getPointerId(event.actionIndex) != pointerId) {
-            cancelActiveGesture(CancelReason.PointerLost)
-        } else {
-            process(kernel.accept(GestureInput.Up(sample(event, index), event.eventTime, VelocityPx(0f, 0f))))
-            activePointerId = null
-        }
-    }
-
-    private fun sample(event: MotionEvent, index: Int) = PointerSample(
-        event.getPointerId(index).toLong(), PointPx(event.getX(index), event.getY(index)),
-    )
-
     private fun process(output: GestureOutput) {
         output.signals.forEach { signal ->
-            val point = (signal as? GestureSignal.Press)?.point
-            val result = reducePlayerGesture(gestureState, signal, gestureContext(point))
+            val point = (signal as? GestureSignal.Press)?.point ?: gestureState.startPoint
+            val edge = resolvePlayerEdge(point, width, edgeBackEnabled, edgeBackWidthPx)
+            val context = PlayerGestureContext(
+                width, height, edge, edgeBackThresholdPx,
+                positionProvider?.invoke() ?: currentPosition,
+                durationProvider?.invoke()?.coerceAtLeast(0L) ?: videoDuration,
+                interactionEnabled, speedMultiplier,
+            )
+            val result = reducePlayerGesture(gestureState, signal, context)
             gestureState = result.state
-            result.actions.forEach(::dispatch)
+            result.actions.forEach { action -> dispatchPlayerAction(action, gestureListener) { performClick() } }
         }
-        clearDeadline()
+        deadlineCallback?.let(deadlineHandler::removeCallbacks)
+        deadlineCallback = null
         output.deadlines.firstOrNull()?.let { deadline ->
             val callback = Runnable {
                 process(kernel.accept(GestureInput.Timeout(deadline.token, SystemClock.uptimeMillis())))
@@ -232,59 +208,101 @@ open class GesturePlayerView @JvmOverloads constructor(
             deadlineHandler.postDelayed(callback, (deadline.atMs - SystemClock.uptimeMillis()).coerceAtLeast(0L))
         }
     }
+}
 
-    private fun clearDeadline() {
-        deadlineCallback?.let(deadlineHandler::removeCallbacks)
-        deadlineCallback = null
-    }
+private data class TouchTransition(
+    val input: GestureInput? = null,
+    val nextPointerId: Int? = null,
+    val cancelReason: CancelReason? = null,
+)
 
-    private fun gestureContext(pressPoint: PointPx?): PlayerGestureContext {
-        val point = pressPoint ?: gestureState.startPoint
-        val edge = when {
-            !edgeBackEnabled -> Edge.None
-            point.x <= edgeBackWidthPx -> Edge.Left
-            point.x >= width - edgeBackWidthPx -> Edge.Right
-            else -> Edge.None
+private fun resolveTouchInput(
+    event: MotionEvent,
+    activePointerId: Int?,
+    interactionEnabled: Boolean,
+): TouchTransition = when (event.actionMasked) {
+    MotionEvent.ACTION_DOWN -> {
+        val cancel = if (activePointerId != null) CancelReason.Superseded else null
+        if (interactionEnabled) {
+            val index = event.actionIndex
+            val id = event.getPointerId(index)
+            TouchTransition(GestureInput.Down(motionSample(event, index), event.eventTime), id, cancel)
+        } else {
+            TouchTransition(cancelReason = cancel)
         }
-        return PlayerGestureContext(
-            width, height, edge, edgeBackThresholdPx,
-            positionProvider?.invoke() ?: currentPosition,
-            durationProvider?.invoke()?.coerceAtLeast(0L) ?: videoDuration,
-            interactionEnabled, speedMultiplier,
-        )
     }
+    MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP ->
+        TouchTransition(cancelReason = CancelReason.Consumed)
+    MotionEvent.ACTION_MOVE -> resolveMoveInput(event, activePointerId)
+    MotionEvent.ACTION_UP -> resolveUpInput(event, activePointerId)
+    MotionEvent.ACTION_CANCEL -> TouchTransition(cancelReason = CancelReason.Platform)
+    else -> TouchTransition(nextPointerId = activePointerId)
+}
 
-    private fun dispatchDoubleTap(action: PlayerGestureAction.DoubleTap, listener: GestureListener?) {
-        val zone = when (action.zone) {
-            PlayerTapZone.Previous -> DoubleTapZone.PREVIOUS
-            PlayerTapZone.Next -> DoubleTapZone.NEXT
-            PlayerTapZone.CenterTop -> DoubleTapZone.CENTER_TOP
-            PlayerTapZone.CenterBottom -> DoubleTapZone.CENTER_BOTTOM
-        }
-        listener?.onDoubleTap(zone, action.xFraction, action.yFraction)
+private fun resolveMoveInput(event: MotionEvent, activePointerId: Int?): TouchTransition {
+    val pointerId = activePointerId ?: return TouchTransition()
+    val index = event.findPointerIndex(pointerId)
+    return if (index < 0) TouchTransition(cancelReason = CancelReason.PointerLost)
+    else TouchTransition(GestureInput.Move(listOf(motionSample(event, index)), event.eventTime), pointerId)
+}
+
+private fun resolveUpInput(event: MotionEvent, activePointerId: Int?): TouchTransition {
+    val pointerId = activePointerId ?: return TouchTransition()
+    val index = event.findPointerIndex(pointerId)
+    return if (index < 0 || event.getPointerId(event.actionIndex) != pointerId) {
+        TouchTransition(cancelReason = CancelReason.PointerLost)
+    } else {
+        TouchTransition(GestureInput.Up(motionSample(event, index), event.eventTime, VelocityPx(0f, 0f)), null)
     }
+}
 
-    private fun dispatch(action: PlayerGestureAction) {
-        val listener = gestureListener
-        when (action) {
-            PlayerGestureAction.Click -> performClick()
-            is PlayerGestureAction.DoubleTap -> dispatchDoubleTap(action, listener)
-            is PlayerGestureAction.SeekStarted -> listener?.onSeekStarted(action.anchorMs)
-            is PlayerGestureAction.SeekPreview -> listener?.onSeekOverlay(action.targetMs, action.durationMs)
-            is PlayerGestureAction.SeekCommit -> listener?.onSeekTo(action.offsetMs, action.baseMs)
-            PlayerGestureAction.SeekCancel -> listener?.onSeekCancelled()
-            PlayerGestureAction.VolumeStart -> listener?.onVolumeGestureStart()
-            is PlayerGestureAction.VolumeChange -> listener?.onVolumeChanged(action.totalDelta)
-            is PlayerGestureAction.BrightnessChange -> listener?.onBrightnessChanged(action.delta)
-            is PlayerGestureAction.BoostStart -> {
-                listener?.onLongPressSpeedOverlay(action.multiplier)
-                listener?.onSpeedUpChanged(true)
-            }
-            PlayerGestureAction.BoostEnd -> {
-                listener?.onSpeedUpChanged(false)
-                listener?.onHideOverlay()
-            }
-            PlayerGestureAction.EdgeBack -> listener?.onEdgeBack()
+private fun motionSample(event: MotionEvent, index: Int) = PointerSample(
+    event.getPointerId(index).toLong(), PointPx(event.getX(index), event.getY(index)),
+)
+
+private fun resolvePlayerEdge(point: PointPx, width: Int, enabled: Boolean, edgeWidthPx: Int): Edge = when {
+    !enabled -> Edge.None
+    point.x <= edgeWidthPx -> Edge.Left
+    point.x >= width - edgeWidthPx -> Edge.Right
+    else -> Edge.None
+}
+
+private fun dispatchPlayerDoubleTap(
+    action: PlayerGestureAction.DoubleTap,
+    listener: GesturePlayerView.GestureListener?,
+) {
+    val zone = when (action.zone) {
+        PlayerTapZone.Previous -> GesturePlayerView.DoubleTapZone.PREVIOUS
+        PlayerTapZone.Next -> GesturePlayerView.DoubleTapZone.NEXT
+        PlayerTapZone.CenterTop -> GesturePlayerView.DoubleTapZone.CENTER_TOP
+        PlayerTapZone.CenterBottom -> GesturePlayerView.DoubleTapZone.CENTER_BOTTOM
+    }
+    listener?.onDoubleTap(zone, action.xFraction, action.yFraction)
+}
+
+private fun dispatchPlayerAction(
+    action: PlayerGestureAction,
+    listener: GesturePlayerView.GestureListener?,
+    onClick: () -> Unit,
+) {
+    when (action) {
+        PlayerGestureAction.Click -> onClick()
+        is PlayerGestureAction.DoubleTap -> dispatchPlayerDoubleTap(action, listener)
+        is PlayerGestureAction.SeekStarted -> listener?.onSeekStarted(action.anchorMs)
+        is PlayerGestureAction.SeekPreview -> listener?.onSeekOverlay(action.targetMs, action.durationMs)
+        is PlayerGestureAction.SeekCommit -> listener?.onSeekTo(action.offsetMs, action.baseMs)
+        PlayerGestureAction.SeekCancel -> listener?.onSeekCancelled()
+        PlayerGestureAction.VolumeStart -> listener?.onVolumeGestureStart()
+        is PlayerGestureAction.VolumeChange -> listener?.onVolumeChanged(action.totalDelta)
+        is PlayerGestureAction.BrightnessChange -> listener?.onBrightnessChanged(action.delta)
+        is PlayerGestureAction.BoostStart -> {
+            listener?.onLongPressSpeedOverlay(action.multiplier)
+            listener?.onSpeedUpChanged(true)
         }
+        PlayerGestureAction.BoostEnd -> {
+            listener?.onSpeedUpChanged(false)
+            listener?.onHideOverlay()
+        }
+        PlayerGestureAction.EdgeBack -> listener?.onEdgeBack()
     }
 }
