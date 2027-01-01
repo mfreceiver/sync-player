@@ -87,6 +87,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -424,6 +425,11 @@ internal fun AuroraBottomArea(
     }
 }
 
+internal val LocalCancelScreenGesture = staticCompositionLocalOf<() -> Unit> { {} }
+
+private fun SeekPresentation.displayDuration(durationMs: Long): Long =
+    (if (phase != SeekPhase.Idle) this.durationMs else durationMs).coerceAtLeast(0L)
+
 internal fun SeekPresentation.displayPosition(position: Long, safeDuration: Long): Long =
     (if (phase == SeekPhase.Dragging) targetMs else position).coerceIn(0L, safeDuration)
 
@@ -439,7 +445,7 @@ private fun AuroraTimeAndSpeed(
 ) {
     val position by viewModel.currentPosition.collectAsStateWithLifecycle()
     val presentation by viewModel.seekPresentation.collectAsStateWithLifecycle()
-    val safeDuration = durationMs.coerceAtLeast(0L)
+    val safeDuration = presentation.displayDuration(durationMs)
     val displayedPosition = presentation.displayPosition(position, safeDuration)
     if (presentation.phase == SeekPhase.Dragging) {
         Text(
@@ -678,12 +684,14 @@ internal fun AuroraProgressZone(
     val currentPosition by viewModel.currentPosition.collectAsStateWithLifecycle()
     val presentation by viewModel.seekPresentation.collectAsStateWithLifecycle()
     var trackSize by remember { mutableStateOf(IntSize.Zero) }
-    val safeDuration = durationMs.coerceAtLeast(0L)
+    val safeDuration = presentation.displayDuration(durationMs)
+    val cancelScreenGesture = LocalCancelScreenGesture.current
     val progressDescription = stringResource(R.string.player_a11y_progress)
     val displayedPosition = presentation.displayPosition(currentPosition, safeDuration)
     val progress = if (safeDuration > 0) displayedPosition.toFloat() / safeDuration.toFloat() else 0f
     val progressStateDescription = "${formatDuration(displayedPosition)} / ${formatDuration(safeDuration)}"
     fun commitBy(delta: Long) {
+        cancelScreenGesture()
         val target = (currentPosition + delta).coerceIn(0L, safeDuration)
         val session = viewModel.onProgressScrubStarted(target)
         viewModel.onProgressScrubFinished(target, session)?.let { performPresentedSeek(viewModel, exoPlayer, it) }
@@ -709,6 +717,7 @@ internal fun AuroraProgressZone(
                 try {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        cancelScreenGesture()
                         down.consume()
                         val safeWidth = size.width.coerceAtLeast(1)
                         val playbackAnchor = viewModel.currentPosition.value.coerceIn(0L, safeDuration)

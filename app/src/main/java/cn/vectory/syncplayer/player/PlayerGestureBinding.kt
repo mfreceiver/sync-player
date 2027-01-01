@@ -31,6 +31,7 @@ internal data class GestureBindingDeps(
     val rippleEvent: MutableState<RippleEvent?>,
     val pendingUndoId: MutableState<Long?>,
     val pendingUndoTrigger: MutableIntState,
+    val gestureView: GesturePlayerView? = null,
 )
 
 /** The [PlayerScreen] closures the gesture listener calls; they capture only stable references. */
@@ -68,13 +69,15 @@ internal fun createGestureListener(
             }
         }
 
+        private var frozenDurationMs = 0L
+
         override fun onSeekTo(offsetMs: Long, basePositionMs: Long) {
             // AND-014: commit from the FROZEN gesture-start base — never
             // exoPlayer.currentPosition, which keeps advancing while the
             // finger is down and would make the committed target overshoot
             // what the seek overlay previewed.
             val targetMs = (basePositionMs + offsetMs)
-                .coerceIn(0L, exoPlayer.duration.coerceAtLeast(0L))
+                .coerceIn(0L, frozenDurationMs)
             viewModel.onGestureSeekFinished(targetMs, gestureSession)?.let {
                 performPresentedSeek(viewModel, exoPlayer, it)
             }
@@ -83,7 +86,8 @@ internal fun createGestureListener(
         private var gestureSession = -1L
         private var initialVolume = 0
         override fun onSeekStarted(anchorMs: Long) {
-            gestureSession = viewModel.onGestureSeekStarted(anchorMs)
+            frozenDurationMs = deps.gestureView?.frozenSeekDurationMs ?: exoPlayer.duration.coerceAtLeast(0L)
+            gestureSession = viewModel.onGestureSeekStarted(anchorMs, frozenDurationMs)
         }
 
         override fun onSeekCancelled() {
@@ -174,7 +178,7 @@ internal fun createGestureListener(
         }
 
         override fun onHideOverlay() {
-            viewModel.hideOverlay()
+            viewModel.setSpeedOverlay(null)
         }
 
         override fun onEdgeBack() {

@@ -6,6 +6,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import cn.vectory.syncplayer.provider.MediaUris
 import cn.vectory.syncplayer.NoOpTestApp
 import cn.vectory.syncplayer.data.local.entity.VideoItemEntity
 import io.mockk.every
@@ -36,6 +37,7 @@ class PlayerEngineListenerTest {
     private val pendingAutoplay = mutableStateOf(true)
     private val isExiting = mutableStateOf(false)
     private var exits = 0
+    private val engineSession = PlayerEngineSession()
 
     private lateinit var listener: Player.Listener
 
@@ -55,7 +57,7 @@ class PlayerEngineListenerTest {
                 viewModel = viewModel,
                 gestureView = gestureView,
                 seekCommitListener = seekCommitListener,
-                session = PlayerSessionState(currentMediaId, pendingAutoplay, isExiting),
+                session = PlayerSessionState(currentMediaId, pendingAutoplay, isExiting, engineSession),
             ),
             callbacks = PlayerEngineCallbacks(onExit = { exits++ }),
         )
@@ -63,11 +65,12 @@ class PlayerEngineListenerTest {
 
     @Test
     fun `EOF forces the autoplay intent on, saves progress, pauses and loads the next item in order`() {
-        currentMediaId.value = 7L
+        bind()
         pendingAutoplay.value = false
         every { viewModel.getNextVideoId() } returns 8L
         every { exoPlayer.playWhenReady } returns false
 
+        listener.onPlaybackStateChanged(Player.STATE_ENDED)
         listener.onPlaybackStateChanged(Player.STATE_ENDED)
 
         // EOF ignores the current play state: the intent is forced back on.
@@ -79,6 +82,7 @@ class PlayerEngineListenerTest {
             viewModel.loadVideo(8L)
         }
         verify(exactly = 1) { exoPlayer.pause() }
+        verify(exactly = 1) { viewModel.loadVideo(8L) }
     }
 
     @Test
@@ -92,12 +96,13 @@ class PlayerEngineListenerTest {
 
         verify(exactly = 0) { viewModel.updatePlaybackProgress(any(), any(), any()) }
         verify(exactly = 0) { viewModel.saveProgress(any(), any(), any()) }
-        verify(exactly = 1) { exoPlayer.pause() }
-        verify(exactly = 1) { viewModel.loadVideo(8L) }
+        verify(exactly = 0) { exoPlayer.pause() }
+        verify(exactly = 0) { viewModel.loadVideo(8L) }
     }
 
     @Test
     fun `EOF without a next item exits exactly once even if the callback repeats`() {
+        bind()
         every { viewModel.getNextVideoId() } returns null
 
         listener.onPlaybackStateChanged(Player.STATE_ENDED)
@@ -118,10 +123,7 @@ class PlayerEngineListenerTest {
 
     @Test
     fun `seek discontinuity reports the new position and keeps the gesture base in sync`() {
-        currentMediaId.value = 7L
-        every { viewModel.uiState } returns MutableStateFlow(
-            PlayerUiState(videoItem = video(7L)),
-        )
+        bind()
         gestureView.currentPosition = 0L
 
         listener.onPositionDiscontinuity(positionInfo(0L), positionInfo(4_000L), Player.DISCONTINUITY_REASON_SEEK)
@@ -140,7 +142,7 @@ class PlayerEngineListenerTest {
 
         listener.onPositionDiscontinuity(positionInfo(0L), positionInfo(4_000L), Player.DISCONTINUITY_REASON_SEEK)
 
-        assertEquals(4_000L, gestureView.currentPosition)
+        assertEquals(0L, gestureView.currentPosition)
     }
 
     @Test
@@ -161,10 +163,8 @@ class PlayerEngineListenerTest {
 
     @Test
     fun `discontinuity for the current media item is accepted`() {
-        every { viewModel.uiState } returns MutableStateFlow(PlayerUiState(videoItem = video(7L)))
-        every { exoPlayer.currentMediaItem } returns MediaItem.fromUri("file:///tmp/current.mp4")
-        currentMediaId.value = 7L
-        val sameItem = positionInfo("file:///tmp/current.mp4", 4_000L)
+        bind()
+        val sameItem = positionInfo(MediaUris.mediaUri(7L).toString(), 4_000L)
 
         listener.onPositionDiscontinuity(positionInfo(0L), sameItem, Player.DISCONTINUITY_REASON_SEEK)
 
@@ -176,8 +176,7 @@ class PlayerEngineListenerTest {
         // AND-064: the base is intentionally frozen mid-drag, so the write is gated on
         // isGestureSeeking. The gate itself is driven by the view, which a unit test cannot
         // flip from outside; pin the un-gated side of the branch here.
-        currentMediaId.value = 7L
-        every { viewModel.uiState } returns MutableStateFlow(PlayerUiState(videoItem = video(7L)))
+        bind()
         gestureView.currentPosition = 0L
 
         listener.onPositionDiscontinuity(positionInfo(0L), positionInfo(4_000L), Player.DISCONTINUITY_REASON_SEEK)
@@ -187,10 +186,7 @@ class PlayerEngineListenerTest {
 
     @Test
     fun `seek discontinuity is forwarded to the seek commit listener`() {
-        currentMediaId.value = 7L
-        every { viewModel.uiState } returns MutableStateFlow(
-            PlayerUiState(videoItem = video(7L)),
-        )
+        bind()
         // No pending commit: SeekCommitListener only observes the position.
         listener.onPositionDiscontinuity(positionInfo(0L), positionInfo(4_000L), Player.DISCONTINUITY_REASON_SEEK)
         verify(exactly = 1) { viewModel.observeSeekPosition(4_000L) }
@@ -235,6 +231,14 @@ class PlayerEngineListenerTest {
         every { viewModel.pendingSeekCommit } returns null
         listener.onPlaybackStateChanged(Player.STATE_IDLE)
         verify(exactly = 0) { viewModel.terminateSeek(any(), any()) }
+    }
+
+    private fun bind() {
+        currentMediaId.value = 7L
+        engineSession.beginPrepare(7L)
+        every { viewModel.uiState } returns MutableStateFlow(PlayerUiState(videoItem = video(7L)))
+        every { exoPlayer.currentMediaItem } returns MediaItem.fromUri(MediaUris.mediaUri(7L))
+        every { exoPlayer.playbackState } returns Player.STATE_ENDED
     }
 
     private val pendingRecord = SeekCommitRecord(mediaGeneration = 1L, session = 1L, commitId = 1L, targetMs = 4_000L)

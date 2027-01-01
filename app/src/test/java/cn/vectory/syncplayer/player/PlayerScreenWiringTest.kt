@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.Lifecycle
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import cn.vectory.syncplayer.NoOpTestApp
@@ -63,6 +64,7 @@ class PlayerScreenWiringTest {
     private val seekPresentation = MutableStateFlow(SeekPresentation())
     private val currentPosition = MutableStateFlow(0L)
     private var playerPosition = 0L
+    private var preparedItem: MediaItem? = null
     private var exits = 0
 
     @Before
@@ -75,7 +77,9 @@ class PlayerScreenWiringTest {
         every { exoPlayer.duration } returns DURATION_MS
         every { exoPlayer.isPlaying } returns false
         every { exoPlayer.playWhenReady } returns false
-        every { exoPlayer.currentMediaItem } returns null
+        every { exoPlayer.currentMediaItem } answers { preparedItem }
+        every { exoPlayer.setMediaItem(any<MediaItem>()) } answers { preparedItem = firstArg() }
+        every { exoPlayer.playbackState } returns Player.STATE_ENDED
         every { exoPlayer.applicationLooper } returns Looper.getMainLooper()
         every { exoPlayer.addListener(capture(addedListeners)) } just runs
         every { viewModel.allVideoIds } returns MutableStateFlow(listOf(7L, 8L))

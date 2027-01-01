@@ -11,4 +11,5 @@ internal class PlayerSessionState(
     val currentMediaId: MutableState<Long?>,
     val pendingAutoplay: MutableState<Boolean>,
     val isExiting: MutableState<Boolean>,
+    val engineSession: PlayerEngineSession,
 )

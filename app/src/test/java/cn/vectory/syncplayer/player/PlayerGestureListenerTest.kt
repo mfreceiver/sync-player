@@ -168,7 +168,7 @@ class PlayerGestureListenerTest {
 
     @Test
     fun `seek start overlay and finish commit from the frozen base`() {
-        every { viewModel.onGestureSeekStarted(1_000L) } returns 5L
+        every { viewModel.onGestureSeekStarted(1_000L, DURATION_MS) } returns 5L
         every { viewModel.onGestureSeekFinished(any(), any()) } answers { firstArg<Long>() }
         every { viewModel.pendingSeekCommit } answers {
             SeekCommitRecord(mediaGeneration = 1L, session = 5L, commitId = 1L, targetMs = 4_000L)
@@ -177,7 +177,7 @@ class PlayerGestureListenerTest {
         listener.onSeekOverlay(2_500L, DURATION_MS)
         listener.onSeekTo(3_000L, 1_000L)
         verifyOrder {
-            viewModel.onGestureSeekStarted(1_000L)
+            viewModel.onGestureSeekStarted(1_000L, DURATION_MS)
             viewModel.onGestureSeekChanged(2_500L, DURATION_MS, 5L)
             viewModel.onGestureSeekFinished(4_000L, 5L)
         }
@@ -186,7 +186,7 @@ class PlayerGestureListenerTest {
 
     @Test
     fun `seek target past the end is clamped to the duration`() {
-        every { viewModel.onGestureSeekStarted(1_000L) } returns 5L
+        every { viewModel.onGestureSeekStarted(1_000L, DURATION_MS) } returns 5L
         every { viewModel.onGestureSeekFinished(any(), any()) } returns null
         listener.onSeekStarted(1_000L)
         listener.onSeekTo(50_000L, 1_000L)
@@ -196,7 +196,7 @@ class PlayerGestureListenerTest {
 
     @Test
     fun `a seek the view model does not own commits nothing`() {
-        every { viewModel.onGestureSeekStarted(1_000L) } returns 5L
+        every { viewModel.onGestureSeekStarted(1_000L, DURATION_MS) } returns 5L
         every { viewModel.onGestureSeekFinished(any(), any()) } returns null
         listener.onSeekStarted(1_000L)
         listener.onSeekTo(2_000L, 1_000L)
@@ -205,7 +205,7 @@ class PlayerGestureListenerTest {
 
     @Test
     fun `cancelled seek cancels the session and commits nothing`() {
-        every { viewModel.onGestureSeekStarted(1_000L) } returns 5L
+        every { viewModel.onGestureSeekStarted(1_000L, DURATION_MS) } returns 5L
         listener.onSeekStarted(1_000L)
         listener.onSeekCancelled()
         verify { viewModel.onGestureSeekCancelled(5L) }
@@ -235,7 +235,8 @@ class PlayerGestureListenerTest {
     fun `hide overlay and edge back reach the view model and the exit path`() {
         listener.onHideOverlay()
         listener.onEdgeBack()
-        verify { viewModel.hideOverlay() }
+        verify { viewModel.setSpeedOverlay(null) }
+        verify(exactly = 0) { viewModel.hideOverlay() }
         assertEquals(1, exits)
     }
 

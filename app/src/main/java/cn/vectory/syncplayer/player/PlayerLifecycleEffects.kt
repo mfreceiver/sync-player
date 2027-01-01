@@ -21,6 +21,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import cn.vectory.syncplayer.data.local.entity.VideoItemEntity
 import cn.vectory.syncplayer.data.model.OrientationPreference
 import cn.vectory.syncplayer.domain.sync.safeErrorDetail
+import cn.vectory.syncplayer.provider.MediaUris
+import cn.vectory.syncplayer.ui.gesture.CancelReason
 import kotlinx.coroutines.delay
 
 /**
@@ -62,6 +64,7 @@ internal fun createPlayerListener(
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             autoplayIntentAfterSystemPauseChange(playWhenReady, reason)?.let {
                 session.pendingAutoplay.value = it
+                if (!playWhenReady) gestureView.cancelActiveGesture(CancelReason.LifecycleStopped)
             }
         }
 
@@ -71,13 +74,16 @@ internal fun createPlayerListener(
             session.currentMediaId.value?.let { viewModel.updatePlaybackProgress(playerPos, playerDur, videoId = it) }
             if (playbackState == Player.STATE_IDLE) seekCommitListener.terminate(playerPos)
 
-            if (playbackState == Player.STATE_ENDED) {
+            val binding = validEngineBinding(deps)
+            val isEnded = playbackState == Player.STATE_ENDED && exoPlayer.playbackState == Player.STATE_ENDED
+            if (isEnded && binding != null && session.engineSession.tryAcceptEof(binding)) {
+                gestureView.cancelActiveGesture(CancelReason.MediaChanged)
                 val nextId = viewModel.getNextVideoId()
                 if (nextId != null) {
                     session.pendingAutoplay.value =
                         determineAutoplayAfterSwitch(MediaSwitchReason.EOF, exoPlayer.playWhenReady)
                     viewModel.updateAutoSwitchTime()
-                    session.currentMediaId.value?.let { viewModel.saveProgress(playerPos, playerDur, videoId = it) }
+                    viewModel.saveProgress(playerPos, playerDur, videoId = binding.mediaId)
                     exoPlayer.pause()
                     viewModel.loadVideo(nextId)
                 } else {
@@ -101,9 +107,7 @@ internal fun createPlayerListener(
         ) {
             val eventUri = newPosition.mediaItem?.localConfiguration?.uri
             if (eventUri != null && eventUri != exoPlayer.currentMediaItem?.localConfiguration?.uri) return
-            if (session.currentMediaId.value == viewModel.uiState.value.videoItem?.id) {
-                gestureView.currentPosition = newPosition.positionMs.coerceAtLeast(0L)
-            }
+            if (validEngineBinding(deps) == null) return
             if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
                 seekCommitListener.onPositionDiscontinuity(oldPosition, newPosition, reason)
             }
@@ -126,9 +130,20 @@ internal fun createPlayerListener(
             // error.message to the UI (it may carry URI/path/provider details).
             // AND-085: structured token only — PlaybackException.message can carry URI/provider details.
             Log.e("PlayerScreen", "Playback error: ${safeErrorDetail(error)}")
+            gestureView.cancelActiveGesture(CancelReason.EngineError)
             viewModel.onPlayerError()
             seekCommitListener.terminate(exoPlayer.currentPosition)
         }
+    }
+}
+
+private fun validEngineBinding(deps: PlayerEngineDeps): EngineBinding? {
+    val binding = deps.session.engineSession.current ?: return null
+    val state = deps.viewModel.uiState.value
+    val uri = deps.exoPlayer.currentMediaItem?.localConfiguration?.uri
+    return binding.takeIf {
+        !state.isLoadingVideo && state.videoItem?.id == it.mediaId &&
+            deps.session.currentMediaId.value == it.mediaId && uri == MediaUris.mediaUri(it.mediaId)
     }
 }
 
@@ -215,19 +230,20 @@ internal fun PlayerStopObserver(
     lifecycle: Lifecycle,
     exoPlayer: ExoPlayer,
     viewModel: PlayerViewModel,
-    currentMediaId: () -> Long?,
     session: PlayerSessionState,
+    gestureView: GesturePlayerView,
 ) {
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
+                gestureView.cancelActiveGesture(CancelReason.LifecycleStopped)
                 exoPlayer.pause()
                 session.pendingAutoplay.value = false
                 // AND-001: persist progress immediately when the app stops
                 // (recents swipe, screen-off interruptions). The
                 // composition's onDispose save may never run on those
                 // paths, and viewModelScope may already be cancelled.
-                currentMediaId()?.let { mediaId ->
+                session.currentMediaId.value?.let { mediaId ->
                     viewModel.saveProgress(
                         exoPlayer.currentPosition.coerceAtLeast(0),
                         exoPlayer.duration.coerceAtLeast(0),
@@ -256,6 +272,7 @@ internal fun PlayerWindowEffect(
     exoPlayer: ExoPlayer,
     gestureView: GesturePlayerView,
     currentMediaId: () -> Long?,
+    engineSession: PlayerEngineSession? = null,
 ) {
     DisposableEffect(Unit) {
         val originalBrightness = window.attributes.screenBrightness
@@ -284,6 +301,8 @@ internal fun PlayerWindowEffect(
                     videoId = mediaId,
                 )
             }
+            gestureView.cancelActiveGesture(CancelReason.Exiting)
+            engineSession?.invalidate()
             gestureView.getPlayerView().player = null
             exoPlayer.release()
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED

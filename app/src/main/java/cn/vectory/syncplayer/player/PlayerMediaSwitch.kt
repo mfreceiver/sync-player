@@ -41,6 +41,7 @@ internal fun PlayerMediaLoadEffects(
         val item = videoItem ?: return@LaunchedEffect
         onBeforePrepare()
         val mediaUri = MediaUris.mediaUri(item.id)
+        session.engineSession.beginPrepare(item.id)
         session.currentMediaId.value = item.id
         val restorePosition = viewModel.consumeRestorePosition(item.id)
         val isForeground = inForeground()

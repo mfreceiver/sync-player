@@ -1,6 +1,7 @@
 package cn.vectory.syncplayer.player
 
 import android.content.Context
+import cn.vectory.syncplayer.ui.gesture.CancelReason
 import cn.vectory.syncplayer.R
 import cn.vectory.syncplayer.ui.glass.GlassAlertDialog
 import androidx.compose.ui.res.stringResource
@@ -154,10 +155,12 @@ internal fun PlayerScreen(
     val pendingAutoplayState = rememberSaveable { mutableStateOf(true) }
     var pendingAutoplay by pendingAutoplayState
     // Shared handle for the extracted effects; it only references the states above.
+    val engineSession = remember { PlayerEngineSession() }
     val session = PlayerSessionState(
         currentMediaId = currentMediaIdState,
         pendingAutoplay = pendingAutoplayState,
         isExiting = isExitingState,
+        engineSession = engineSession,
     )
 
     val window = activity.window
@@ -182,6 +185,7 @@ internal fun PlayerScreen(
         exoPlayer = exoPlayer,
         gestureView = gestureView,
         currentMediaId = { currentMediaId },
+        engineSession = engineSession,
     )
 
     PlayerMediaLoadEffects(
@@ -190,7 +194,10 @@ internal fun PlayerScreen(
         videoItemId = videoItemId,
         videoItem = uiState.videoItem,
         canPrepare = !uiState.isLoadingVideo && uiState.loadFailure == null,
-        onBeforePrepare = { seekCommitListener.resetForMedia() },
+        onBeforePrepare = {
+            gestureView.cancelActiveGesture(CancelReason.MediaChanged)
+            seekCommitListener.resetForMedia()
+        },
         inForeground = {
             val activityLifecycle = (activity as? ComponentActivity)?.lifecycle
             activityLifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false
@@ -260,14 +267,16 @@ internal fun PlayerScreen(
             lifecycle = lifecycleOwner.lifecycle,
             exoPlayer = exoPlayer,
             viewModel = viewModel,
-            currentMediaId = { currentMediaId },
             session = session,
+            gestureView = gestureView,
         )
     }
 
     fun doExit() {
         if (isExiting) return
         isExiting = true
+        gestureView.cancelActiveGesture(CancelReason.Exiting)
+        engineSession.invalidate()
         // saveProgress is intentionally NOT called here: navigating away
         // disposes this composition, and the DisposableEffect(Unit).onDispose
         // above is the more reliable save path. Calling from both sites used
@@ -283,6 +292,7 @@ internal fun PlayerScreen(
     // carries "was playing" into the next item's autoplay decision. The 500 ms auto-switch
     // guard stays with the gesture NEXT caller, which is the only place that debounces.
     fun switchToVideo(targetId: Long, overlay: PlayerOverlay) {
+        gestureView.cancelActiveGesture(CancelReason.MediaChanged)
         viewModel.showOverlay(overlay)
         currentMediaId?.let { mediaId ->
             viewModel.saveProgress(
@@ -305,6 +315,7 @@ internal fun PlayerScreen(
                 window = window,
                 exoPlayer = exoPlayer,
                 viewModel = viewModel,
+                gestureView = gestureView,
                 uiState = uiStateRef,
                 rippleEvent = rippleEventState,
                 pendingUndoId = pendingUndoIdState,
@@ -398,37 +409,41 @@ internal fun PlayerScreen(
             onExit = ::doExit,
         )
 
-        PlayerBottomChrome(
-            chromeVisibility = chromeVisibility,
-            durationMs = uiState.duration,
-            isPlaying = uiState.isPlaying,
-            onOpenSettings = { showSettingsPopup = true },
-            onBack10 = { seekBy(viewModel, exoPlayer, -10_000L) },
-            onForward10 = { seekBy(viewModel, exoPlayer, 10_000L) },
-            onRotate = viewModel::toggleFullscreen,
-            speedMenu = speedMenu,
-            onSpeedMenu = { speedMenu = it },
-            onPreviousVideo = if (index <= 0) null else { ->
-                val prevId = viewModel.getPrevVideoId()
-                if (prevId != null) {
-                    switchToVideo(prevId, PlayerOverlay.Previous)
-                } else {
-                    viewModel.showOverlay(PlayerOverlay.NoPrevious)
-                }
-            },
-            onNextVideo = if (index !in 0 until queue.lastIndex) null else { ->
-                val nextId = viewModel.getNextVideoId()
-                if (nextId != null) {
-                    switchToVideo(nextId, PlayerOverlay.Next)
-                } else {
-                    viewModel.showOverlay(PlayerOverlay.NoNext)
-                }
-            },
-            onTogglePlay = togglePlay,
-            onSeekBy = { seekBy(viewModel, exoPlayer, it) },
-            viewModel = viewModel,
-            exoPlayer = exoPlayer,
-        )
+        CompositionLocalProvider(LocalCancelScreenGesture provides {
+            gestureView.cancelActiveGesture(CancelReason.Superseded)
+        }) {
+            PlayerBottomChrome(
+                chromeVisibility = chromeVisibility,
+                durationMs = uiState.duration,
+                isPlaying = uiState.isPlaying,
+                onOpenSettings = { showSettingsPopup = true },
+                onBack10 = { seekBy(viewModel, exoPlayer, -10_000L) },
+                onForward10 = { seekBy(viewModel, exoPlayer, 10_000L) },
+                onRotate = viewModel::toggleFullscreen,
+                speedMenu = speedMenu,
+                onSpeedMenu = { speedMenu = it },
+                onPreviousVideo = if (index <= 0) null else { ->
+                    val prevId = viewModel.getPrevVideoId()
+                    if (prevId != null) {
+                        switchToVideo(prevId, PlayerOverlay.Previous)
+                    } else {
+                        viewModel.showOverlay(PlayerOverlay.NoPrevious)
+                    }
+                },
+                onNextVideo = if (index !in 0 until queue.lastIndex) null else { ->
+                    val nextId = viewModel.getNextVideoId()
+                    if (nextId != null) {
+                        switchToVideo(nextId, PlayerOverlay.Next)
+                    } else {
+                        viewModel.showOverlay(PlayerOverlay.NoNext)
+                    }
+                },
+                onTogglePlay = togglePlay,
+                onSeekBy = { seekBy(viewModel, exoPlayer, it) },
+                viewModel = viewModel,
+                exoPlayer = exoPlayer,
+            )
+        }
 
         PlayerSettingsModalHost(
             showSettingsPopup = showSettingsPopup,
