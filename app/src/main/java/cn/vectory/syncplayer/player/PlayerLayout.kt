@@ -26,7 +26,11 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,6 +42,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.media3.exoplayer.ExoPlayer
 import cn.vectory.syncplayer.R
+import cn.vectory.syncplayer.ui.components.MediaFeedbackTokens
+import cn.vectory.syncplayer.ui.components.MediaTopFeedbackAnimated
+import cn.vectory.syncplayer.ui.components.mediaTopFeedbackOffset
 import cn.vectory.syncplayer.ui.glass.GlassTokens
 
 /**
@@ -166,20 +173,32 @@ internal fun BoxScope.PlayerFeedbackLayer(
     bottomChromeVisible: Boolean = false,
     bottomChromeHeightPx: Int = 0,
 ) {
-    val speedOverlayMultiplier = overlayState.speedMultiplier
-    if (speedOverlayMultiplier != null) {
-        AuroraSpeedPill(
-            multiplier = speedOverlayMultiplier,
-            controlsVisible = controlsVisible,
-            topBarHeightPx = topBarHeightPx,
-        )
-    } else {
-        AuroraPill(
-            overlay = overlayState.overlay,
-            controlsVisible = controlsVisible,
-            topBarHeightPx = topBarHeightPx,
-        )
+    val speedMultiplier = overlayState.speedMultiplier
+    val topOverlay = overlayState.overlay?.takeUnless(::isSidePlayerOverlay)
+    val sideOverlay = overlayState.overlay?.takeIf(::isSidePlayerOverlay)
+    var retainedSpeed by remember { mutableStateOf(speedMultiplier ?: 2f) }
+    var retainedTopOverlay by remember { mutableStateOf<PlayerOverlay?>(null) }
+    SideEffect {
+        if (speedMultiplier != null) retainedSpeed = speedMultiplier
+        if (topOverlay != null) retainedTopOverlay = topOverlay
     }
+
+    Row(
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .mediaTopFeedbackOffset(controlsVisible, topBarHeightPx),
+        horizontalArrangement = Arrangement.spacedBy(MediaFeedbackTokens.ContentGap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MediaTopFeedbackAnimated(visible = speedMultiplier != null) {
+            AuroraSpeedPillContent(retainedSpeed)
+        }
+        MediaTopFeedbackAnimated(visible = topOverlay != null) {
+            retainedTopOverlay?.let { AuroraTopOverlayContent(it) }
+        }
+    }
+
+    AuroraSideOverlay(sideOverlay)
     DoubleTapRipple(rippleEvent)
 
     val density = LocalDensity.current.density.coerceAtLeast(0.01f)

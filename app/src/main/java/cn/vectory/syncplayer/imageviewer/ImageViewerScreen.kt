@@ -8,7 +8,6 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -44,6 +43,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.vectory.syncplayer.R
+import cn.vectory.syncplayer.ui.components.MediaFeedbackPill
+import cn.vectory.syncplayer.ui.components.MediaTopFeedbackAnimated
+import cn.vectory.syncplayer.ui.components.mediaTopFeedbackOffset
 import cn.vectory.syncplayer.ui.components.showTrashUndoSnackbar
 import androidx.compose.ui.platform.LocalContext
 import cn.vectory.syncplayer.ui.util.SharePreparation
@@ -65,13 +67,7 @@ private val ImageControlsEnter: EnterTransition = fadeIn(tween(MotionTokens.Fast
 private val ImageControlsExit: ExitTransition = fadeOut(tween(MotionTokens.FastMs)) +
     slideOutVertically(tween(MotionTokens.FastMs, easing = MotionTokens.StandardEasing)) { -it }
 
-/** Transient overlays (page flip, boundary): in-place subtle fade+scale on the pill only. */
-private val ImageOverlayEnter: EnterTransition = fadeIn(tween(120)) +
-    scaleIn(initialScale = 0.96f, animationSpec = tween(120))
-private val ImageOverlayExit: ExitTransition = fadeOut(tween(150))
-
 private val ImageTopBarMinHeight = 48.dp
-private val ImageFeedbackCompactTopMargin = 12.dp
 private const val ImageLoadingSpinnerDelayMs = 250L
 
 @Composable
@@ -494,14 +490,6 @@ internal fun ImageLoadFailedCard(
 }
 
 @Composable
-private fun resolveImageOverlayTopOffset(controlsVisible: Boolean, topBarHeightPx: Int) = when {
-    !controlsVisible -> ImageFeedbackCompactTopMargin
-    topBarHeightPx > 0 -> (topBarHeightPx / LocalDensity.current.density.coerceAtLeast(0.01f)).dp + GlassTokens.gap
-    topBarHeightPx < 0 -> ImageTopBarMinHeight + GlassTokens.gap * 2
-    else -> ImageFeedbackCompactTopMargin
-}
-
-@Composable
 private fun ImageOverlayHost(
     overlay: ImageOverlay?,
     controlsVisible: Boolean = true,
@@ -513,21 +501,10 @@ private fun ImageOverlayHost(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .windowInsetsPadding(
-                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-            )
-            .padding(
-                top = resolveImageOverlayTopOffset(controlsVisible, topBarHeightPx),
-                start = GlassTokens.gutter,
-                end = GlassTokens.gutter,
-            ),
+            .mediaTopFeedbackOffset(controlsVisible, topBarHeightPx),
         contentAlignment = Alignment.TopCenter,
     ) {
-        AnimatedVisibility(
-            visible = overlay != null,
-            enter = ImageOverlayEnter,
-            exit = ImageOverlayExit,
-        ) {
+        MediaTopFeedbackAnimated(visible = overlay != null) {
             retained?.let { ImageOverlayPill(it) }
         }
     }
@@ -542,14 +519,7 @@ internal fun ImageOverlayView(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .windowInsetsPadding(
-                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-            )
-            .padding(
-                top = resolveImageOverlayTopOffset(controlsVisible, topBarHeightPx),
-                start = GlassTokens.gutter,
-                end = GlassTokens.gutter,
-            ),
+            .mediaTopFeedbackOffset(controlsVisible, topBarHeightPx),
         contentAlignment = Alignment.TopCenter,
     ) {
         ImageOverlayPill(overlay)
@@ -558,45 +528,30 @@ internal fun ImageOverlayView(
 
 @Composable
 private fun ImageOverlayPill(overlay: ImageOverlay) {
-    Surface(
-        shape = RoundedCornerShape(GlassTokens.islandRadius),
-        modifier = Modifier
-            .testTag("image_feedback_pill")
-            .glassSurface(GlassRole.Viewer, GlassTokens.islandRadius),
-        color = Color.Transparent,
-        tonalElevation = 0.dp
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            val icon: ImageVector = when (overlay) {
-                is ImageOverlay.Previous -> Icons.Filled.SkipPrevious
-                is ImageOverlay.Next -> Icons.Filled.SkipNext
-                is ImageOverlay.NoPrevious -> Icons.Filled.Block
-                is ImageOverlay.NoNext -> Icons.Filled.Block
-                is ImageOverlay.TrashAction -> if (overlay.isIn) Icons.Filled.Delete else Icons.Outlined.DeleteOutline
-            }
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(20.dp)
-            )
-
-            val text: String = when (overlay) {
-                is ImageOverlay.Previous -> stringResource(R.string.player_overlay_previous)
-                is ImageOverlay.Next -> stringResource(R.string.player_overlay_next)
-                is ImageOverlay.NoPrevious -> stringResource(R.string.player_overlay_no_previous)
-                is ImageOverlay.NoNext -> stringResource(R.string.player_overlay_no_next)
-                is ImageOverlay.TrashAction -> if (overlay.isIn) stringResource(R.string.player_overlay_trash_in) else stringResource(R.string.player_overlay_trash_out)
-            }
-            Text(
-                text = text,
-                color = Color.White,
-                style = MaterialTheme.typography.bodyMedium
-            )
+    val icon: ImageVector = when (overlay) {
+        is ImageOverlay.Previous -> Icons.Filled.SkipPrevious
+        is ImageOverlay.Next -> Icons.Filled.SkipNext
+        is ImageOverlay.NoPrevious -> Icons.Filled.Block
+        is ImageOverlay.NoNext -> Icons.Filled.Block
+        is ImageOverlay.TrashAction -> if (overlay.isIn) Icons.Filled.Delete else Icons.Outlined.DeleteOutline
+    }
+    val text: String = when (overlay) {
+        is ImageOverlay.Previous -> stringResource(R.string.player_overlay_previous)
+        is ImageOverlay.Next -> stringResource(R.string.player_overlay_next)
+        is ImageOverlay.NoPrevious -> stringResource(R.string.player_overlay_no_previous)
+        is ImageOverlay.NoNext -> stringResource(R.string.player_overlay_no_next)
+        is ImageOverlay.TrashAction -> if (overlay.isIn) {
+            stringResource(R.string.player_overlay_trash_in)
+        } else {
+            stringResource(R.string.player_overlay_trash_out)
         }
     }
+    MediaFeedbackPill(
+        icon = icon,
+        text = text,
+        modifier = Modifier.testTag("image_feedback_pill"),
+        polite = true,
+        contentColor = Color.White,
+        containerBaseColor = GlassViewer,
+    )
 }

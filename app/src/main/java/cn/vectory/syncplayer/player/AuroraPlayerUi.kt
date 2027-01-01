@@ -1,8 +1,12 @@
 package cn.vectory.syncplayer.player
 
+import cn.vectory.syncplayer.ui.components.MediaFeedbackPill
+import cn.vectory.syncplayer.ui.components.MediaFeedbackTokens
+import cn.vectory.syncplayer.ui.components.mediaTopFeedbackOffset
 import cn.vectory.syncplayer.ui.glass.GlassTokens
 import cn.vectory.syncplayer.ui.glass.GlassRole
 import cn.vectory.syncplayer.ui.glass.glassSurface
+import cn.vectory.syncplayer.ui.theme.LocalGlassSettings
 import cn.vectory.syncplayer.ui.theme.MotionTokens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -21,8 +25,10 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -1048,10 +1054,27 @@ private fun seekDelta(deltaMs: Long): String = stringResource(
     formatDuration(kotlin.math.abs(deltaMs)),
 )
 
+internal fun isSidePlayerOverlay(overlay: PlayerOverlay): Boolean = when (overlay) {
+    is PlayerOverlay.Volume, is PlayerOverlay.Brightness, is PlayerOverlay.Skip -> true
+    else -> false
+}
+
 @Composable
 private fun SideLevel(overlay: PlayerOverlay, percent: Int) {
+    val reduceTransparency = LocalGlassSettings.current?.reduceTransparency == true
+    val alpha = MediaFeedbackTokens.resolveMediaFeedbackAlpha(reduceTransparency)
+    val shape = RoundedCornerShape(20.dp)
     Column(
-        Modifier.background(AuroraTokens.AuroraPillFill.copy(alpha = 0.78f), RoundedCornerShape(20.dp))
+        Modifier
+            .testTag("player_side_level")
+            .background(AuroraTokens.AuroraPillFill.copy(alpha = alpha), shape)
+            .border(
+                BorderStroke(
+                    MediaFeedbackTokens.BorderWidth,
+                    Color.White.copy(alpha = MediaFeedbackTokens.BorderAlpha),
+                ),
+                shape,
+            )
             .padding(horizontal = 10.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1075,21 +1098,70 @@ private fun feedbackAlignment(overlay: PlayerOverlay) = when (overlay) {
 }
 
 @Composable
-private fun Modifier.auroraTopPillOffset(
-    controlsVisible: Boolean,
-    topBarHeightPx: Int,
-): Modifier {
-    val density = LocalDensity.current.density.coerceAtLeast(0.01f)
-    val topPadding = when {
-        !controlsVisible -> 12.dp
-        topBarHeightPx > 0 -> (topBarHeightPx / density).dp + GlassTokens.gap
-        topBarHeightPx < 0 -> AuroraTokens.AuroraTopRowHeight + AuroraTokens.AuroraTopBarGap * 2
-        else -> 12.dp
+internal fun AuroraTopOverlayContent(
+    overlay: PlayerOverlay,
+    modifier: Modifier = Modifier,
+) {
+    MediaFeedbackPill(
+        icon = auroraOverlayIcon(overlay),
+        text = auroraOverlayText(overlay),
+        modifier = modifier.testTag("player_feedback_pill"),
+        polite = true,
+        contentColor = AuroraTokens.AuroraText,
+        containerBaseColor = AuroraTokens.AuroraPillFill,
+    )
+}
+
+@Composable
+internal fun AuroraSpeedPillContent(
+    multiplier: Float,
+    modifier: Modifier = Modifier,
+) {
+    MediaFeedbackPill(
+        icon = Icons.Filled.FastForward,
+        text = stringResource(R.string.player_speed_multiplier, formatSpeedMultiplier(multiplier)),
+        modifier = modifier.testTag("player_speed_pill"),
+        polite = true,
+        contentColor = AuroraTokens.AuroraText,
+        containerBaseColor = AuroraTokens.AuroraPillFill,
+    )
+}
+
+@Composable
+internal fun AuroraSideOverlay(overlay: PlayerOverlay?) {
+    val alignment = overlay?.let(::feedbackAlignment) ?: Alignment.CenterEnd
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .padding(horizontal = AuroraTokens.AuroraEdgePadding),
+        contentAlignment = alignment,
+    ) {
+        AnimatedContent(
+            targetState = overlay,
+            transitionSpec = {
+                MediaFeedbackTokens.EnterTransition togetherWith MediaFeedbackTokens.ExitTransition
+            },
+            contentKey = { value ->
+                value?.let { Pair(it::class, (it as? PlayerOverlay.Skip)?.deltaMs?.let { d -> d < 0 }) }
+            },
+            label = "aurora_side_overlay",
+        ) { current ->
+            when (current) {
+                null -> Box(Modifier)
+                is PlayerOverlay.Volume -> SideLevel(current, current.percent)
+                is PlayerOverlay.Brightness -> SideLevel(current, current.percent)
+                else -> MediaFeedbackPill(
+                    icon = auroraOverlayIcon(current),
+                    text = auroraOverlayText(current),
+                    modifier = Modifier.testTag("player_feedback_pill"),
+                    polite = true,
+                    contentColor = AuroraTokens.AuroraText,
+                    containerBaseColor = AuroraTokens.AuroraPillFill,
+                )
+            }
+        }
     }
-    return this
-        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-        .padding(horizontal = AuroraTokens.AuroraEdgePadding)
-        .padding(top = topPadding)
 }
 
 @Composable
@@ -1098,59 +1170,23 @@ internal fun AuroraPill(
     controlsVisible: Boolean = true,
     topBarHeightPx: Int = -1,
 ) {
-    val alignment = overlay?.let(::feedbackAlignment) ?: Alignment.TopCenter
-    val baseModifier = Modifier.fillMaxSize()
-    val positioning = if (alignment == Alignment.TopCenter) {
-        baseModifier.auroraTopPillOffset(controlsVisible, topBarHeightPx)
-    } else {
-        baseModifier
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-            .padding(horizontal = AuroraTokens.AuroraEdgePadding)
+    if (overlay != null && isSidePlayerOverlay(overlay)) {
+        AuroraSideOverlay(overlay)
+        return
     }
     Box(
-        modifier = positioning,
-        contentAlignment = alignment,
+        modifier = Modifier.fillMaxSize().mediaTopFeedbackOffset(controlsVisible, topBarHeightPx),
+        contentAlignment = Alignment.TopCenter,
     ) {
         AnimatedContent(
             targetState = overlay,
             transitionSpec = {
-                (fadeIn(tween(120)) + scaleIn(tween(120), initialScale = 0.96f)) togetherWith
-                    fadeOut(tween(150))
+                MediaFeedbackTokens.EnterTransition togetherWith MediaFeedbackTokens.ExitTransition
             },
-            contentKey = { value ->
-                value?.let { Pair(it::class, (it as? PlayerOverlay.Skip)?.deltaMs?.let { d -> d < 0 }) }
-            },
+            contentKey = { value -> value?.let { it::class } },
             label = "aurora_pill",
         ) { current ->
-            if (current == null) return@AnimatedContent Box(Modifier)
-            if (current is PlayerOverlay.Volume) return@AnimatedContent SideLevel(current, current.percent)
-            if (current is PlayerOverlay.Brightness) return@AnimatedContent SideLevel(current, current.percent)
-            Surface(
-                modifier = Modifier.testTag("player_feedback_pill"),
-                shape = RoundedCornerShape(AuroraTokens.AuroraPillRadius),
-                color = AuroraTokens.AuroraPillFill,
-            ) {
-                Row(
-                    modifier = Modifier.padding(
-                        horizontal = AuroraTokens.AuroraPillPaddingH,
-                        vertical = AuroraTokens.AuroraPillPaddingV,
-                    ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AuroraTokens.AuroraTopBarGap),
-                ) {
-                    Icon(
-                        imageVector = auroraOverlayIcon(current),
-                        contentDescription = null,
-                        tint = AuroraTokens.AuroraText,
-                        modifier = Modifier.size(AuroraTokens.AuroraIconSize),
-                    )
-                    Text(
-                        auroraOverlayText(current),
-                        color = AuroraTokens.AuroraText,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-            }
+            if (current == null) Box(Modifier) else AuroraTopOverlayContent(current)
         }
     }
 }
@@ -1167,35 +1203,10 @@ internal fun AuroraSpeedPill(
     topBarHeightPx: Int = -1,
 ) {
     Box(
-        modifier = Modifier.fillMaxSize().auroraTopPillOffset(controlsVisible, topBarHeightPx),
+        modifier = Modifier.fillMaxSize().mediaTopFeedbackOffset(controlsVisible, topBarHeightPx),
         contentAlignment = Alignment.TopCenter,
     ) {
-        Surface(
-            shape = RoundedCornerShape(AuroraTokens.AuroraPillRadius),
-            modifier = Modifier.testTag("player_speed_pill"),
-            color = AuroraTokens.AuroraPillFill.copy(alpha = 0.6f),
-        ) {
-            Row(
-                modifier = Modifier.padding(
-                    horizontal = AuroraTokens.AuroraPillPaddingH,
-                    vertical = AuroraTokens.AuroraPillPaddingV,
-                ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AuroraTokens.AuroraTopBarGap),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.FastForward,
-                    contentDescription = null,
-                    tint = AuroraTokens.AuroraText,
-                    modifier = Modifier.size(AuroraTokens.AuroraIconSize),
-                )
-                Text(
-                    stringResource(R.string.player_speed_multiplier, formatSpeedMultiplier(multiplier)),
-                    color = AuroraTokens.AuroraText,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        }
+        AuroraSpeedPillContent(multiplier)
     }
 }
 

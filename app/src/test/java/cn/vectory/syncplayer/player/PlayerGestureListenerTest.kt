@@ -135,10 +135,8 @@ class PlayerGestureListenerTest {
             true
         }
         listener.onDoubleTap(DoubleTapZone.CENTER_BOTTOM, 0.5f, 0.8f)
-        verifyOrder {
-            viewModel.toggleTrashed(any())
-            viewModel.showOverlay(PlayerOverlay.TrashAction(isIn = true))
-        }
+        verify(exactly = 1) { viewModel.toggleTrashed(any()) }
+        verify(exactly = 0) { viewModel.showOverlay(any()) }
         assertEquals(7L, pendingUndoId.value)
         assertEquals(1, pendingUndoTrigger.intValue)
         assertEquals(0, toggles)
@@ -150,11 +148,12 @@ class PlayerGestureListenerTest {
         val callback = io.mockk.slot<(Long) -> Unit>()
         every { viewModel.toggleTrashed(capture(callback)) } returns true
         listener.onDoubleTap(DoubleTapZone.CENTER_BOTTOM, 0.5f, 0.8f)
-        verify(exactly = 0) { viewModel.showOverlay(any<PlayerOverlay.TrashAction>()) }
+        verify(exactly = 0) { viewModel.showOverlay(any()) }
         assertEquals(0, pendingUndoTrigger.intValue)
         callback.captured(7L)
-        verify(exactly = 1) { viewModel.showOverlay(PlayerOverlay.TrashAction(true)) }
+        verify(exactly = 0) { viewModel.showOverlay(any()) }
         assertEquals(7L, pendingUndoId.value)
+        assertEquals(1, pendingUndoTrigger.intValue)
     }
 
     @Test
