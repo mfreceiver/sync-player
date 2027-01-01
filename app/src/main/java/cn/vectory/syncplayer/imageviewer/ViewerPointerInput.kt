@@ -25,7 +25,6 @@ import cn.vectory.syncplayer.ui.gesture.GestureInput
 import cn.vectory.syncplayer.ui.gesture.GestureKernel
 import cn.vectory.syncplayer.ui.gesture.GestureOutput
 import cn.vectory.syncplayer.ui.gesture.GesturePolicy
-import cn.vectory.syncplayer.ui.gesture.GestureSignal
 import cn.vectory.syncplayer.ui.gesture.PointPx
 import cn.vectory.syncplayer.ui.gesture.PointerSample
 import cn.vectory.syncplayer.ui.gesture.VelocityPx
@@ -297,9 +296,17 @@ private class ViewerPointerNode(
             if (pressed.isEmpty()) relinquished = false
             return
         }
+        if (dispatchChanges(changes, pressed)) changes.forEach { it.consume() }
+        schedule()
+    }
+
+    private fun dispatchChanges(
+        changes: List<androidx.compose.ui.input.pointer.PointerInputChange>,
+        pressed: List<androidx.compose.ui.input.pointer.PointerInputChange>,
+    ): Boolean {
         val current = session ?: createSession().also { session = it }
         val down = changes.firstOrNull { it.pressed && !it.previousPressed }
-        val consume = when {
+        return when {
             !active && down != null -> {
                 active = true
                 current.down(down.sample(), down.uptimeMillis)
@@ -312,8 +319,6 @@ private class ViewerPointerNode(
             }
             else -> current.move(pressed.map { it.sample() }, changes.first().uptimeMillis)
         }
-        if (consume) changes.forEach { it.consume() }
-        schedule()
     }
 
     private fun createSession(): ViewerPointerSession {

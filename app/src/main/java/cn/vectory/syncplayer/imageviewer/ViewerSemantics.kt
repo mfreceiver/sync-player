@@ -1,3 +1,5 @@
+@file:Suppress("MatchingDeclarationName")
+
 package cn.vectory.syncplayer.imageviewer
 
 import androidx.compose.runtime.Composable
