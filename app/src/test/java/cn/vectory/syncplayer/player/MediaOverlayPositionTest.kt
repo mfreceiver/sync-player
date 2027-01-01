@@ -31,10 +31,12 @@ import androidx.core.graphics.Insets
 import androidx.core.view.DisplayCutoutCompat
 import androidx.core.view.WindowInsetsCompat
 import cn.vectory.syncplayer.NoOpTestApp
+import cn.vectory.syncplayer.imageviewer.ImageChromeLayout
 import cn.vectory.syncplayer.imageviewer.ImageLoadFailedCard
 import cn.vectory.syncplayer.imageviewer.ImageLoadingIndicator
 import cn.vectory.syncplayer.imageviewer.ImageOverlay
-import cn.vectory.syncplayer.imageviewer.ImageOverlayView
+import cn.vectory.syncplayer.imageviewer.ImageOverlayHost
+import cn.vectory.syncplayer.imageviewer.ImageSlotKey
 import cn.vectory.syncplayer.imageviewer.ImageTopBar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -172,10 +174,13 @@ class MediaOverlayPositionTest {
     @Test fun imageViewerOverlayClearsTopBarAndRespectsAsymmetricCutout() {
         composeRule.setContent {
             MaterialTheme {
-                var topBarHeight by remember { mutableIntStateOf(0) }
                 Box(Modifier.fillMaxSize().testTag("image_frame")) {
-                    ImageTopBar("photo.jpg", false, {}, {}, false, {}, {}, onHeightChanged = { topBarHeight = it })
-                    ImageOverlayView(ImageOverlay.Next, controlsVisible = true, topBarHeightPx = topBarHeight)
+                    ImageChromeLayout(
+                        loadingIsTopLine = false,
+                        topBar = { ImageTopBar("photo.jpg", false, {}, {}, false, {}, {}) },
+                        loadingIndicator = {},
+                        topOverlay = { ImageOverlayHost(ImageOverlay.Next, applyTopOffset = false) },
+                    )
                 }
             }
         }
@@ -194,18 +199,18 @@ class MediaOverlayPositionTest {
             CompositionLocalProvider(LocalDensity provides scaled) {
                 MaterialTheme {
                     var playerTopHeight by remember { mutableIntStateOf(0) }
-                    var imageTopHeight by remember { mutableIntStateOf(0) }
                     Box(Modifier.fillMaxSize()) {
                         Box(Modifier.fillMaxWidth().height(500.dp).testTag("player_box")) {
                             AuroraTopRow(longName, true, onHeightChanged = { playerTopHeight = it }) {}
                             AuroraPill(PlayerOverlay.Next, controlsVisible = true, topBarHeightPx = playerTopHeight)
                         }
                         Box(Modifier.fillMaxWidth().height(500.dp).align(Alignment.BottomCenter).testTag("image_box")) {
-                            ImageTopBar(
-                                longName, false, {}, {}, false, {}, {},
-                                onHeightChanged = { imageTopHeight = it },
+                            ImageChromeLayout(
+                                loadingIsTopLine = false,
+                                topBar = { ImageTopBar(longName, false, {}, {}, false, {}, {}) },
+                                loadingIndicator = {},
+                                topOverlay = { ImageOverlayHost(ImageOverlay.Next, applyTopOffset = false) },
                             )
-                            ImageOverlayView(ImageOverlay.Next, controlsVisible = true, topBarHeightPx = imageTopHeight)
                         }
                     }
                 }
@@ -377,5 +382,67 @@ class MediaOverlayPositionTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("image_loading_indicator").assertExists()
         composeRule.onNodeWithTag("image_loading_spinner").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h360dp")
+    fun narrowShortLargeFontTopClusterStacksWithoutSqueezeOrHorizontalJump() {
+        var topOverlay by mutableStateOf<PlayerOverlay?>(PlayerOverlay.Orientation(OrientationMode.FULLSCREEN))
+        composeRule.setContent {
+            val scaled = Density(composeRule.density.density, 1.5f)
+            CompositionLocalProvider(LocalDensity provides scaled) {
+                MaterialTheme {
+                    val snackbarHostState = remember { SnackbarHostState() }
+                    Box(Modifier.fillMaxSize().testTag("player_frame")) {
+                        PlayerFeedbackLayer(
+                            overlayState = PlayerOverlayUiState(speedMultiplier = 2f, overlay = topOverlay),
+                            rippleEvent = null,
+                            snackbarHostState = snackbarHostState,
+                            controlsVisible = false,
+                        )
+                    }
+                }
+            }
+        }
+        dispatchInsets(left = 16, right = 16)
+        val frame = composeRule.onNodeWithTag("player_frame").fetchSemanticsNode().boundsInRoot
+        val speedWithOverlay = composeRule.onNodeWithTag("player_speed_pill").fetchSemanticsNode().boundsInRoot
+        val transient = composeRule.onNodeWithTag("player_feedback_pill").fetchSemanticsNode().boundsInRoot
+        assertTrue("transient must stay readable", transient.width > 40f)
+        assertTrue("transient must stack below speed pill", transient.top >= speedWithOverlay.bottom)
+        assertTrue("transient clears left inset", transient.left >= frame.left + 16f)
+        assertTrue("transient clears right inset", transient.right <= frame.right - 16f)
+        assertTrue("stacked pills stay above center", transient.bottom < frame.center.y)
+
+        composeRule.runOnIdle { topOverlay = null }
+        composeRule.waitForIdle()
+        val speedAlone = composeRule.onNodeWithTag("player_speed_pill").fetchSemanticsNode().boundsInRoot
+        assertEquals("speed pill must not jump horizontally", speedWithOverlay.center.x, speedAlone.center.x, 1f)
+    }
+
+    @Test fun imageLoadingSpinnerResetsDelayWhenSlotChanges() {
+        var slotKey by mutableStateOf(ImageSlotKey(1L, 1L))
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            MaterialTheme {
+                ImageLoadingIndicator(
+                    hasThumbnail = false,
+                    isDecodingFull = false,
+                    controlsVisible = false,
+                    topBarHeightPx = 0,
+                    slotKey = slotKey,
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(300L)
+        composeRule.onNodeWithTag("image_loading_spinner").assertExists()
+
+        composeRule.runOnIdle { slotKey = ImageSlotKey(2L, 2L) }
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNodeWithTag("image_loading_spinner").assertDoesNotExist()
+        composeRule.mainClock.advanceTimeBy(249L)
+        composeRule.onNodeWithTag("image_loading_spinner").assertDoesNotExist()
+        composeRule.mainClock.advanceTimeBy(20L)
+        composeRule.onNodeWithTag("image_loading_spinner").assertExists()
     }
 }

@@ -18,7 +18,6 @@
     <string name="player_error_generic">无法播放该视频</string>
 
     <!-- Player -->
-    <string name="player_speed_up">加速</string>
     <string name="player_speed_multiplier">%1$s×</string>
 
     <!-- Player Overlays -->
@@ -26,8 +25,6 @@
     <string name="player_overlay_next">下一个</string>
     <string name="player_overlay_no_previous">没有上一个</string>
     <string name="player_overlay_no_next">没有下一个</string>
-    <string name="player_overlay_trash_in">放入回收站</string>
-    <string name="player_overlay_trash_out">移出回收站</string>
     <string name="player_overlay_orientation_fullscreen">全屏</string>
     <string name="player_overlay_orientation_rotation">跟随系统</string>
 

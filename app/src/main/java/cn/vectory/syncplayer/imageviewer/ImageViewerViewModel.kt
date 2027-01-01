@@ -101,7 +101,10 @@ class ImageViewerViewModel @Inject constructor(
     private var queue = MediaQueueSnapshot.empty()
     private var slotGeneration = 0L
     private var decodeRevision = 0L
-    private val thumbnails = mutableMapOf<ImageSlotKey, Pair<ViewerDecodeKey, Boolean>>()
+    private enum class ThumbnailState { Loading, Ready, Failed }
+    private data class ThumbnailEntry(val key: ViewerDecodeKey, val state: ThumbnailState)
+
+    private val thumbnails = mutableMapOf<ImageSlotKey, ThumbnailEntry>()
     private var completedVisit = false
     private val _window = MutableStateFlow<ViewerWindow?>(null)
     internal val window: StateFlow<ViewerWindow?> = _window.asStateFlow()
@@ -181,7 +184,7 @@ class ImageViewerViewModel @Inject constructor(
             current.decode == DecodeState.Ready -> ImageLoadStatus.READY
             else -> ImageLoadStatus.LOADING
         }
-        val hasThumbnail = thumbnails[current.key]?.second == true
+        val hasThumbnail = thumbnails[current.key]?.state == ThumbnailState.Ready
         _uiState.update {
             it.copy(
                 currentImage = current.entity,
@@ -243,11 +246,15 @@ class ImageViewerViewModel @Inject constructor(
         kind: ImageRequestKind,
     ): ViewerDecodeKey? {
         val image = _window.value?.allSlots()?.firstOrNull { it.key == slot } ?: return null
-        val old = if (kind == ImageRequestKind.Full) image.decodeKey else thumbnails[slot]?.first
+        val old = if (kind == ImageRequestKind.Full) image.decodeKey else thumbnails[slot]?.key
         if (old != null && old.widthPx == widthPx && old.heightPx == heightPx) return old
         val key = ViewerDecodeKey(slot, ++decodeRevision, widthPx, heightPx, kind)
-        if (kind == ImageRequestKind.Thumbnail) thumbnails[slot] = key to false
-        else updateSlot(slot) { it.copy(decodeKey = key, decode = DecodeState.Loading, intrinsic = null) }
+        if (kind == ImageRequestKind.Thumbnail) {
+            thumbnails[slot] = ThumbnailEntry(key, ThumbnailState.Loading)
+            if (_window.value?.current?.key == slot) projectCurrent()
+        } else {
+            updateSlot(slot) { it.copy(decodeKey = key, decode = DecodeState.Loading, intrinsic = null) }
+        }
         return key
     }
 
@@ -255,14 +262,16 @@ class ImageViewerViewModel @Inject constructor(
         val slot = _window.value?.allSlots()?.firstOrNull { it.key == key.slot }
         return when {
             slot == null -> false
-            key.kind == ImageRequestKind.Thumbnail -> completeThumbnailDecode(key)
+            key.kind == ImageRequestKind.Thumbnail -> completeThumbnailDecode(key, success)
             else -> completeFullDecode(slot, key, success, intrinsic)
         }
     }
 
-    private fun completeThumbnailDecode(key: ViewerDecodeKey): Boolean {
-        if (thumbnails[key.slot] != (key to false)) return false
-        thumbnails[key.slot] = key to true
+    private fun completeThumbnailDecode(key: ViewerDecodeKey, success: Boolean): Boolean {
+        val entry = thumbnails[key.slot]
+        if (entry?.key != key || entry.state != ThumbnailState.Loading) return false
+        val nextState = if (success) ThumbnailState.Ready else ThumbnailState.Failed
+        thumbnails[key.slot] = entry.copy(state = nextState)
         if (_window.value?.current?.key == key.slot) projectCurrent()
         return true
     }

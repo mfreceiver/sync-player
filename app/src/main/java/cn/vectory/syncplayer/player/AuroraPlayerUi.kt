@@ -2,6 +2,7 @@ package cn.vectory.syncplayer.player
 
 import cn.vectory.syncplayer.ui.components.MediaFeedbackPill
 import cn.vectory.syncplayer.ui.components.MediaFeedbackTokens
+import cn.vectory.syncplayer.ui.components.MediaTopFeedbackAnimated
 import cn.vectory.syncplayer.ui.components.mediaTopFeedbackOffset
 import cn.vectory.syncplayer.ui.glass.GlassTokens
 import cn.vectory.syncplayer.ui.glass.GlassRole
@@ -95,7 +96,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -284,21 +284,20 @@ internal class TrackSeekResolver(
 internal fun AuroraTopRow(
     fileName: String,
     visible: Boolean,
+    modifier: Modifier = Modifier,
     onHeightChanged: (Int) -> Unit = {},
     onExit: () -> Unit,
 ) {
-    LaunchedEffect(visible) {
-        if (!visible) onHeightChanged(0)
-    }
     AuroraChromeTransition(
         visible = visible,
+        modifier = modifier,
+        onHeightChanged = onHeightChanged,
     ) {
         Box(
             modifier = Modifier
                 .windowInsetsPadding(
                     WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                 )
-                .onSizeChanged { onHeightChanged(it.height) }
                 .padding(top = GlassTokens.gap)
                 .padding(horizontal = AuroraTokens.AuroraEdgePadding),
         ) {
@@ -349,9 +348,6 @@ internal fun AuroraBottomChrome(
     onHeightChanged: (Int) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    LaunchedEffect(visible) {
-        if (!visible) onHeightChanged(0)
-    }
     AuroraChromeTransition(
         visible = visible,
         modifier = modifier,
@@ -368,22 +364,44 @@ private fun AuroraChromeTransition(
     content: @Composable () -> Unit,
 ) {
     val layer = rememberGraphicsLayer()
-    var retainedHeightPx by remember { mutableIntStateOf(0) }
-    val density = LocalDensity.current
+    val retainedHeight = remember { IntArray(1) }
+    val lastReported = remember { IntArray(1) }
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
         enter = fadeIn(animationSpec = AuroraTokens.AuroraFadeIn),
         exit = fadeOut(animationSpec = AuroraTokens.AuroraFadeOut),
     ) {
+        DisposableEffect(Unit) {
+            onDispose {
+                if (lastReported[0] != 0) {
+                    lastReported[0] = 0
+                    onHeightChanged(0)
+                }
+            }
+        }
         // Exit draws only the last chrome layer: no buttons, semantics or pointer
         // handlers remain above the gesture view while the image fades away.
         Box(
-            Modifier.fillMaxWidth()
-                .then(if (visible) Modifier.onSizeChanged {
-                    retainedHeightPx = it.height
-                    onHeightChanged(it.height)
-                } else Modifier.height(with(density) { retainedHeightPx.toDp() }))
+            Modifier
+                .fillMaxWidth()
+                .layout { measurable, constraints ->
+                    if (visible) {
+                        val placeable = measurable.measure(constraints)
+                        if (placeable.height > 0) {
+                            retainedHeight[0] = placeable.height
+                            if (lastReported[0] != placeable.height) {
+                                lastReported[0] = placeable.height
+                                onHeightChanged(placeable.height)
+                            }
+                        }
+                        layout(placeable.width, placeable.height) {
+                            placeable.placeRelative(0, 0)
+                        }
+                    } else {
+                        layout(constraints.maxWidth, retainedHeight[0]) {}
+                    }
+                }
                 .drawWithContent {
                     if (visible) layer.record { this@drawWithContent.drawContent() }
                     drawLayer(layer)
@@ -784,7 +802,12 @@ internal fun AuroraProgressZone(
 }
 
 @Composable
-internal fun AuroraMinimizedProgressBar(viewModel: PlayerViewModel, durationMs: Long, onSeekBy: (Long) -> Unit) {
+internal fun AuroraMinimizedProgressBar(
+    viewModel: PlayerViewModel,
+    durationMs: Long,
+    modifier: Modifier = Modifier,
+    onSeekBy: (Long) -> Unit,
+) {
     val currentPosition by viewModel.currentPosition.collectAsStateWithLifecycle()
     val seekPresentation by viewModel.seekPresentation.collectAsStateWithLifecycle()
     val safeDuration = seekPresentation.displayDuration(durationMs)
@@ -796,7 +819,7 @@ internal fun AuroraMinimizedProgressBar(viewModel: PlayerViewModel, durationMs: 
     val back10Description = stringResource(R.string.player_a11y_seek_backward_10s)
     val forward10Description = stringResource(R.string.player_a11y_seek_forward_10s)
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(AuroraTokens.AuroraProgressTouchHeight)
             .testTag("player_aurora_minimized_progress")
@@ -1073,12 +1096,11 @@ private fun SideLevel(overlay: PlayerOverlay, percent: Int) {
     }
 }
 
-private fun feedbackAlignment(overlay: PlayerOverlay) = when (overlay) {
-    is PlayerOverlay.Volume -> Alignment.CenterEnd
-    is PlayerOverlay.Brightness -> Alignment.CenterStart
-    is PlayerOverlay.Skip -> if (overlay.deltaMs < 0) Alignment.CenterStart else Alignment.CenterEnd
-    else -> Alignment.TopCenter
-}
+private fun isLeftSideOverlay(overlay: PlayerOverlay): Boolean =
+    overlay is PlayerOverlay.Brightness || (overlay is PlayerOverlay.Skip && overlay.deltaMs < 0)
+
+private fun isRightSideOverlay(overlay: PlayerOverlay): Boolean =
+    overlay is PlayerOverlay.Volume || (overlay is PlayerOverlay.Skip && overlay.deltaMs >= 0)
 
 @Composable
 internal fun AuroraTopOverlayContent(
@@ -1112,26 +1134,39 @@ internal fun AuroraSpeedPillContent(
 
 @Composable
 internal fun AuroraSideOverlay(overlay: PlayerOverlay?) {
-    val alignment = overlay?.let(::feedbackAlignment) ?: Alignment.CenterEnd
+    val leftOverlay = overlay?.takeIf(::isLeftSideOverlay)
+    val rightOverlay = overlay?.takeIf(::isRightSideOverlay)
     Box(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .padding(horizontal = AuroraTokens.AuroraEdgePadding),
-        contentAlignment = alignment,
     ) {
-        AnimatedContent(
-            targetState = overlay,
-            transitionSpec = {
-                MediaFeedbackTokens.EnterTransition togetherWith MediaFeedbackTokens.ExitTransition
-            },
-            contentKey = { value ->
-                value?.let { Pair(it::class, (it as? PlayerOverlay.Skip)?.deltaMs?.let { d -> d < 0 }) }
-            },
-            label = "aurora_side_overlay",
-        ) { current ->
+        SideEdgeOverlaySlot(
+            overlay = leftOverlay,
+            modifier = Modifier.align(Alignment.CenterStart),
+        )
+        SideEdgeOverlaySlot(
+            overlay = rightOverlay,
+            modifier = Modifier.align(Alignment.CenterEnd),
+        )
+    }
+}
+
+@Composable
+private fun SideEdgeOverlaySlot(
+    overlay: PlayerOverlay?,
+    modifier: Modifier = Modifier,
+) {
+    val retainedRef = remember { arrayOfNulls<PlayerOverlay>(1) }
+    if (overlay != null) retainedRef[0] = overlay
+    val displayed = overlay ?: retainedRef[0]
+    MediaTopFeedbackAnimated(
+        visible = overlay != null,
+        modifier = modifier,
+    ) {
+        displayed?.let { current ->
             when (current) {
-                null -> Box(Modifier)
                 is PlayerOverlay.Volume -> SideLevel(current, current.percent)
                 is PlayerOverlay.Brightness -> SideLevel(current, current.percent)
                 else -> MediaFeedbackPill(
@@ -1164,7 +1199,7 @@ internal fun AuroraPill(
         AnimatedContent(
             targetState = overlay,
             transitionSpec = {
-                MediaFeedbackTokens.EnterTransition togetherWith MediaFeedbackTokens.ExitTransition
+                (MediaFeedbackTokens.EnterTransition togetherWith MediaFeedbackTokens.ExitTransition).using(null)
             },
             contentKey = { value -> value?.let { it::class } },
             label = "aurora_pill",
@@ -1235,15 +1270,13 @@ internal fun resolveDoubleTapRippleRadius(widthPx: Float, heightPx: Float, maxRa
 @Composable
 internal fun DoubleTapRipple(event: RippleEvent?) {
     if (event == null) return
-    val progress = remember { Animatable(0f) }
-    var completedSequence by remember { mutableStateOf<Long?>(null) }
+    val progress = remember(event.sequence) { Animatable(0f) }
+    var completed by remember(event.sequence) { mutableStateOf(false) }
     LaunchedEffect(event.sequence) {
-        completedSequence = null
-        progress.snapTo(0f)
         progress.animateTo(1f, animationSpec = AuroraTokens.AuroraRipple)
-        completedSequence = event.sequence
+        completed = true
     }
-    if (completedSequence == event.sequence) return
+    if (completed) return
     Canvas(Modifier.fillMaxSize().testTag("player_double_tap_ripple")) {
         val center = Offset(size.width * event.xFraction, size.height * event.yFraction)
         val maxRadius = resolveDoubleTapRippleRadius(size.width, size.height, DoubleTapRippleMaxRadius.toPx())

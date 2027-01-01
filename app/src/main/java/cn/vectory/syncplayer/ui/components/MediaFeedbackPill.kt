@@ -46,7 +46,6 @@ object MediaFeedbackTokens {
     const val SolidAlpha = 1.0f
     const val BorderAlpha = 0.14f
     val BorderWidth: Dp = 1.dp
-    val Radius: Dp = 24.dp
     val PaddingHorizontal: Dp = 14.dp
     val PaddingVertical: Dp = 8.dp
     val IconSize: Dp = 18.dp

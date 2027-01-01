@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -26,15 +26,13 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -54,9 +52,103 @@ import cn.vectory.syncplayer.ui.glass.GlassTokens
  * layer, and the error overlay (always last so it intercepts touches).
  */
 
+private val TopFeedbackStackGap = 6.dp
+
+internal enum class PlayerChromeSlot { BottomChrome, MinimizedProgress }
+
+internal fun resolvePlayerSnackbarBottomOffsetPx(
+    bottomChromeHeightPx: Int,
+    hasMinimizedProgress: Boolean,
+    navBottomPx: Int,
+    minProgressLinePx: Int,
+    barGapPx: Int,
+): Int {
+    val clearancePx = when {
+        bottomChromeHeightPx > 0 -> maxOf(bottomChromeHeightPx, navBottomPx)
+        hasMinimizedProgress -> maxOf(minProgressLinePx, navBottomPx)
+        else -> navBottomPx
+    }
+    return clearancePx + barGapPx
+}
+
+/**
+ * Coordinates player chrome, settings modal, feedback overlays, and snackbar placement in a
+ * single layout pass so first frame, rotation, large fonts, exit fades, and seek wakeups
+ * never suffer a 1-frame stale offset or double-counted navigation bar inset.
+ */
+@Composable
+internal fun PlayerScreenChromeLayout(
+    overlayState: PlayerOverlayUiState,
+    rippleEvent: RippleEvent?,
+    snackbarHostState: SnackbarHostState,
+    topChrome: @Composable () -> Unit,
+    bottomChrome: @Composable () -> Unit,
+    settingsModal: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val safeTopInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top)
+    val navInsets = WindowInsets.navigationBars
+    val topOverlay = overlayState.overlay?.takeUnless(::isSidePlayerOverlay)
+    val sideOverlay = overlayState.overlay?.takeIf(::isSidePlayerOverlay)
+    Layout(
+        contents = listOf(
+            topChrome,
+            bottomChrome,
+            settingsModal,
+            { PlayerTopFeedbackCluster(overlayState.speedMultiplier, topOverlay) },
+            { AuroraSideOverlay(sideOverlay) },
+            { DoubleTapRipple(rippleEvent) },
+            { PlayerSnackbarHost(snackbarHostState) },
+        ),
+        modifier = modifier.fillMaxSize(),
+    ) { groups, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val topPlaceable = groups[0].firstOrNull()?.measure(loose)
+        val bottomPlaceable = groups[1]
+            .firstOrNull { it.layoutId == PlayerChromeSlot.BottomChrome }?.measure(loose)
+        val minimizedPlaceable = groups[1]
+            .firstOrNull { it.layoutId == PlayerChromeSlot.MinimizedProgress }?.measure(loose)
+        val settingsPlaceable = groups[2].firstOrNull()?.measure(constraints)
+        val topFbPlaceable = groups[3].firstOrNull()?.measure(loose)
+        val sidePlaceable = groups[4].firstOrNull()?.measure(constraints)
+        val ripplePlaceable = groups[5].firstOrNull()?.measure(constraints)
+        val snackPlaceable = groups[6].firstOrNull()?.measure(loose)
+
+        val topBarBottomPx = topPlaceable?.height ?: 0
+        val barGapPx = MediaFeedbackTokens.BarGap.roundToPx()
+        val topFbY = if (topBarBottomPx > 0) {
+            topBarBottomPx + barGapPx
+        } else {
+            safeTopInsets.getTop(this) + MediaFeedbackTokens.CompactTopMargin.roundToPx()
+        }
+        val snackBottomOffsetPx = resolvePlayerSnackbarBottomOffsetPx(
+            bottomChromeHeightPx = bottomPlaceable?.height ?: 0,
+            hasMinimizedProgress = minimizedPlaceable != null,
+            navBottomPx = navInsets.getBottom(this),
+            minProgressLinePx = AuroraTokens.AuroraMinProgressHeight.roundToPx(),
+            barGapPx = barGapPx,
+        )
+
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        layout(width, height) {
+            topPlaceable?.placeRelative(0, 0, zIndex = 1f)
+            bottomPlaceable?.let { it.placeRelative(0, height - it.height, zIndex = 1f) }
+            minimizedPlaceable?.let { it.placeRelative(0, height - it.height, zIndex = 1f) }
+            settingsPlaceable?.placeRelative(0, 0, zIndex = 2f)
+            topFbPlaceable?.let { it.placeRelative((width - it.width) / 2, topFbY, zIndex = 3f) }
+            sidePlaceable?.placeRelative(0, 0, zIndex = 3f)
+            ripplePlaceable?.placeRelative(0, 0, zIndex = 3f)
+            snackPlaceable?.let {
+                it.placeRelative((width - it.width) / 2, height - snackBottomOffsetPx - it.height, zIndex = 3f)
+            }
+        }
+    }
+}
+
 /** Title row shown while player controls are visible. */
 @Composable
-internal fun BoxScope.PlayerTopChrome(
+internal fun PlayerTopChrome(
     fileName: String,
     visible: Boolean,
     onHeightChanged: (Int) -> Unit = {},
@@ -75,7 +167,7 @@ internal fun BoxScope.PlayerTopChrome(
  * bar.
  */
 @Composable
-internal fun BoxScope.PlayerBottomChrome(
+internal fun PlayerBottomChrome(
     chromeVisibility: AuroraChromeVisibility,
     durationMs: Long,
     isPlaying: Boolean,
@@ -95,7 +187,7 @@ internal fun BoxScope.PlayerBottomChrome(
 ) {
     AuroraBottomChrome(
         visible = chromeVisibility.showProgressZone || chromeVisibility.showControlRow,
-        modifier = Modifier.align(Alignment.BottomCenter),
+        modifier = Modifier.layoutId(PlayerChromeSlot.BottomChrome),
         onHeightChanged = onHeightChanged,
     ) {
         AuroraBottomArea(
@@ -117,13 +209,12 @@ internal fun BoxScope.PlayerBottomChrome(
     }
 
     if (chromeVisibility.showMinimizedProgress) {
-        Box(modifier = Modifier.align(Alignment.BottomCenter)) {
-            AuroraMinimizedProgressBar(
-                viewModel = viewModel,
-                durationMs = durationMs,
-                onSeekBy = onSeekBy,
-            )
-        }
+        AuroraMinimizedProgressBar(
+            viewModel = viewModel,
+            durationMs = durationMs,
+            modifier = Modifier.layoutId(PlayerChromeSlot.MinimizedProgress),
+            onSeekBy = onSeekBy,
+        )
     }
 }
 
@@ -164,6 +255,48 @@ internal fun PlayerSettingsModalHost(
 }
 
 @Composable
+internal fun PlayerTopFeedbackCluster(
+    speedMultiplier: Float?,
+    topOverlay: PlayerOverlay?,
+    modifier: Modifier = Modifier,
+) {
+    val retainedSpeedRef = remember { floatArrayOf(speedMultiplier ?: 2f) }
+    val retainedTopRef = remember { arrayOfNulls<PlayerOverlay>(1) }
+    if (speedMultiplier != null) retainedSpeedRef[0] = speedMultiplier
+    if (topOverlay != null) retainedTopRef[0] = topOverlay
+    val displayedSpeed = speedMultiplier ?: retainedSpeedRef[0]
+    val displayedTop = topOverlay ?: retainedTopRef[0]
+    Column(
+        modifier = modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .padding(horizontal = GlassTokens.gutter),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(TopFeedbackStackGap),
+    ) {
+        MediaTopFeedbackAnimated(visible = speedMultiplier != null) {
+            AuroraSpeedPillContent(displayedSpeed)
+        }
+        MediaTopFeedbackAnimated(visible = topOverlay != null) {
+            displayedTop?.let { AuroraTopOverlayContent(it) }
+        }
+    }
+}
+
+@Composable
+private fun PlayerSnackbarHost(
+    snackbarHostState: SnackbarHostState,
+    modifier: Modifier = Modifier,
+) {
+    SnackbarHost(
+        hostState = snackbarHostState,
+        modifier = modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .padding(horizontal = GlassTokens.gutter)
+            .testTag("player_snackbar_host"),
+    )
+}
+
+@Composable
 internal fun BoxScope.PlayerFeedbackLayer(
     overlayState: PlayerOverlayUiState,
     rippleEvent: RippleEvent?,
@@ -172,52 +305,39 @@ internal fun BoxScope.PlayerFeedbackLayer(
     topBarHeightPx: Int = -1,
     bottomChromeVisible: Boolean = false,
     bottomChromeHeightPx: Int = 0,
+    hasMinimizedProgress: Boolean = false,
 ) {
-    val speedMultiplier = overlayState.speedMultiplier
     val topOverlay = overlayState.overlay?.takeUnless(::isSidePlayerOverlay)
     val sideOverlay = overlayState.overlay?.takeIf(::isSidePlayerOverlay)
-    var retainedSpeed by remember { mutableStateOf(speedMultiplier ?: 2f) }
-    var retainedTopOverlay by remember { mutableStateOf<PlayerOverlay?>(null) }
-    SideEffect {
-        if (speedMultiplier != null) retainedSpeed = speedMultiplier
-        if (topOverlay != null) retainedTopOverlay = topOverlay
-    }
 
-    Row(
+    PlayerTopFeedbackCluster(
+        speedMultiplier = overlayState.speedMultiplier,
+        topOverlay = topOverlay,
         modifier = Modifier
             .align(Alignment.TopCenter)
             .mediaTopFeedbackOffset(controlsVisible, topBarHeightPx),
-        horizontalArrangement = Arrangement.spacedBy(MediaFeedbackTokens.ContentGap),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MediaTopFeedbackAnimated(visible = speedMultiplier != null) {
-            AuroraSpeedPillContent(retainedSpeed)
-        }
-        MediaTopFeedbackAnimated(visible = topOverlay != null) {
-            retainedTopOverlay?.let { AuroraTopOverlayContent(it) }
-        }
-    }
+    )
 
     AuroraSideOverlay(sideOverlay)
     DoubleTapRipple(rippleEvent)
 
-    val density = LocalDensity.current.density.coerceAtLeast(0.01f)
-    val snackbarModifier = Modifier
-        .align(Alignment.BottomCenter)
-        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-        .padding(horizontal = GlassTokens.gutter)
-        .let { base ->
-            if (bottomChromeVisible && bottomChromeHeightPx > 0) {
-                base.padding(bottom = (bottomChromeHeightPx / density).dp + GlassTokens.gap)
-            } else {
-                base.navigationBarsPadding().padding(bottom = GlassTokens.gap)
-            }
-        }
-        .testTag("player_snackbar_host")
-
-    SnackbarHost(
-        hostState = snackbarHostState,
-        modifier = snackbarModifier,
+    val density = LocalDensity.current
+    val navBottomPx = WindowInsets.navigationBars.getBottom(density)
+    val minProgressLinePx = with(density) { AuroraTokens.AuroraMinProgressHeight.roundToPx() }
+    val barGapPx = with(density) { MediaFeedbackTokens.BarGap.roundToPx() }
+    val bottomOffsetPx = resolvePlayerSnackbarBottomOffsetPx(
+        bottomChromeHeightPx = if (bottomChromeVisible) bottomChromeHeightPx else 0,
+        hasMinimizedProgress = hasMinimizedProgress,
+        navBottomPx = navBottomPx,
+        minProgressLinePx = minProgressLinePx,
+        barGapPx = barGapPx,
+    )
+    val bottomOffsetDp = with(density) { bottomOffsetPx.toDp() }
+    PlayerSnackbarHost(
+        snackbarHostState = snackbarHostState,
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(bottom = bottomOffsetDp),
     )
 }
 

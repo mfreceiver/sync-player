@@ -87,6 +87,7 @@ class ImageViewerWindowViewModelTest {
         val full = requireNotNull(vm.beginDecode(first, 100, 100, ImageRequestKind.Full))
         val thumb = requireNotNull(vm.beginDecode(first, 20, 20, ImageRequestKind.Thumbnail))
         assertTrue(vm.completeDecode(thumb, false, null))
+        assertFalse(vm.uiState.value.hasThumbnail)
         assertEquals(full, vm.window.value?.current?.decodeKey)
         assertEquals(DecodeState.Loading, vm.window.value?.current?.decode)
         assertTrue(turn(vm, PageDirection.Next))
@@ -185,5 +186,52 @@ class ImageViewerWindowViewModelTest {
         promotedGate.complete(Unit)
         runCurrent()
         assertEquals(MetadataState.Ready, vm.window.value?.current?.metadata)
+    }
+
+    @Test fun `thumbnail success and failure project accurately across prefetch and turn`() = runTest {
+        val vm = vm()
+        vm.loadImage(1L)
+        runCurrent()
+        val window = requireNotNull(vm.window.value)
+        val currentKey = window.current.key
+        val nextKey = requireNotNull(window.next).key
+
+        val currentThumb = requireNotNull(vm.beginDecode(currentKey, 20, 20, ImageRequestKind.Thumbnail))
+        assertFalse(vm.uiState.value.hasThumbnail)
+        assertTrue(vm.completeDecode(currentThumb, true, null))
+        assertTrue(vm.uiState.value.hasThumbnail)
+        assertFalse(vm.completeDecode(currentThumb, false, null))
+        assertTrue(vm.uiState.value.hasThumbnail)
+
+        val nextThumb = requireNotNull(vm.beginDecode(nextKey, 20, 20, ImageRequestKind.Thumbnail))
+        assertTrue(vm.completeDecode(nextThumb, false, null))
+        assertTrue(vm.uiState.value.hasThumbnail)
+
+        assertTrue(turn(vm, PageDirection.Next))
+        assertFalse(vm.uiState.value.hasThumbnail)
+
+        val page3Key = requireNotNull(vm.window.value?.next).key
+        val page3Thumb = requireNotNull(vm.beginDecode(page3Key, 20, 20, ImageRequestKind.Thumbnail))
+        assertTrue(vm.completeDecode(page3Thumb, true, null))
+        assertTrue(turn(vm, PageDirection.Next))
+        assertTrue(vm.uiState.value.hasThumbnail)
+    }
+
+    @Test fun `resized thumbnail request resets hasThumbnail and ignores stale callback`() = runTest {
+        val vm = vm()
+        vm.loadImage(1L)
+        runCurrent()
+        val key = requireNotNull(vm.window.value).current.key
+
+        val firstThumb = requireNotNull(vm.beginDecode(key, 20, 20, ImageRequestKind.Thumbnail))
+        assertTrue(vm.completeDecode(firstThumb, true, null))
+        assertTrue(vm.uiState.value.hasThumbnail)
+
+        val resizedThumb = requireNotNull(vm.beginDecode(key, 40, 40, ImageRequestKind.Thumbnail))
+        assertFalse(vm.uiState.value.hasThumbnail)
+        assertFalse(vm.completeDecode(firstThumb, true, null))
+        assertFalse(vm.uiState.value.hasThumbnail)
+        assertTrue(vm.completeDecode(resizedThumb, true, null))
+        assertTrue(vm.uiState.value.hasThumbnail)
     }
 }

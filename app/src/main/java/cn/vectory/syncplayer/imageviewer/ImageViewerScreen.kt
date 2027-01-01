@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -44,6 +45,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.vectory.syncplayer.R
 import cn.vectory.syncplayer.ui.components.MediaFeedbackPill
+import cn.vectory.syncplayer.ui.components.MediaFeedbackTokens
 import cn.vectory.syncplayer.ui.components.MediaTopFeedbackAnimated
 import cn.vectory.syncplayer.ui.components.mediaTopFeedbackOffset
 import cn.vectory.syncplayer.ui.components.showTrashUndoSnackbar
@@ -101,10 +103,6 @@ fun ImageViewerScreen(
     var pendingUndoId by remember { mutableStateOf<Long?>(null) }
 
     var isExiting by remember { mutableStateOf(false) }
-    var topBarHeightPx by remember { mutableIntStateOf(0) }
-    LaunchedEffect(uiState.controlsVisible) {
-        if (!uiState.controlsVisible) topBarHeightPx = 0
-    }
 
     val window = activity.window
 
@@ -211,16 +209,6 @@ fun ImageViewerScreen(
             )
         }
 
-        if (viewerWindow != null && uiState.loadStatus == ImageLoadStatus.LOADING) {
-            val isDecodingFull = viewerWindow?.current?.decode == DecodeState.Loading
-            ImageLoadingIndicator(
-                hasThumbnail = uiState.hasThumbnail,
-                isDecodingFull = isDecodingFull,
-                controlsVisible = uiState.controlsVisible,
-                topBarHeightPx = topBarHeightPx,
-            )
-        }
-
         if (uiState.loadStatus == ImageLoadStatus.FAILED) {
             ImageLoadFailedCard(
                 onRetry = viewModel::retryImage,
@@ -228,61 +216,76 @@ fun ImageViewerScreen(
             )
         }
 
-        AnimatedVisibility(
-            visible = uiState.controlsVisible,
-            modifier = Modifier.align(Alignment.TopCenter),
-            enter = ImageControlsEnter,
-            exit = ImageControlsExit,
-        ) {
-            ImageTopBar(
-                filename = uiState.currentImage?.fileName?.substringBeforeLast(".") ?: "",
-                isTrashed = uiState.playbackRecord?.isTrashed == true,
-                onClose = { doExit() },
-                sharing = sharePreparation.busy,
-                onCancelShare = {
-                    shareGuard.invalidate()
-                    sharePreparation.cancel()
-                },
-                onShare = onShare@{
-                    if (sharePreparation.busy) return@onShare
-                    val slot = viewModel.window.value?.current
-                    if (slot?.entity != null && slot.metadata == MetadataState.Ready) {
-                        val key = slot.key
-                        val token = shareGuard.begin(key)
-                        sharePreparation.start(scope, onFailure = {
-                            scope.launch {
-                                if (shareGuard.isCurrent(token, key) && viewModel.window.value?.current?.key == key) {
-                                    snackbarHostState.showSnackbar(shareFailedMessage)
+        val showLoading = viewerWindow != null && uiState.loadStatus == ImageLoadStatus.LOADING
+        val isDecodingFull = viewerWindow?.current?.decode == DecodeState.Loading
+        ImageChromeLayout(
+            loadingIsTopLine = uiState.hasThumbnail || isDecodingFull,
+            topBar = {
+                AnimatedVisibility(
+                    visible = uiState.controlsVisible,
+                    enter = ImageControlsEnter,
+                    exit = ImageControlsExit,
+                ) {
+                    ImageTopBar(
+                        filename = uiState.currentImage?.fileName?.substringBeforeLast(".") ?: "",
+                        isTrashed = uiState.playbackRecord?.isTrashed == true,
+                        onClose = { doExit() },
+                        sharing = sharePreparation.busy,
+                        onCancelShare = {
+                            shareGuard.invalidate()
+                            sharePreparation.cancel()
+                        },
+                        onShare = onShare@{
+                            if (sharePreparation.busy) return@onShare
+                            val slot = viewModel.window.value?.current
+                            if (slot?.entity != null && slot.metadata == MetadataState.Ready) {
+                                val key = slot.key
+                                val token = shareGuard.begin(key)
+                                sharePreparation.start(scope, onFailure = {
+                                    scope.launch {
+                                        val isCurrent = shareGuard.isCurrent(token, key) &&
+                                            viewModel.window.value?.current?.key == key
+                                        if (isCurrent) snackbarHostState.showSnackbar(shareFailedMessage)
+                                    }
+                                }) {
+                                    val intent = viewModel.buildShareIntent(key.imageId)
+                                    coroutineContext.ensureActive()
+                                    val isCurrent = shareGuard.isCurrent(token, key) &&
+                                        viewModel.window.value?.current?.key == key
+                                    if (isCurrent) launchMediaShare(context, intent) else false
                                 }
                             }
-                        }) {
-                            val intent = viewModel.buildShareIntent(key.imageId)
-                            coroutineContext.ensureActive()
-                            if (shareGuard.isCurrent(token, key) && viewModel.window.value?.current?.key == key) {
-                                launchMediaShare(context, intent)
-                            } else {
-                                false
+                        },
+                        onTrashToggle = {
+                            val slot = viewModel.window.value?.current
+                            if (slot?.entity != null && slot.metadata == MetadataState.Ready) {
+                                viewModel.toggleTrashed { completedId ->
+                                    pendingUndoId = completedId
+                                    pendingUndoTrigger++
+                                }
                             }
-                        }
-                    }
-                },
-                onTrashToggle = {
-                    val slot = viewModel.window.value?.current
-                    if (slot?.entity != null && slot.metadata == MetadataState.Ready) {
-                        viewModel.toggleTrashed { completedId ->
-                            pendingUndoId = completedId
-                            pendingUndoTrigger++
-                        }
-                    }
-                },
-                onHeightChanged = { topBarHeightPx = it },
-            )
-        }
-
-        ImageOverlayHost(
-            overlay = uiState.currentOverlay,
-            controlsVisible = uiState.controlsVisible,
-            topBarHeightPx = topBarHeightPx,
+                        },
+                    )
+                }
+            },
+            loadingIndicator = {
+                if (showLoading) {
+                    ImageLoadingIndicator(
+                        hasThumbnail = uiState.hasThumbnail,
+                        isDecodingFull = isDecodingFull,
+                        controlsVisible = uiState.controlsVisible,
+                        topBarHeightPx = 0,
+                        slotKey = viewerWindow?.current?.key,
+                        applyTopOffset = false,
+                    )
+                }
+            },
+            topOverlay = {
+                ImageOverlayHost(
+                    overlay = uiState.currentOverlay,
+                    applyTopOffset = false,
+                )
+            },
         )
 
         SnackbarHost(
@@ -399,6 +402,49 @@ private fun ImageTrailingActions(
     }
 }
 
+/**
+ * Measures the image top bar, loading indicator, and top feedback pill in a single layout pass
+ * so first frame, rotation, large-font growth, and exit reversals never suffer a stale offset.
+ */
+@Composable
+internal fun ImageChromeLayout(
+    loadingIsTopLine: Boolean,
+    topBar: @Composable () -> Unit,
+    loadingIndicator: @Composable () -> Unit,
+    topOverlay: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val safeTopInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top)
+    Layout(
+        contents = listOf(topBar, loadingIndicator, topOverlay),
+        modifier = modifier.fillMaxSize(),
+    ) { (topBarList, loadingList, overlayList), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val topBarPlaceable = topBarList.firstOrNull()?.measure(loose)
+        val topBarBottomPx = topBarPlaceable?.height ?: 0
+        val safeTopPx = safeTopInsets.getTop(this)
+        val barGapPx = MediaFeedbackTokens.BarGap.roundToPx()
+        val compactTopPx = MediaFeedbackTokens.CompactTopMargin.roundToPx()
+        val lineGapPx = 2.dp.roundToPx()
+        val loadingY = if (loadingIsTopLine) {
+            if (topBarBottomPx > 0) topBarBottomPx + lineGapPx else safeTopPx
+        } else {
+            0
+        }
+        val overlayY = if (topBarBottomPx > 0) topBarBottomPx + barGapPx else safeTopPx + compactTopPx
+        val loadingConstraints = if (loadingIsTopLine) loose else constraints
+        val loadingPlaceable = loadingList.firstOrNull()?.measure(loadingConstraints)
+        val overlayPlaceable = overlayList.firstOrNull()?.measure(loose)
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        layout(width, height) {
+            loadingPlaceable?.placeRelative(0, loadingY, zIndex = 0f)
+            topBarPlaceable?.let { it.placeRelative((width - it.width) / 2, 0, zIndex = 1f) }
+            overlayPlaceable?.let { it.placeRelative((width - it.width) / 2, overlayY, zIndex = 2f) }
+        }
+    }
+}
+
 @Composable
 internal fun ImageLoadingIndicator(
     hasThumbnail: Boolean,
@@ -406,38 +452,46 @@ internal fun ImageLoadingIndicator(
     controlsVisible: Boolean,
     topBarHeightPx: Int,
     modifier: Modifier = Modifier,
+    slotKey: ImageSlotKey? = null,
+    applyTopOffset: Boolean = true,
 ) {
-    val density = LocalDensity.current.density
-    val topOffset = if (controlsVisible && topBarHeightPx > 0) {
-        (topBarHeightPx / density.coerceAtLeast(0.01f)).dp + 2.dp
-    } else if (controlsVisible && topBarHeightPx < 0) {
-        ImageTopBarMinHeight + GlassTokens.gap + 2.dp
-    } else {
-        0.dp
-    }
     if (hasThumbnail || isDecodingFull) {
-        Box(
-            modifier = modifier
+        val indicatorModifier = Modifier
+            .fillMaxWidth()
+            .height(2.dp)
+            .testTag("image_loading_indicator")
+        val lineModifier = if (applyTopOffset) {
+            val density = LocalDensity.current.density
+            val topOffset = if (controlsVisible && topBarHeightPx > 0) {
+                (topBarHeightPx / density.coerceAtLeast(0.01f)).dp + 2.dp
+            } else if (controlsVisible && topBarHeightPx < 0) {
+                ImageTopBarMinHeight + GlassTokens.gap + 2.dp
+            } else {
+                0.dp
+            }
+            modifier
                 .fillMaxSize()
                 .windowInsetsPadding(
                     WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                ),
-            contentAlignment = Alignment.TopCenter,
-        ) {
+                )
+                .padding(top = topOffset)
+        } else {
+            modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+        }
+        Box(modifier = lineModifier, contentAlignment = Alignment.TopCenter) {
             LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = topOffset)
-                    .height(2.dp)
-                    .testTag("image_loading_indicator"),
+                modifier = indicatorModifier,
                 color = Color.White.copy(alpha = 0.72f),
                 trackColor = Color.White.copy(alpha = 0.16f),
             )
         }
         return
     }
-    var showSpinner by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+    var showSpinner by remember(slotKey) { mutableStateOf(false) }
+    LaunchedEffect(slotKey) {
+        showSpinner = false
         delay(IMAGE_LOADING_SPINNER_DELAY_MS)
         showSpinner = true
     }
@@ -490,39 +544,31 @@ internal fun ImageLoadFailedCard(
 }
 
 @Composable
-private fun ImageOverlayHost(
+internal fun ImageOverlayHost(
     overlay: ImageOverlay?,
     controlsVisible: Boolean = true,
     topBarHeightPx: Int = -1,
+    applyTopOffset: Boolean = true,
+    modifier: Modifier = Modifier,
 ) {
     // Keep the last overlay for the exit fade while animating only the pill surface itself.
-    var retained by remember { mutableStateOf<ImageOverlay?>(null) }
-    SideEffect { if (overlay != null) retained = overlay }
+    val retainedRef = remember { arrayOfNulls<ImageOverlay>(1) }
+    if (overlay != null) retainedRef[0] = overlay
+    val displayed = overlay ?: retainedRef[0]
+    val hostModifier = if (applyTopOffset) {
+        modifier.fillMaxSize().mediaTopFeedbackOffset(controlsVisible, topBarHeightPx)
+    } else {
+        modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .padding(horizontal = GlassTokens.gutter)
+    }
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .mediaTopFeedbackOffset(controlsVisible, topBarHeightPx),
+        modifier = hostModifier,
         contentAlignment = Alignment.TopCenter,
     ) {
         MediaTopFeedbackAnimated(visible = overlay != null) {
-            retained?.let { ImageOverlayPill(it) }
+            displayed?.let { ImageOverlayPill(it) }
         }
-    }
-}
-
-@Composable
-internal fun ImageOverlayView(
-    overlay: ImageOverlay,
-    controlsVisible: Boolean = true,
-    topBarHeightPx: Int = -1,
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .mediaTopFeedbackOffset(controlsVisible, topBarHeightPx),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        ImageOverlayPill(overlay)
     }
 }
 

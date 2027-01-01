@@ -398,15 +398,6 @@ internal fun PlayerScreen(
         uiState.loadFailure == null &&
         uiState.videoItem != null &&
         currentMediaId == uiState.videoItem?.id
-    var topBarHeightPx by remember { mutableIntStateOf(0) }
-    var bottomChromeHeightPx by remember { mutableIntStateOf(0) }
-    val showBottomChrome = chromeVisibility.showProgressZone || chromeVisibility.showControlRow
-    LaunchedEffect(chromeVisibility.showControlRow) {
-        if (!chromeVisibility.showControlRow) topBarHeightPx = 0
-    }
-    LaunchedEffect(showBottomChrome) {
-        if (!showBottomChrome) bottomChromeHeightPx = 0
-    }
     SideEffect {
         gestureView.interactionEnabled = canInteractWithGesture
     }
@@ -421,88 +412,85 @@ internal fun PlayerScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        PlayerTopChrome(
-            fileName = uiState.videoItem?.fileName?.substringBeforeLast(".") ?: "",
-            visible = chromeVisibility.showControlRow,
-            onExit = ::doExit,
-            onHeightChanged = { topBarHeightPx = it },
-        )
-
-        CompositionLocalProvider(LocalCancelScreenGesture provides {
-            gestureView.cancelActiveGesture(CancelReason.Superseded)
-        }) {
-            PlayerBottomChrome(
-                chromeVisibility = chromeVisibility,
-                durationMs = uiState.duration,
-                isPlaying = uiState.isPlaying,
-                onOpenSettings = { showSettingsPopup = true },
-                onBack10 = { seekBy(viewModel, exoPlayer, -10_000L) },
-                onForward10 = { seekBy(viewModel, exoPlayer, 10_000L) },
-                onRotate = viewModel::toggleFullscreen,
-                speedMenu = speedMenu,
-                onSpeedMenu = { speedMenu = it },
-                onPreviousVideo = if (index <= 0) null else { ->
-                    val prevId = viewModel.getPrevVideoId()
-                    if (prevId != null) {
-                        switchToVideo(prevId, PlayerOverlay.Previous)
-                    } else {
-                        viewModel.showOverlay(PlayerOverlay.NoPrevious)
-                    }
-                },
-                onNextVideo = if (index !in 0 until queue.lastIndex) null else { ->
-                    val nextId = viewModel.getNextVideoId()
-                    if (nextId != null) {
-                        switchToVideo(nextId, PlayerOverlay.Next)
-                    } else {
-                        viewModel.showOverlay(PlayerOverlay.NoNext)
-                    }
-                },
-                onTogglePlay = togglePlay,
-                onSeekBy = { seekBy(viewModel, exoPlayer, it) },
-                viewModel = viewModel,
-                exoPlayer = exoPlayer,
-                onHeightChanged = { bottomChromeHeightPx = it },
-            )
-        }
-
-        PlayerSettingsModalHost(
-            showSettingsPopup = showSettingsPopup,
-            isFullscreen = uiState.isFullscreen,
-            showControls = uiState.showControls,
-            videoId = uiState.videoItem?.id,
-            playbackSpeed = uiState.playbackSpeed,
-            autoHide = uiState.autoHideControls,
-            onAutoHide = viewModel::setAutoHideControls,
-            isTrashed = uiState.playbackRecord?.isTrashed == true,
-            errorSequence = uiState.error?.seq,
-            onDismiss = { showSettingsPopup = false },
-            onDirectionChange = { fullscreen ->
-                // Close the settings panel explicitly before switching mode/overlay —
-                // never rely on indirect state changes to dismiss it.
-                showSettingsPopup = false
-                viewModel.setFullscreen(fullscreen)
-                viewModel.showOverlay(
-                    PlayerOverlay.Orientation(
-                        if (fullscreen) OrientationMode.FULLSCREEN else OrientationMode.ROTATION
-                    )
-                )
-            },
-            onSpeedChange = viewModel::setPlaybackSpeed,
-            onToggleTrash = viewModel::toggleTrashed,
-            onTrashSucceeded = { completedId ->
-                pendingUndoId = completedId
-                pendingUndoTrigger++
-            },
-        )
-
-        PlayerFeedbackLayer(
+        PlayerScreenChromeLayout(
             overlayState = overlayState,
             rippleEvent = rippleEvent,
             snackbarHostState = snackbarHostState,
-            controlsVisible = chromeVisibility.showControlRow,
-            topBarHeightPx = topBarHeightPx,
-            bottomChromeVisible = showBottomChrome,
-            bottomChromeHeightPx = bottomChromeHeightPx,
+            topChrome = {
+                PlayerTopChrome(
+                    fileName = uiState.videoItem?.fileName?.substringBeforeLast(".") ?: "",
+                    visible = chromeVisibility.showControlRow,
+                    onExit = ::doExit,
+                )
+            },
+            bottomChrome = {
+                CompositionLocalProvider(LocalCancelScreenGesture provides {
+                    gestureView.cancelActiveGesture(CancelReason.Superseded)
+                }) {
+                    PlayerBottomChrome(
+                        chromeVisibility = chromeVisibility,
+                        durationMs = uiState.duration,
+                        isPlaying = uiState.isPlaying,
+                        onOpenSettings = { showSettingsPopup = true },
+                        onBack10 = { seekBy(viewModel, exoPlayer, -10_000L) },
+                        onForward10 = { seekBy(viewModel, exoPlayer, 10_000L) },
+                        onRotate = viewModel::toggleFullscreen,
+                        speedMenu = speedMenu,
+                        onSpeedMenu = { speedMenu = it },
+                        onPreviousVideo = if (index <= 0) null else { ->
+                            val prevId = viewModel.getPrevVideoId()
+                            if (prevId != null) {
+                                switchToVideo(prevId, PlayerOverlay.Previous)
+                            } else {
+                                viewModel.showOverlay(PlayerOverlay.NoPrevious)
+                            }
+                        },
+                        onNextVideo = if (index !in 0 until queue.lastIndex) null else { ->
+                            val nextId = viewModel.getNextVideoId()
+                            if (nextId != null) {
+                                switchToVideo(nextId, PlayerOverlay.Next)
+                            } else {
+                                viewModel.showOverlay(PlayerOverlay.NoNext)
+                            }
+                        },
+                        onTogglePlay = togglePlay,
+                        onSeekBy = { seekBy(viewModel, exoPlayer, it) },
+                        viewModel = viewModel,
+                        exoPlayer = exoPlayer,
+                    )
+                }
+            },
+            settingsModal = {
+                PlayerSettingsModalHost(
+                    showSettingsPopup = showSettingsPopup,
+                    isFullscreen = uiState.isFullscreen,
+                    showControls = uiState.showControls,
+                    videoId = uiState.videoItem?.id,
+                    playbackSpeed = uiState.playbackSpeed,
+                    autoHide = uiState.autoHideControls,
+                    onAutoHide = viewModel::setAutoHideControls,
+                    isTrashed = uiState.playbackRecord?.isTrashed == true,
+                    errorSequence = uiState.error?.seq,
+                    onDismiss = { showSettingsPopup = false },
+                    onDirectionChange = { fullscreen ->
+                        // Close the settings panel explicitly before switching mode/overlay —
+                        // never rely on indirect state changes to dismiss it.
+                        showSettingsPopup = false
+                        viewModel.setFullscreen(fullscreen)
+                        viewModel.showOverlay(
+                            PlayerOverlay.Orientation(
+                                if (fullscreen) OrientationMode.FULLSCREEN else OrientationMode.ROTATION
+                            )
+                        )
+                    },
+                    onSpeedChange = viewModel::setPlaybackSpeed,
+                    onToggleTrash = viewModel::toggleTrashed,
+                    onTrashSucceeded = { completedId ->
+                        pendingUndoId = completedId
+                        pendingUndoTrigger++
+                    },
+                )
+            },
         )
 
         uiState.loadFailure?.let { failedId ->

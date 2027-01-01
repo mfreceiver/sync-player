@@ -9,27 +9,71 @@ class MediaFeedbackPillTest {
 
     @Test
     fun `resolveMediaFeedbackAlpha returns translucent fill by default and opaque when reduced`() {
-        assertEquals(MediaFeedbackTokens.FillAlpha, MediaFeedbackTokens.resolveMediaFeedbackAlpha(false), 0.0001f)
-        assertEquals(MediaFeedbackTokens.SolidAlpha, MediaFeedbackTokens.resolveMediaFeedbackAlpha(true), 0.0001f)
+        assertEquals(0.64f, MediaFeedbackTokens.resolveMediaFeedbackAlpha(false), 0.0001f)
+        assertEquals(1.0f, MediaFeedbackTokens.resolveMediaFeedbackAlpha(true), 0.0001f)
     }
 
     @Test
     fun `resolveTopFeedbackOffset handles hidden, measured, zero, and legacy sentinel heights`() {
         assertEquals(
-            MediaFeedbackTokens.CompactTopMargin,
+            12.dp,
             MediaFeedbackTokens.resolveTopFeedbackOffset(controlsVisible = false, topBarHeightPx = 160, density = 2f),
         )
         assertEquals(
-            90.dp + MediaFeedbackTokens.BarGap,
+            98.dp,
             MediaFeedbackTokens.resolveTopFeedbackOffset(controlsVisible = true, topBarHeightPx = 180, density = 2f),
         )
         assertEquals(
-            MediaFeedbackTokens.CompactTopMargin,
+            12.dp,
             MediaFeedbackTokens.resolveTopFeedbackOffset(controlsVisible = true, topBarHeightPx = 0, density = 2f),
         )
         assertEquals(
-            MediaFeedbackTokens.FallbackTopBarClearance + MediaFeedbackTokens.BarGap,
+            64.dp,
             MediaFeedbackTokens.resolveTopFeedbackOffset(controlsVisible = true, topBarHeightPx = -1, density = 2f),
+        )
+    }
+
+    @Test
+    fun `resolvePlayerSnackbarBottomOffsetPx avoids chrome, minimized line, and nav bar without double counting`() {
+        assertEquals(
+            216,
+            resolvePlayerSnackbarBottomOffsetPx(
+                bottomChromeHeightPx = 200,
+                hasMinimizedProgress = false,
+                navBottomPx = 60,
+                minProgressLinePx = 2,
+                barGapPx = 16,
+            ),
+        )
+        assertEquals(
+            76,
+            resolvePlayerSnackbarBottomOffsetPx(
+                bottomChromeHeightPx = 0,
+                hasMinimizedProgress = true,
+                navBottomPx = 60,
+                minProgressLinePx = 2,
+                barGapPx = 16,
+            ),
+        )
+        assertEquals(
+            18,
+            resolvePlayerSnackbarBottomOffsetPx(
+                bottomChromeHeightPx = 0,
+                hasMinimizedProgress = true,
+                navBottomPx = 0,
+                minProgressLinePx = 2,
+                barGapPx = 16,
+            ),
+        )
+        assertEquals(
+            76,
+            resolvePlayerSnackbarBottomOffsetPx(
+                bottomChromeHeightPx = 40,
+                hasMinimizedProgress = false,
+                navBottomPx = 60,
+                minProgressLinePx = 2,
+                barGapPx = 16,
+            ),
         )
     }
 
