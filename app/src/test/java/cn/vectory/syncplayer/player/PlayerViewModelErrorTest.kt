@@ -17,6 +17,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -62,6 +63,13 @@ class PlayerViewModelErrorTest {
         playbackUndo = playbackUndo,
         ioDispatcher = ioTestDispatcher,
     )
+
+    @Test
+    fun `player ErrorEvent aliases the shared event`() {
+        val shared: cn.vectory.syncplayer.ui.state.ErrorEvent = ErrorEvent("mapped", 1L)
+        val playerEvent: ErrorEvent = shared
+        assertEquals(shared, playerEvent)
+    }
 
     @Test
     fun `onPlayerError sets flag and does not accept a message`() {

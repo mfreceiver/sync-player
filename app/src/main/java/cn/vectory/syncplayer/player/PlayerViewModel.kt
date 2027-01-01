@@ -16,24 +16,30 @@ import cn.vectory.syncplayer.data.repository.UserPreferencesRepository
 import cn.vectory.syncplayer.data.repository.VideoRepository
 import cn.vectory.syncplayer.domain.coroutines.IoDispatcher
 import cn.vectory.syncplayer.data.model.OrientationPreference
+import cn.vectory.syncplayer.playback.actions.MediaActionGuard
+import cn.vectory.syncplayer.playback.actions.RefreshTicket
+import cn.vectory.syncplayer.playback.queue.MediaQueueSnapshot
+import cn.vectory.syncplayer.playback.queue.QueueDirection
+import cn.vectory.syncplayer.playback.queue.parseSavedQueueIds
+import cn.vectory.syncplayer.playback.session.MediaRequestGate
+import cn.vectory.syncplayer.playback.session.MediaRequestKey
+import cn.vectory.syncplayer.ui.state.ErrorEventPublisher
+import cn.vectory.syncplayer.ui.state.TransientFeedback
 import cn.vectory.syncplayer.playback.queue.SAVED_VIDEO_IDS_KEY
 import cn.vectory.syncplayer.playback.queue.VideoQueue
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import kotlin.math.roundToInt
 
@@ -57,7 +63,7 @@ enum class OrientationMode {
     ROTATION,
 }
 
-data class ErrorEvent(val message: String, val seq: Long)
+typealias ErrorEvent = cn.vectory.syncplayer.ui.state.ErrorEvent
 
 data class PlayerUiState(
     val videoItem: VideoItemEntity? = null,
@@ -248,38 +254,27 @@ class PlayerViewModel @Inject constructor(
     private val _overlayState = MutableStateFlow(PlayerOverlayUiState())
     val overlayState: StateFlow<PlayerOverlayUiState> = _overlayState.asStateFlow()
 
-    private val errorSeq = AtomicLong(0L)
-
-    /**
-     * Adapter required by [UndoDeleteUseCase]'s existing String-based error callback API.
-     * The use case assigns to [MutableStateFlow.value]; intercept that assignment so identical
-     * consecutive messages still become distinct [ErrorEvent]s rather than being conflated by
-     * the String state flow.
-     */
-    private val undoDeleteErrorState = MutableStateFlow<String?>(null)
-    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
-    private val undoDeleteErrorFlow = object : MutableStateFlow<String?> by undoDeleteErrorState {
-        override var value: String?
-            get() = undoDeleteErrorState.value
-            set(value) {
-                undoDeleteErrorState.value = value
-                value?.let(::showError)
-            }
-    }
+    private val errors = ErrorEventPublisher { event -> _uiState.update { it.copy(error = event) } }
 
     /** Clear the player error after the UI has shown it. */
-    fun clearError(expectedSeq: Long? = null) {
-        // AND-068: seq-guarded clear — see BrowserViewModel.clearError.
-        _uiState.update { s ->
-            if (expectedSeq == null || s.error?.seq == expectedSeq) s.copy(error = null) else s
+    fun clearError(expectedSeq: Long? = null) = errors.clear(expectedSeq)
+
+    /** Publish an already-mapped user-facing error as a distinct, one-shot UI event. */
+    fun showError(message: String) = errors.show(message)
+
+    private var queue = MediaQueueSnapshot.empty()
+    private val gate = MediaRequestGate()
+    private val actionGuard = MediaActionGuard()
+    private var clearSpeedWithFeedback = false
+    private val feedback = TransientFeedback<PlayerOverlay>(viewModelScope) { overlay ->
+        _overlayState.update {
+            it.copy(overlay = overlay, speedMultiplier = if (clearSpeedWithFeedback) null else it.speedMultiplier)
         }
     }
 
-    /** Publish an already-mapped user-facing error as a distinct, one-shot UI event. */
-    fun showError(message: String) {
-        _uiState.update {
-            it.copy(error = ErrorEvent(message, errorSeq.incrementAndGet()))
-        }
+    private fun updateQueue(ids: List<Long>) {
+        queue = queue.updated(ids)
+        _allVideoIds.value = queue.ids
     }
 
     private val _allVideoIds = MutableStateFlow<List<Long>>(emptyList())
@@ -293,8 +288,6 @@ class PlayerViewModel @Inject constructor(
 
     private val _orientationPreference = MutableStateFlow<OrientationPreference?>(null)
     val orientationPreference = _orientationPreference.asStateFlow()
-
-    private var overlayHideJob: Job? = null
 
     init {
         loadFolderVideoIds()
@@ -328,7 +321,7 @@ class PlayerViewModel @Inject constructor(
         val anchorId = savedStateHandle.get<Long>("videoItemId") ?: 0L
         val queueIds = videoQueue.consumeIds(anchorId)
         if (queueIds.isNotEmpty()) {
-            _allVideoIds.value = queueIds
+            updateQueue(queueIds)
             return
         }
         // Observe SavedStateHandle reactively so a later nav update to
@@ -336,18 +329,14 @@ class PlayerViewModel @Inject constructor(
         // fresh PlayerScreen instance.
         viewModelScope.launch {
             savedVideoIdsFlow.collect { idsStr ->
-                val ids = idsStr
-                    ?.takeIf { it.isNotBlank() }
-                    ?.split(",")
-                    ?.mapNotNull { it.trim().toLongOrNull() }
-                    ?: emptyList()
+                val ids = parseSavedQueueIds(idsStr)
                 if (ids.isNotEmpty()) {
-                    _allVideoIds.value = ids
+                    updateQueue(ids)
                 } else if (_allVideoIds.value.isEmpty()) {
                     // DB fallback only while we still have nothing to show;
                     // later non-empty SavedStateHandle emissions still win.
                     try {
-                        _allVideoIds.value = videoRepository.getAllIdsSorted()
+                        updateQueue(videoRepository.getAllIdsSorted())
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -357,10 +346,6 @@ class PlayerViewModel @Inject constructor(
             }
         }
     }
-
-    // BUG-015: load request generation — a stale request resuming after ANY
-    // suspension point must never overwrite a newer request's committed state.
-    private val loadGeneration = AtomicLong(0L)
 
     data class PendingRestore(
         val videoId: Long,
@@ -388,7 +373,8 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun loadVideo(videoItemId: Long) {
-        val generation = loadGeneration.incrementAndGet()   // 发起即占代
+        val request = gate.begin(videoItemId)
+        val generation = request.generation
         _uiState.update { it.copy(loadFailure = null, isLoadingVideo = true) }
         val isSameVideo = (videoItemId == _uiState.value.videoItem?.id && _uiState.value.videoItem != null)
 
@@ -405,38 +391,22 @@ class PlayerViewModel @Inject constructor(
                 // A request whose body only starts after a newer request was issued is
                 // already stale — its commit would be dropped at the guard below, and its
                 // start-of-run flag clear could erase a terminal the newer request owns.
-                if (generation != loadGeneration.get()) {
-                    if (inFlightSwitchGeneration == generation) {
-                        inFlightSwitchGeneration = null
-                    }
+                if (!gate.isCurrent(request)) {
+                    clearSwitchIfOwned(generation)
                     return@launch
                 }
                 _uiState.update { it.copy(queueExhausted = false) }   // 每次加载先清终态
-                var candidateId = videoItemId
-                var video = videoRepository.getById(candidateId)
-                // BUG-019: the queue snapshot may reference ids that background sync has since
-                // deleted — skip forward to the next id that still exists; on exhaustion publish
-                // a structured terminal so the UI exits exactly like normal EOF.
-                val ids = _allVideoIds.value
-                var idx = ids.indexOf(candidateId)
-                while (video == null && idx in 0 until ids.size - 1) {
-                    candidateId = ids[++idx]
-                    video = videoRepository.getById(candidateId)
-                }
+                val video = findAvailableVideo(request)
+                if (!gate.isCurrent(request)) return@launch
                 if (video != null) {
                     val record = playbackRepository.getByVideoId(video.id)
-                    if (generation != loadGeneration.get()) {
-                        if (inFlightSwitchGeneration == generation) {
-                            inFlightSwitchGeneration = null
-                        }
+                    if (!gate.isCurrent(request)) {
+                        clearSwitchIfOwned(generation)
                         return@launch   // BUG-015: 旧代次迟到，丢弃
                     }
 
                     // R3: Clear any switch gate <= current committing generation
-                    val gate = inFlightSwitchGeneration
-                    if (gate != null && gate <= generation) {
-                        inFlightSwitchGeneration = null
-                    }
+                    clearSwitchThrough(generation)
 
                     // N1 / AND-039 / R4: determine restore target strictly:
                     // - Recreation of same video: restored via live position (level 2 of consumeRestorePosition)
@@ -460,18 +430,9 @@ class PlayerViewModel @Inject constructor(
                     ) }
                     _progressScrubState.value = ProgressScrubUiState()
                     _gestureSeekState.value = GestureSeekUiState()
-                    _overlayState.value = PlayerOverlayUiState()
+                    _overlayState.update { it.copy(speedMultiplier = null) }
                 } else {
-                    if (generation != loadGeneration.get()) {
-                        if (inFlightSwitchGeneration == generation) {
-                            inFlightSwitchGeneration = null
-                        }
-                        return@launch   // BUG-015：耗尽发布同样受代次门控
-                    }
-                    val gate = inFlightSwitchGeneration
-                    if (gate != null && gate <= generation) {
-                        inFlightSwitchGeneration = null
-                    }
+                    clearSwitchThrough(generation)
                     // Queue exhausted (or id not in queue at all) — keep the current video and
                     // publish the structured terminal; the UI consumes it and exits. No
                     // ErrorEvent (this is normal EOF, not an error) and no Context-derived copy
@@ -482,23 +443,37 @@ class PlayerViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val gate = inFlightSwitchGeneration
-                if (gate != null && gate <= generation) {
-                    inFlightSwitchGeneration = null
-                }
-                if (generation == loadGeneration.get()) {
+                clearSwitchThrough(generation)
+                if (gate.isCurrent(request)) {
                     _uiState.update { it.copy(loadFailure = videoItemId, isLoadingVideo = false) }
                 }
                 Log.e(TAG, "Failed to load video: ${safeErrorDetail(e)}")
             } finally {
-                if (loadGeneration.get() == generation) {
-                    val gate = inFlightSwitchGeneration
-                    if (gate != null && gate <= generation) {
-                        inFlightSwitchGeneration = null
-                    }
+                if (gate.isCurrent(request)) {
+                    clearSwitchThrough(generation)
                 }
             }
         }
+    }
+
+    private fun clearSwitchIfOwned(generation: Long) {
+        if (inFlightSwitchGeneration == generation) inFlightSwitchGeneration = null
+    }
+
+    private fun clearSwitchThrough(generation: Long) {
+        val current = inFlightSwitchGeneration
+        if (current != null && current <= generation) inFlightSwitchGeneration = null
+    }
+
+    private suspend fun findAvailableVideo(request: MediaRequestKey): VideoItemEntity? {
+        var video = videoRepository.getById(request.mediaId)
+        if (!gate.isCurrent(request)) return null
+        val snapshot = queue
+        var index = snapshot.neighbors(request.mediaId).index
+        while (gate.isCurrent(request) && video == null && index >= 0 && index < snapshot.ids.lastIndex) {
+            video = videoRepository.getById(snapshot.ids[++index])
+        }
+        return video.takeIf { gate.isCurrent(request) }
     }
 
     fun updatePlaybackProgress(position: Long, duration: Long, videoId: Long? = null) {
@@ -527,55 +502,52 @@ class PlayerViewModel @Inject constructor(
         progressSaveChannel.trySend(PendingProgressSave(targetId, position, duration))
     }
 
-    private val trashTogglesInFlight = mutableSetOf<Long>()
-    private val trashRefreshGeneration = AtomicLong(0L)
-
     /** Returns whether the captured video's toggle was accepted. */
     fun toggleTrashed(onSuccess: (Long) -> Unit = {}): Boolean {
         val videoId = _uiState.value.videoItem?.id ?: return false
-        if (!trashTogglesInFlight.add(videoId)) return false
+        if (!actionGuard.tryBegin(videoId)) return false
+        val capturedGeneration = gate.current?.generation ?: 0L
         viewModelScope.launch {
             try {
                 coroutineScope {
-                    playbackUndo.performTrashToggleNoGuard(videoId, this, undoDeleteErrorFlow) {
-                        val generation = trashRefreshGeneration.incrementAndGet()
-                        viewModelScope.launch { refreshTrashRecord(videoId, generation) }
+                    playbackUndo.performTrashToggleNoGuard(videoId, this, errors.legacyFlow) {
+                        if (gate.current?.generation == capturedGeneration) {
+                            val ticket = actionGuard.nextRefresh(videoId, capturedGeneration)
+                            viewModelScope.launch { refreshTrashRecord(ticket) }
+                        }
                         onSuccess(videoId)
                     }
                 }
             } finally {
-                trashTogglesInFlight.remove(videoId)
+                actionGuard.finish(videoId)
             }
         }
         return true
     }
 
-    private suspend fun refreshTrashRecord(videoId: Long, generation: Long) {
+    private suspend fun refreshTrashRecord(ticket: RefreshTicket) {
         try {
-            val loadAtStart = loadGeneration.get()
-            val record = playbackRepository.getByVideoId(videoId)
+            val record = playbackRepository.getByVideoId(ticket.mediaId)
             _uiState.update { state ->
-                if (state.videoItem?.id == videoId && trashRefreshGeneration.get() == generation &&
-                    loadGeneration.get() == loadAtStart
-                ) {
-                    state.copy(playbackRecord = record)
-                } else {
-                    state
-                }
+                if (state.videoItem?.id == ticket.mediaId &&
+                    gate.current?.generation == ticket.loadGeneration && actionGuard.isLatest(ticket)
+                ) state.copy(playbackRecord = record) else state
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Failed to refresh playback record after trash operation: ${safeErrorDetail(e)}")
+        } finally {
+            actionGuard.retire(ticket)
         }
     }
 
     suspend fun undoDelete(expectedId: Long? = null): UndoResult {
-        val videoId = expectedId ?: _uiState.value.videoItem?.id
+        val targetId = expectedId ?: _uiState.value.videoItem?.id
+        val capturedGeneration = gate.current?.generation ?: 0L
         val result = playbackUndo.undo(expectedId)
-        if (result == UndoResult.Success && videoId != null) {
-            val generation = trashRefreshGeneration.incrementAndGet()
-            refreshTrashRecord(videoId, generation)
+        if (result == UndoResult.Success && targetId != null && gate.current?.generation == capturedGeneration) {
+            refreshTrashRecord(actionGuard.nextRefresh(targetId, capturedGeneration))
         }
         return result
     }
@@ -639,19 +611,11 @@ class PlayerViewModel @Inject constructor(
         return ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 
-    fun getPrevVideoId(): Long? {
-        val ids = _allVideoIds.value
-        val currentId = _uiState.value.videoItem?.id ?: return null
-        val idx = ids.indexOf(currentId)
-        return if (idx > 0) ids[idx - 1] else null
-    }
+    fun getPrevVideoId(): Long? =
+        _uiState.value.videoItem?.id?.let { queue.adjacent(it, QueueDirection.Previous) }
 
-    fun getNextVideoId(): Long? {
-        val ids = _allVideoIds.value
-        val currentId = _uiState.value.videoItem?.id ?: return null
-        val idx = ids.indexOf(currentId)
-        return if (idx >= 0 && idx < ids.size - 1) ids[idx + 1] else null
-    }
+    fun getNextVideoId(): Long? =
+        _uiState.value.videoItem?.id?.let { queue.adjacent(it, QueueDirection.Next) }
 
     fun currentExitMediaId(fallbackId: Long): Long = uiState.value.videoItem?.id ?: fallbackId
 
@@ -685,17 +649,16 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun showOverlay(overlay: PlayerOverlay) {
-        _overlayState.update { it.copy(overlay = overlay) }
-        overlayHideJob?.cancel()
-        overlayHideJob = viewModelScope.launch {
-            delay(750L)
-            _overlayState.update { it.copy(overlay = null) }
-        }
+        feedback.show(overlay)
     }
 
     fun hideOverlay() {
-        overlayHideJob?.cancel()
-        _overlayState.update { it.copy(overlay = null, speedMultiplier = null) }
+        clearSpeedWithFeedback = true
+        try {
+            feedback.clear()
+        } finally {
+            clearSpeedWithFeedback = false
+        }
     }
 
     fun setSpeedOverlay(multiplier: Float?) {

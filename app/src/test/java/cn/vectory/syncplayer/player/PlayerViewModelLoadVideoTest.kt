@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -84,6 +85,40 @@ class PlayerViewModelLoadVideoTest {
         playbackUndo = playbackUndo,
         ioDispatcher = ioTestDispatcher,
     )
+
+    @Test
+    fun `successful load preserves ordinary overlay until its timer expires`() = runTest {
+        val vm = createVm()
+        coEvery { videoRepository.getById(1L) } returns videoEntity(1L)
+        coEvery { playbackRepository.getByVideoId(1L) } returns null
+        vm.showOverlay(PlayerOverlay.Next)
+        vm.setSpeedOverlay(2f)
+        vm.loadVideo(1L)
+        runCurrent()
+        assertEquals(PlayerOverlay.Next, vm.overlayState.value.overlay)
+        assertNull(vm.overlayState.value.speedMultiplier)
+        advanceTimeBy(750L)
+        runCurrent()
+        assertNull(vm.overlayState.value.overlay)
+    }
+
+    @Test
+    fun `superseded missing lookup does not query the next queue entry`() = runTest {
+        every { videoQueue.consumeIds(any()) } returns listOf(1L, 2L)
+        val vm = createVm()
+        val pending = CompletableDeferred<VideoItemEntity?>()
+        coEvery { videoRepository.getById(1L) } coAnswers { pending.await() }
+        coEvery { videoRepository.getById(3L) } returns videoEntity(3L)
+        coEvery { playbackRepository.getByVideoId(3L) } returns null
+        vm.loadVideo(1L)
+        runCurrent()
+        vm.loadVideo(3L)
+        runCurrent()
+        pending.complete(null)
+        runCurrent()
+        coVerify(exactly = 0) { videoRepository.getById(2L) }
+        assertEquals(3L, vm.uiState.value.videoItem?.id)
+    }
 
     // ------------------------------------------------------------------
     // BUG-015: load generation guard — a stale request resuming after ANY

@@ -16,6 +16,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -299,6 +300,53 @@ class PlayerViewModelToggleTest {
         advanceUntilIdle()
         vm.undoDelete(100L)
         assertEquals(200L, vm.uiState.value.playbackRecord?.videoItemId)
+    }
+
+    @Test
+    fun `delayed undo cannot refresh a reloaded video`() = runTest {
+        val vm = createVm()
+        coEvery { videoRepository.getById(any()) } coAnswers { videoEntity(firstArg()) }
+        coEvery { playbackRepository.getByVideoId(any()) } coAnswers { playbackRecord(firstArg(), false) }
+        val pending = CompletableDeferred<UndoResult>()
+        coEvery { playbackUndo.undo(null) } coAnswers { pending.await() }
+        vm.loadVideo(100L)
+        runCurrent()
+        val undo = async { vm.undoDelete() }
+        runCurrent()
+        vm.loadVideo(200L)
+        runCurrent()
+        vm.loadVideo(100L)
+        runCurrent()
+        pending.complete(UndoResult.Success)
+        undo.await()
+        coVerify(exactly = 2) { playbackRepository.getByVideoId(100L) }
+        assertEquals(false, vm.uiState.value.playbackRecord?.isTrashed)
+    }
+
+    @Test
+    fun `old video callback cannot invalidate current video refresh`() = runTest {
+        val vm = createVm()
+        coEvery { videoRepository.getById(any()) } coAnswers { videoEntity(firstArg()) }
+        coEvery { playbackRepository.getByVideoId(any()) } coAnswers { playbackRecord(firstArg(), false) }
+        val callbacks = mutableListOf<() -> Unit>()
+        every { playbackUndo.performTrashToggleNoGuard(any(), any(), any(), capture(callbacks)) } returns Unit
+        vm.loadVideo(100L)
+        runCurrent()
+        vm.toggleTrashed()
+        runCurrent()
+        vm.loadVideo(200L)
+        runCurrent()
+        vm.toggleTrashed()
+        runCurrent()
+        val read = CompletableDeferred<PlaybackRecordEntity>()
+        coEvery { playbackRepository.getByVideoId(200L) } coAnswers { read.await() }
+        callbacks[1]()
+        runCurrent()
+        callbacks[0]()
+        runCurrent()
+        read.complete(playbackRecord(200L, true))
+        runCurrent()
+        assertEquals(true, vm.uiState.value.playbackRecord?.isTrashed)
     }
 
     @Test
