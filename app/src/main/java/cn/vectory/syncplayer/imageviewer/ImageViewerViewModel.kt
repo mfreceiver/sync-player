@@ -6,6 +6,13 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cn.vectory.syncplayer.ui.state.ErrorEvent
+import cn.vectory.syncplayer.ui.state.ErrorEventPublisher
+import cn.vectory.syncplayer.ui.state.TransientFeedback
+import cn.vectory.syncplayer.playback.queue.MediaQueueSnapshot
+import cn.vectory.syncplayer.playback.queue.QueueDirection
+import cn.vectory.syncplayer.playback.queue.parseSavedQueueIds
+import cn.vectory.syncplayer.playback.session.MediaRequestGate
+import cn.vectory.syncplayer.playback.session.MediaRequestKey
 import cn.vectory.syncplayer.playback.actions.PlaybackUndo
 import cn.vectory.syncplayer.playback.actions.UndoResult
 import cn.vectory.syncplayer.domain.sync.safeErrorDetail
@@ -21,10 +28,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,7 +36,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
 sealed class ImageOverlay {
@@ -79,136 +82,232 @@ class ImageViewerViewModel @Inject constructor(
     private val savedImageIdsFlow: StateFlow<String?> =
         savedStateHandle.getStateFlow(SAVED_IMAGE_IDS_KEY, null)
 
-    private val errorSeq = AtomicLong(0L)
+    private val errors = ErrorEventPublisher()
+    val imageError: StateFlow<ErrorEvent?> = errors.events
 
-    /** Error flow for undo/delete operations — surfaced via Snackbar in the UI. */
-    private val _imageErrorFlow = MutableStateFlow<ErrorEvent?>(null)
+    fun showError(message: String) = errors.show(message)
+    fun clearError(expectedSeq: Long? = null) = errors.clear(expectedSeq)
 
-    /** Read-only view of [_imageErrorFlow] for the UI to collect. */
-    val imageError: StateFlow<ErrorEvent?> = _imageErrorFlow.asStateFlow()
-
-    /** Surface an error event with an incremented sequence number (AND-030). */
-    fun showError(message: String) {
-        _imageErrorFlow.update { ErrorEvent(message, errorSeq.incrementAndGet()) }
+    private val feedback = TransientFeedback<ImageOverlay>(viewModelScope) { overlay ->
+        _uiState.update { it.copy(currentOverlay = overlay) }
     }
-
-    /** Clear the image error after the UI has shown it. */
-    fun clearError(expectedSeq: Long? = null) {
-        // AND-068: seq-guarded clear — see BrowserViewModel.clearError.
-        _imageErrorFlow.update { if (expectedSeq == null || it?.seq == expectedSeq) null else it }
-    }
-
-    /**
-     * Adapter required by [UndoDeleteUseCase]'s existing String-based error callback API.
-     * The use case assigns to [MutableStateFlow.value]; intercept that assignment so identical
-     * consecutive messages still become distinct [ErrorEvent]s rather than being conflated by
-     * the String state flow.
-     */
-    private val undoDeleteErrorState = MutableStateFlow<String?>(null)
-    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
-    private val undoDeleteErrorFlow = object : MutableStateFlow<String?> by undoDeleteErrorState {
-        override var value: String?
-            get() = undoDeleteErrorState.value
-            set(value) {
-                undoDeleteErrorState.value = value
-                value?.let(::showError)
-            }
-    }
-
-    private var overlayHideJob: Job? = null
+    private val gate = MediaRequestGate()
+    private var queue = MediaQueueSnapshot.empty()
+    private var slotGeneration = 0L
+    private var decodeRevision = 0L
+    private val thumbnails = mutableMapOf<ImageSlotKey, Pair<ViewerDecodeKey, Boolean>>()
+    private var completedVisit = false
+    private val _window = MutableStateFlow<ViewerWindow?>(null)
+    internal val window: StateFlow<ViewerWindow?> = _window.asStateFlow()
 
     init {
         loadImageIds()
     }
 
     private fun loadImageIds() {
-        // AND-071: anchored consume — see PlayerViewModel.loadFolderVideoIds.
         val anchorId = savedStateHandle.get<Long>("imageItemId") ?: 0L
         val queueIds = imageQueue.consumeIds(anchorId)
         if (queueIds.isNotEmpty()) {
-            _allImageIds.value = queueIds
+            updateQueue(queueIds)
             return
         }
         viewModelScope.launch {
-            savedImageIdsFlow.collect { idsStr ->
-                val ids = idsStr
-                    ?.takeIf { it.isNotBlank() }
-                    ?.split(",")
-                    ?.mapNotNull { it.trim().toLongOrNull() }
-                    ?: emptyList()
-                if (ids.isNotEmpty()) {
-                    _allImageIds.value = ids
-                }
+            savedImageIdsFlow.collect { raw ->
+                val ids = parseSavedQueueIds(raw)
+                if (ids.isNotEmpty()) updateQueue(ids)
             }
         }
     }
 
-    // BUG-015 pattern: load request generation — a stale request resuming after ANY
-    // suspension point must never overwrite a newer request's committed state.
-    private val loadGeneration = AtomicLong(0L)
+    private fun updateQueue(ids: List<Long>) {
+        val updated = queue.updated(ids)
+        if (updated === queue) return
+        queue = updated
+        _allImageIds.value = queue.ids
+        val current = _window.value?.current ?: return
+        val neighbors = queue.neighbors(current.key.imageId)
+        val previous = neighbors.previousId?.let(::newSlot)
+        val next = neighbors.nextId?.let(::newSlot)
+        _window.value = ViewerWindow(queue.revision, previous, current, next)
+        pruneThumbnails()
+        previous?.let(::loadMetadata)
+        next?.let(::loadMetadata)
+    }
+
+    private fun pruneThumbnails() {
+        val keys = _window.value?.allSlots()?.map { it.key }?.toSet().orEmpty()
+        thumbnails.keys.retainAll(keys)
+    }
+
+    private fun newSlot(id: Long): ImageSlot = ImageSlot(
+        ImageSlotKey(id, ++slotGeneration), null, MetadataState.Loading,
+        DecodeState.Empty, null, null,
+    )
 
     fun loadImage(imageItemId: Long) {
-        val request = ImageLoadRequest(imageItemId, loadGeneration.incrementAndGet())
+        val request = gate.begin(imageItemId)
+        completedVisit = false
+        thumbnails.clear()
+        val neighbors = queue.neighbors(imageItemId)
+        val previous = neighbors.previousId?.let(::newSlot)
+        val current = newSlot(imageItemId)
+        val next = neighbors.nextId?.let(::newSlot)
+        _window.value = ViewerWindow(queue.revision, previous, current, next)
+        projectCurrent(request, clearRecord = true)
+        loadMetadata(current)
+        previous?.let(::loadMetadata)
+        next?.let(::loadMetadata)
+        loadRecord(request)
+    }
+
+    private fun projectCurrent(request: MediaRequestKey? = gate.current, clearRecord: Boolean = false) {
+        val current = _window.value?.current ?: return
+        val status = when {
+            current.metadata == MetadataState.Failed || current.decode == DecodeState.Failed -> ImageLoadStatus.FAILED
+            current.decode == DecodeState.Ready -> ImageLoadStatus.READY
+            else -> ImageLoadStatus.LOADING
+        }
         _uiState.update {
             it.copy(
-                currentImage = null,
-                playbackRecord = null,
-                loadRequest = request,
-                loadStatus = ImageLoadStatus.LOADING,
+                currentImage = current.entity,
+                playbackRecord = if (clearRecord) null else it.playbackRecord,
+                loadRequest = request?.let { key -> ImageLoadRequest(key.mediaId, key.generation) },
+                loadStatus = status,
             )
         }
+    }
+
+    private fun updateSlot(key: ImageSlotKey, change: (ImageSlot) -> ImageSlot): Boolean {
+        val old = _window.value ?: return false
+        val updated = when (key) {
+            old.current.key -> old.copy(current = change(old.current))
+            old.previous?.key -> old.copy(previous = change(requireNotNull(old.previous)))
+            old.next?.key -> old.copy(next = change(requireNotNull(old.next)))
+            else -> return false
+        }
+        _window.value = updated
+        if (updated.current.key == key) projectCurrent()
+        return true
+    }
+
+    private fun loadMetadata(slot: ImageSlot) {
         viewModelScope.launch {
             try {
-                if (_uiState.value.loadRequest != request) return@launch
-                val image = videoRepository.getById(imageItemId)
-                if (image != null) {
-                    val record = playbackRepository.getByVideoId(image.id)
-                    if (_uiState.value.loadRequest != request) return@launch
-                    _uiState.update { it.copy(
-                        currentImage = image,
-                        playbackRecord = record,
-                        currentOverlay = null
-                    ) }
-                    markCompleted(image.id)
-                } else {
-                    completeImageLoad(request, success = false)
+                val image = videoRepository.getById(slot.key.imageId)
+                updateSlot(slot.key) {
+                    if (image == null) it.copy(metadata = MetadataState.Failed, decode = DecodeState.Failed)
+                    else it.copy(entity = image, metadata = MetadataState.Ready)
                 }
+                maybeMarkCompleted()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to load image: ${safeErrorDetail(e)}")
-                completeImageLoad(request, success = false)
+                updateSlot(slot.key) { it.copy(metadata = MetadataState.Failed, decode = DecodeState.Failed) }
             }
         }
     }
 
-    fun completeImageLoad(request: ImageLoadRequest, success: Boolean) {
-        _uiState.update {
-            if (it.loadRequest != request || it.loadStatus == ImageLoadStatus.FAILED) it
-            else it.copy(loadStatus = if (success) ImageLoadStatus.READY else ImageLoadStatus.FAILED)
+    private fun loadRecord(request: MediaRequestKey) {
+        viewModelScope.launch {
+            try {
+                val record = playbackRepository.getByVideoId(request.mediaId)
+                if (gate.isCurrent(request)) _uiState.update { it.copy(playbackRecord = record) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to load playback record: ${safeErrorDetail(e)}")
+                if (gate.isCurrent(request)) {
+                    _window.value?.current?.key?.let { key ->
+                        updateSlot(key) { it.copy(metadata = MetadataState.Failed, decode = DecodeState.Failed) }
+                    }
+                }
+            }
         }
+    }
+
+    internal fun beginDecode(
+        slot: ImageSlotKey,
+        widthPx: Int,
+        heightPx: Int,
+        kind: ImageRequestKind,
+    ): ViewerDecodeKey? {
+        val image = _window.value?.allSlots()?.firstOrNull { it.key == slot } ?: return null
+        val old = if (kind == ImageRequestKind.Full) image.decodeKey else thumbnails[slot]?.first
+        if (old != null && old.widthPx == widthPx && old.heightPx == heightPx) return old
+        val key = ViewerDecodeKey(slot, ++decodeRevision, widthPx, heightPx, kind)
+        if (kind == ImageRequestKind.Thumbnail) thumbnails[slot] = key to false
+        else updateSlot(slot) { it.copy(decodeKey = key, decode = DecodeState.Loading, intrinsic = null) }
+        return key
+    }
+
+    internal fun completeDecode(key: ViewerDecodeKey, success: Boolean, intrinsic: GestureSize?): Boolean {
+        val slot = _window.value?.allSlots()?.firstOrNull { it.key == key.slot } ?: return false
+        if (key.kind == ImageRequestKind.Thumbnail) {
+            if (thumbnails[key.slot] != (key to false)) return false
+            thumbnails[key.slot] = key to true
+            return true
+        }
+        if (slot.decodeKey != key || slot.decode != DecodeState.Loading) return false
+        updateSlot(key.slot) {
+            it.copy(
+                decode = if (success) DecodeState.Ready else DecodeState.Failed,
+                intrinsic = if (success) intrinsic else null,
+            )
+        }
+        maybeMarkCompleted()
+        return true
+    }
+
+    private fun maybeMarkCompleted() {
+        val current = _window.value?.current ?: return
+        if (!completedVisit && current.metadata == MetadataState.Ready && current.decode == DecodeState.Ready) {
+            completedVisit = true
+            markCompleted(current.key.imageId)
+        }
+    }
+
+    fun completeImageLoad(request: ImageLoadRequest, success: Boolean) {
+        if (_uiState.value.loadRequest != request) return
+        val slot = _window.value?.current ?: return
+        if (slot.decode == DecodeState.Failed || slot.decode == DecodeState.Ready) return
+        val key = slot.decodeKey ?: beginDecode(slot.key, 0, 0, ImageRequestKind.Full) ?: return
+        completeDecode(key, success, null)
     }
 
     fun retryImage() {
-        val state = _uiState.value
-        if (state.loadStatus == ImageLoadStatus.FAILED) {
-            state.loadRequest?.let { loadImage(it.imageId) }
+        if (_uiState.value.loadStatus == ImageLoadStatus.FAILED) {
+            _window.value?.current?.key?.imageId?.let(::loadImage)
         }
     }
 
-    fun getPrevImageId(): Long? {
-        val ids = _allImageIds.value
-        val currentId = _uiState.value.loadRequest?.imageId ?: return null
-        val idx = ids.indexOf(currentId)
-        return if (idx > 0) ids[idx - 1] else null
+    internal fun commitTurn(transition: PageTransition): Boolean {
+        val old = _window.value ?: return false
+        val target = old.slot(transition.direction) ?: return false
+        if (transition.queueRevision != old.revision ||
+            old.current.key != transition.source || target.key != transition.target
+        ) return false
+        val neighbors = queue.neighbors(target.key.imageId)
+        val outerId = if (transition.direction == PageDirection.Next) neighbors.nextId else neighbors.previousId
+        val outer = outerId?.let(::newSlot)
+        _window.value = if (transition.direction == PageDirection.Next) {
+            ViewerWindow(old.revision, old.current, target, outer)
+        } else {
+            ViewerWindow(old.revision, outer, target, old.current)
+        }
+        pruneThumbnails()
+        val request = gate.begin(target.key.imageId)
+        completedVisit = false
+        projectCurrent(request, clearRecord = true)
+        maybeMarkCompleted()
+        outer?.let(::loadMetadata)
+        loadRecord(request)
+        return true
     }
 
-    fun getNextImageId(): Long? {
-        val ids = _allImageIds.value
-        val currentId = _uiState.value.loadRequest?.imageId ?: return null
-        val idx = ids.indexOf(currentId)
-        return if (idx >= 0 && idx < ids.size - 1) ids[idx + 1] else null
-    }
+    fun getPrevImageId(): Long? =
+        _window.value?.current?.key?.imageId?.let { queue.adjacent(it, QueueDirection.Previous) }
+    fun getNextImageId(): Long? = _window.value?.current?.key?.imageId?.let { queue.adjacent(it, QueueDirection.Next) }
 
     fun currentExitMediaId(fallbackId: Long): Long =
         uiState.value.loadRequest?.imageId ?: uiState.value.currentImage?.id ?: fallbackId
@@ -228,12 +327,12 @@ class ImageViewerViewModel @Inject constructor(
      * `state.playbackRecord` if the currently-loaded image still matches [imageId] — switching
      * to the next item before the refresh completes will NOT overwrite the new item's record.
      *
-     * A failed toggle sets [_imageErrorFlow] and never invokes [onSuccess].
+     * A failed toggle publishes an error and never invokes [onSuccess].
      * CancellationException is propagated, never swallowed.
      */
     fun toggleTrashed(onSuccess: (Long) -> Unit = {}) {
         val imageId = _uiState.value.currentImage?.id ?: return
-        playbackUndo.performTrashToggleNoGuard(imageId, viewModelScope, undoDeleteErrorFlow) {
+        playbackUndo.performTrashToggleNoGuard(imageId, viewModelScope, errors.legacyFlow) {
             // Refresh the playback record only if the user is still on this image.
             viewModelScope.launch {
                 try {
@@ -249,7 +348,7 @@ class ImageViewerViewModel @Inject constructor(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Log.e(TAG, "Failed to refresh playback record after toggle id=$imageId", e)
+                    Log.e(TAG, "Failed to refresh playback record after toggle: ${safeErrorDetail(e)}")
                 }
             }
             // Surface the captured id (NOT the current state's id) so a stale Snackbar can never
@@ -270,18 +369,10 @@ class ImageViewerViewModel @Inject constructor(
     }
 
     fun showOverlay(overlay: ImageOverlay) {
-        _uiState.update { it.copy(currentOverlay = overlay) }
-        overlayHideJob?.cancel()
-        overlayHideJob = viewModelScope.launch {
-            delay(750L)
-            _uiState.update { it.copy(currentOverlay = null) }
-        }
+        feedback.show(overlay)
     }
 
-    fun hideOverlay() {
-        overlayHideJob?.cancel()
-        _uiState.update { it.copy(currentOverlay = null) }
-    }
+    fun hideOverlay() = feedback.clear()
 
     /**
      * Dedicated independent scope for saving playback progress (AND-031).
@@ -320,7 +411,7 @@ class ImageViewerViewModel @Inject constructor(
                 }
                 if (saved == null) {
                     // Fixed text only — no paths or underlying messages (red line #4).
-                    Log.w(TAG, "Progress save timed out after ${saveTimeoutMs}ms (imageId=$imageId)")
+                    Log.w(TAG, "Progress save timed out after ${saveTimeoutMs}ms")
                 }
             } catch (e: CancellationException) {
                 throw e

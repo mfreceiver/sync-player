@@ -147,6 +147,8 @@ class Audit20260913V4ImageViewerErrorAndSaveTest {
 
         vm.loadImage(imageId)
         testDispatcher.scheduler.advanceTimeBy(100)
+        vm.completeImageLoad(requireNotNull(vm.uiState.value.loadRequest), true)
+        runCurrent()
 
         // Cancel viewModelScope (simulating recents swipe-away) while saveProgress is suspended
         vm.viewModelScope.cancel()
@@ -180,6 +182,8 @@ class Audit20260913V4ImageViewerErrorAndSaveTest {
         }
 
         vm.loadImage(imageId)
+        runCurrent()
+        vm.completeImageLoad(requireNotNull(vm.uiState.value.loadRequest), true)
         runCurrent()
 
         // The save is in flight, suspended inside the repository mock.
