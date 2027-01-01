@@ -17,13 +17,16 @@ class GesturePlayerViewInteractionTest {
         var cancelled = 0
         var committed = 0
         val speeds = mutableListOf<Boolean>()
+        var doubleTap: Triple<GesturePlayerView.DoubleTapZone, Float, Float>? = null
         override fun onSeekCancelled() { cancelled++ }
         override fun onSeekTo(offsetMs: Long, basePositionMs: Long) { committed++ }
         override fun onSpeedUpChanged(speedUp: Boolean) { speeds.add(speedUp) }
         override fun onVolumeGestureStart() = Unit
         override fun onVolumeChanged(totalDelta: Float) = Unit
         override fun onBrightnessChanged(delta: Float) = Unit
-        override fun onDoubleTap(zone: GesturePlayerView.DoubleTapZone, xFraction: Float, yFraction: Float) = Unit
+        override fun onDoubleTap(zone: GesturePlayerView.DoubleTapZone, xFraction: Float, yFraction: Float) {
+            doubleTap = Triple(zone, xFraction, yFraction)
+        }
     }
 
     @Test fun secondPointerAndPlatformCancelNeverCommit() {
@@ -53,6 +56,26 @@ class GesturePlayerViewInteractionTest {
             send(MotionEvent.ACTION_CANCEL, 460f)
             assertEquals(2, capture.cancelled)
             assertEquals(0, capture.committed)
+        }
+    }
+
+    @Test fun doubleTapUsesFirstDownForZoneAndRipple() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val capture = Capture()
+            val view = GesturePlayerView(ApplicationProvider.getApplicationContext<Context>()).apply {
+                layout(0, 0, 1000, 500)
+                gestureListener = capture
+            }
+            val now = SystemClock.uptimeMillis()
+            fun send(action: Int, x: Float, time: Long) {
+                val event = MotionEvent.obtain(now, time, action, x, 240f, 0)
+                try { view.onTouchEvent(event) } finally { event.recycle() }
+            }
+            send(MotionEvent.ACTION_DOWN, 249f, now)
+            send(MotionEvent.ACTION_UP, 249f, now + 10L)
+            send(MotionEvent.ACTION_DOWN, 251f, now + 80L)
+            send(MotionEvent.ACTION_UP, 251f, now + 90L)
+            assertEquals(Triple(GesturePlayerView.DoubleTapZone.PREVIOUS, 0.249f, 0.48f), capture.doubleTap)
         }
     }
 

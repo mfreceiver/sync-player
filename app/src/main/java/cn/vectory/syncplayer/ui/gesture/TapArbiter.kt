@@ -5,6 +5,7 @@ import kotlin.math.hypot
 internal class TapArbiter(private val policy: GesturePolicy) {
     private enum class State { Idle, Pending, Awaiting, SecondPending, Holding }
     private var state = State.Idle
+    private var firstDownPoint = PointPx(0f, 0f)
     private var firstPoint = PointPx(0f, 0f)
     private var firstUpMs = 0L
     private var nextToken = 0L
@@ -26,11 +27,13 @@ internal class TapArbiter(private val policy: GesturePolicy) {
             ) {
                 signals.add(GestureSignal.SingleTap(firstPoint))
                 state = State.Pending
+                firstDownPoint = point
             } else {
                 state = State.SecondPending
             }
         } else {
             state = State.Pending
+            firstDownPoint = point
         }
         deadline = null
         policy.longPressTimeoutMs?.let { schedule(timeMs + it) }
@@ -49,7 +52,7 @@ internal class TapArbiter(private val policy: GesturePolicy) {
             }
             State.SecondPending -> {
                 clear()
-                listOf(GestureSignal.DoubleTap(point))
+                listOf(GestureSignal.DoubleTap(firstDownPoint))
             }
             State.Holding -> {
                 clear()

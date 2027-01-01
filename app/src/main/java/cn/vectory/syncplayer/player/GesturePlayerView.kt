@@ -176,7 +176,7 @@ open class GesturePlayerView @JvmOverloads constructor(
         }
         if (transition.input != null) {
             activePointerId = transition.nextPointerId
-            process(kernel.accept(transition.input))
+            process(kernel.accept(transition.input), event.actionMasked == MotionEvent.ACTION_MOVE)
         }
         if (gestureState.phase !is PlayerGesturePhase.Idle && gestureState.phase !is PlayerGesturePhase.Pending) {
             parent?.requestDisallowInterceptTouchEvent(true)
@@ -184,7 +184,7 @@ open class GesturePlayerView @JvmOverloads constructor(
         return true
     }
 
-    private fun process(output: GestureOutput) {
+    private fun process(output: GestureOutput, allowEdgeBack: Boolean = false) {
         output.signals.forEach { signal ->
             val point = (signal as? GestureSignal.Press)?.point ?: gestureState.startPoint
             val edge = resolvePlayerEdge(point, width, edgeBackEnabled, edgeBackWidthPx)
@@ -194,9 +194,13 @@ open class GesturePlayerView @JvmOverloads constructor(
                 durationProvider?.invoke()?.coerceAtLeast(0L) ?: videoDuration,
                 interactionEnabled, speedMultiplier,
             )
-            val result = reducePlayerGesture(gestureState, signal, context)
+            val result = reducePlayerGesture(gestureState, signal, context, configuration.scaledTouchSlop.toFloat())
             gestureState = result.state
-            result.actions.forEach { action -> dispatchPlayerAction(action, gestureListener) { performClick() } }
+            result.actions.forEach { action ->
+                if (action != PlayerGestureAction.EdgeBack || allowEdgeBack) {
+                    dispatchPlayerAction(action, gestureListener) { performClick() }
+                }
+            }
         }
         deadlineCallback?.let(deadlineHandler::removeCallbacks)
         deadlineCallback = null

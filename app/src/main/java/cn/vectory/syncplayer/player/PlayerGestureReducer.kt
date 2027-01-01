@@ -12,6 +12,7 @@ internal fun reducePlayerGesture(
     state: PlayerGestureState,
     event: GestureSignal,
     context: PlayerGestureContext,
+    verticalThresholdPx: Float = context.edgeThresholdPx,
 ): PlayerGestureResult {
     return when {
         event is GestureSignal.AllUp -> finishGesture(state, PlayerGesturePhase.Idle)
@@ -19,16 +20,16 @@ internal fun reducePlayerGesture(
         event is GestureSignal.Multi && state.phase !is PlayerGesturePhase.Idle ->
             finishGesture(state, PlayerGesturePhase.SuppressedUntilUp)
         !context.enabled -> finishGesture(state, PlayerGesturePhase.SuppressedUntilUp)
-        else -> dispatchGesture(state, event, context)
+        else -> dispatchGesture(state, event, context, verticalThresholdPx)
     }
 }
 
 private fun dispatchGesture(
-    state: PlayerGestureState, event: GestureSignal, context: PlayerGestureContext,
+    state: PlayerGestureState, event: GestureSignal, context: PlayerGestureContext, verticalThresholdPx: Float,
 ): PlayerGestureResult = when (event) {
         is GestureSignal.Press -> press(state, event, context)
-        is GestureSignal.DragStart -> startDrag(state, event, context)
-        is GestureSignal.Drag -> drag(state, event.point, context)
+        is GestureSignal.DragStart -> startDrag(state, event, context, verticalThresholdPx)
+        is GestureSignal.Drag -> drag(state, event.point, context, verticalThresholdPx)
         is GestureSignal.DragEnd -> endDrag(state)
         is GestureSignal.Cancelled -> finishGesture(state, PlayerGesturePhase.Idle)
         is GestureSignal.HoldStart -> startHold(state, context)
@@ -72,11 +73,12 @@ private fun startDrag(
     state: PlayerGestureState,
     event: GestureSignal.DragStart,
     context: PlayerGestureContext,
+    verticalThresholdPx: Float,
 ): PlayerGestureResult {
     return when {
         state.phase !is PlayerGesturePhase.Pending && state.phase !is PlayerGesturePhase.EdgePending -> result(state)
         event.axis == Axis.Vertical -> startVertical(state, event.point, context)
-        state.phase is PlayerGesturePhase.EdgePending -> edgeMove(state, event.point, context)
+        state.phase is PlayerGesturePhase.EdgePending -> edgeMove(state, event.point, context, verticalThresholdPx)
         context.durationMs <= 0L -> result(state.copy(phase = PlayerGesturePhase.SuppressedUntilUp))
         else -> {
             val base = context.positionMs.coerceAtLeast(0L)
@@ -95,10 +97,17 @@ private fun startVertical(
     val left = state.startPoint.x < context.widthPx / 2f
     val phase = if (left) PlayerGesturePhase.Brightness else PlayerGesturePhase.Volume
     val next = state.copy(phase = phase, lastPoint = point)
-    return if (left) result(next) else result(next, PlayerGestureAction.VolumeStart)
+    val delta = (state.startPoint.y - point.y) / context.heightPx.coerceAtLeast(1)
+    return if (left) {
+        result(next, PlayerGestureAction.BrightnessChange(delta))
+    } else {
+        result(next, PlayerGestureAction.VolumeStart, PlayerGestureAction.VolumeChange(delta))
+    }
 }
 
-private fun edgeMove(state: PlayerGestureState, point: PointPx, context: PlayerGestureContext): PlayerGestureResult {
+private fun edgeMove(
+    state: PlayerGestureState, point: PointPx, context: PlayerGestureContext, verticalThresholdPx: Float,
+): PlayerGestureResult {
     val edge = (state.phase as PlayerGesturePhase.EdgePending).edge
     val dx = point.x - state.startPoint.x
     val dy = point.y - state.startPoint.y
@@ -109,6 +118,7 @@ private fun edgeMove(state: PlayerGestureState, point: PointPx, context: PlayerG
     }
     val next = state.copy(lastPoint = point)
     return when {
+        abs(dy) > abs(dx) && abs(dy) > verticalThresholdPx -> startVertical(state, point, context)
         !inward && dx != 0f -> result(next.copy(phase = PlayerGesturePhase.SuppressedUntilUp))
         inward && abs(dx) >= context.edgeThresholdPx && abs(dx) > abs(dy) * EDGE_DOMINANCE ->
             result(next.copy(phase = PlayerGesturePhase.EdgeBackCommitted), PlayerGestureAction.EdgeBack)
@@ -116,12 +126,14 @@ private fun edgeMove(state: PlayerGestureState, point: PointPx, context: PlayerG
     }
 }
 
-private fun drag(state: PlayerGestureState, point: PointPx, context: PlayerGestureContext): PlayerGestureResult {
+private fun drag(
+    state: PlayerGestureState, point: PointPx, context: PlayerGestureContext, verticalThresholdPx: Float,
+): PlayerGestureResult {
     val phase = state.phase
     val height = context.heightPx.coerceAtLeast(1).toFloat()
     val next = state.copy(lastPoint = point)
     return when (phase) {
-        is PlayerGesturePhase.EdgePending -> edgeMove(state, point, context)
+        is PlayerGesturePhase.EdgePending -> edgeMove(state, point, context, verticalThresholdPx)
         is PlayerGesturePhase.Seeking -> {
             val target = resolveSegmentTargetMs(
                 phase.lastX, point.x, phase.widthPx, phase.durationMs, phase.targetMs, 1f,
@@ -148,7 +160,7 @@ private fun endDrag(state: PlayerGestureState): PlayerGestureResult {
 }
 
 private fun startHold(state: PlayerGestureState, context: PlayerGestureContext): PlayerGestureResult =
-    if (state.phase is PlayerGesturePhase.Idle || state.phase is PlayerGesturePhase.Pending) {
+    if (state.phase is PlayerGesturePhase.Pending) {
         result(state.copy(phase = PlayerGesturePhase.Boosting), PlayerGestureAction.BoostStart(context.boostMultiplier))
     } else {
         result(state)

@@ -78,12 +78,30 @@ class PlayerGestureReducerTest {
     @Test fun verticalEdgeReleasesToBrightnessAndRightControlsVolume() {
         val left = context.copy(edge = Edge.Left)
         press(0f, 500f, left)
-        assertTrue(start(Axis.Vertical, 0f, 480f, left).isEmpty())
+        assertEquals(listOf(PlayerGestureAction.BrightnessChange(0.02f)), start(Axis.Vertical, 0f, 480f, left))
         assertEquals(listOf(PlayerGestureAction.BrightnessChange(0.03f)), move(0f, 450f, left))
         send(GestureSignal.AllUp)
         press(900f, 500f)
-        assertEquals(listOf(PlayerGestureAction.VolumeStart), start(Axis.Vertical, 900f, 480f))
+        assertEquals(
+            listOf(PlayerGestureAction.VolumeStart, PlayerGestureAction.VolumeChange(0.02f)),
+            start(Axis.Vertical, 900f, 480f),
+        )
         assertEquals(listOf(PlayerGestureAction.VolumeChange(0.05f)), move(900f, 450f))
+    }
+
+    @Test fun edgeCanReleaseAfterHorizontalLock() {
+        val left = context.copy(edge = Edge.Left)
+        press(0f, 500f, left)
+        assertTrue(start(Axis.Horizontal, 20f, 500f, left).isEmpty())
+        val event = GestureSignal.Drag(PointPx(25f, 470f), PointPx(5f, -30f))
+        val result = reducePlayerGesture(state, event, left, verticalThresholdPx = 10f)
+        assertEquals(listOf(PlayerGestureAction.BrightnessChange(0.03f)), result.actions)
+        assertEquals(PlayerGesturePhase.Brightness, result.state.phase)
+    }
+
+    @Test fun holdCannotStartFromIdle() {
+        assertTrue(send(GestureSignal.HoldStart(PointPx(400f, 500f))).isEmpty())
+        assertEquals(PlayerGesturePhase.Idle, state.phase)
     }
 
     @Test fun multiEndsBoostAndSuppressesUntilAllUp() {

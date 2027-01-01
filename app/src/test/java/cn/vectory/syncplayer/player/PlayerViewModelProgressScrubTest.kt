@@ -15,6 +15,7 @@ import io.mockk.verify
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -217,6 +218,29 @@ class PlayerViewModelProgressScrubTest {
         assertIdleProjections(vm)
         vm.acknowledgeSeek(oldRecord, 40_000L)
         assertEquals(30_000L, vm.currentPosition.value)
+    }
+
+    @Test
+    fun `same video reload invalidates seek before a suspended or failed lookup`() = runTest {
+        val vm = createViewModel()
+        val item = VideoItemEntity(id = 42L, relativePath = "v.mp4", fileName = "v.mp4", fileSize = 1L)
+        coEvery { videoRepository.getById(42L) } returns item
+        vm.loadVideo(42L)
+        advanceUntilIdle()
+        vm.consumeRestorePosition(42L)
+        vm.updatePlaybackProgress(10_000L, 60_000L, videoId = 42L)
+        val gesture = vm.onGestureSeekStarted(10_000L)
+        val gate = CompletableDeferred<VideoItemEntity?>()
+        coEvery { videoRepository.getById(42L) } coAnswers { gate.await() }
+        vm.loadVideo(42L)
+        assertIdleProjections(vm)
+        assertEquals(null, vm.onGestureSeekFinished(20_000L, gesture))
+        runCurrent()
+        gate.completeExceptionally(IllegalStateException())
+        advanceUntilIdle()
+        assertIdleProjections(vm)
+        assertEquals(42L, vm.uiState.value.loadFailure)
+        assertEquals(10_000L, vm.consumeRestorePosition(42L))
     }
 
     @Test

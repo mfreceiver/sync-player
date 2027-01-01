@@ -279,6 +279,26 @@ class PlayerViewModelLoadVideoTest {
     }
 
     @Test
+    fun `same id reload skipped to next video restores next record`() = runTest {
+        every { videoQueue.consumeIds(any()) } returns listOf(1L, 2L)
+        coEvery { videoRepository.getById(1L) } returns videoEntity(1L)
+        coEvery { videoRepository.getById(2L) } returns videoEntity(2L)
+        coEvery { playbackRepository.getByVideoId(1L) } returns null
+        coEvery { playbackRepository.getByVideoId(2L) } returns
+            PlaybackRecordEntity(videoItemId = 2L, position = 5_000L)
+        val vm = createVm()
+        vm.loadVideo(1L)
+        advanceUntilIdle()
+        vm.consumeRestorePosition(1L)
+        vm.updatePlaybackProgress(70_000L, 100_000L, videoId = 1L)
+        coEvery { videoRepository.getById(1L) } returns null
+        vm.loadVideo(1L)
+        advanceUntilIdle()
+        assertEquals(2L, vm.uiState.value.videoItem?.id)
+        assertEquals(5_000L, vm.consumeRestorePosition(2L))
+    }
+
+    @Test
     fun `loadVideo skips a run of consecutive deleted ids`() = runTest {
         every { videoQueue.consumeIds(any()) } returns listOf(1L, 2L, 3L, 4L)
         coEvery { videoRepository.getById(2L) } returns null

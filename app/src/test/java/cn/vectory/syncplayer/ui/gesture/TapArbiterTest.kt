@@ -27,6 +27,15 @@ class TapArbiterTest {
         assertEquals(listOf(GestureSignal.DoubleTap(point)), taps.up(point, 80))
     }
 
+    @Test fun doubleTapUsesFirstDownCoordinates() {
+        val taps = arbiter()
+        val first = PointPx(10f, 5f)
+        taps.down(first, 0)
+        taps.up(PointPx(12f, 5f), 10)
+        taps.down(PointPx(20f, 5f), 60)
+        assertEquals(listOf(GestureSignal.DoubleTap(first)), taps.up(PointPx(22f, 5f), 80))
+    }
+
     @Test fun timeoutAndHoldHaveIndependentTokens() {
         val taps = arbiter()
         taps.down(point, 0)

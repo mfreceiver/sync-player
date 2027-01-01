@@ -377,9 +377,9 @@ class PlayerViewModel @Inject constructor(
         val generation = request.generation
         _uiState.update { it.copy(loadFailure = null, isLoadingVideo = true) }
         val isSameVideo = (videoItemId == _uiState.value.videoItem?.id && _uiState.value.videoItem != null)
+        publishSeek(SeekPresentation(mediaGeneration = generation))
 
         if (!isSameVideo) {
-            publishSeek(SeekPresentation(mediaGeneration = generation))
             inFlightSwitchGeneration = generation
             _currentPosition.value = 0L
             _pendingRestore.value = null
@@ -410,7 +410,7 @@ class PlayerViewModel @Inject constructor(
                     // N1 / AND-039 / R4: determine restore target strictly:
                     // - Recreation of same video: restored via live position (level 2 of consumeRestorePosition)
                     // - Switch to different video or cold start: restore DB record (never live position of previous video)
-                    if (!isSameVideo) {
+                    if (video.id != _uiState.value.videoItem?.id) {
                         val targetPosition = record?.position ?: 0L
                         _pendingRestore.value = PendingRestore(video.id, targetPosition, generation)
                         _currentPosition.value = targetPosition
