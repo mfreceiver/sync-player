@@ -55,6 +55,8 @@ internal class ViewerZoom(
         scale.stop()
         offsetX.stop()
         offsetY.stop()
+        edgeDrag.stop()
+        pull.stop()
         return moving
     }
 
