@@ -767,7 +767,8 @@ internal fun AuroraProgressZone(
 @Composable
 internal fun AuroraMinimizedProgressBar(viewModel: PlayerViewModel, durationMs: Long, onSeekBy: (Long) -> Unit) {
     val currentPosition by viewModel.currentPosition.collectAsStateWithLifecycle()
-    val safeDuration = durationMs.coerceAtLeast(0L)
+    val seekPresentation by viewModel.seekPresentation.collectAsStateWithLifecycle()
+    val safeDuration = seekPresentation.displayDuration(durationMs)
     val clampedPosition = currentPosition.coerceIn(0L, safeDuration)
     val rawProgress = if (safeDuration > 0) clampedPosition.toFloat() / safeDuration.toFloat() else 0f
     val progress by animateFloatAsState(rawProgress, animationSpec = AuroraTokens.AuroraProgressFill, label = "aurora_min_progress")

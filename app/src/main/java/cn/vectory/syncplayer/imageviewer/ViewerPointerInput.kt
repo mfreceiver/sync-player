@@ -90,8 +90,11 @@ internal class ViewerPointerSession(
     private var yielding = false
     private var suppressTapForGesture = false
     private var interruptedTurn: PageTransition? = null
+    private var interruptedReturn = false
     private var gestureMoved = false
     private var lastPageSampleTime: Long? = null
+    private var deferActions = false
+    private val deferredActions = mutableListOf<ViewerAction>()
     var deadline: GestureDeadline? = null
         private set
     var pageVelocity = VelocityPx(0f, 0f)
@@ -112,7 +115,8 @@ internal class ViewerPointerSession(
             } else {
                 val current = motion.snapshot()
                 motion.cancel(reason)
-                state = ViewerGestureState(transform = current.copy(zoom = geometry.clamp(current.zoom)))
+                // Keep only clamped zoom; geometry change cancels any in-flight page/pull offset.
+                state = ViewerGestureState(transform = ViewerTransform(zoom = geometry.clamp(current.zoom)))
                 motion.apply(state.transform)
             }
         }
@@ -127,8 +131,11 @@ internal class ViewerPointerSession(
         clearVelocity()
         val snapshot = motion.takeOver()
         interruptedTurn = snapshot.interruptedTurn
-        suppressTapForGesture = snapshot.wasGliding || interruptedTurn != null
+        val hasResidualOffset = snapshot.transform.rawPageX != 0f || snapshot.transform.pullY != 0f
+        interruptedReturn = hasResidualOffset && interruptedTurn == null
+        suppressTapForGesture = snapshot.wasGliding || interruptedTurn != null || interruptedReturn
         gestureMoved = false
+        deferredActions.clear()
         if (suppressTapForGesture) kernel.reset(CancelReason.Superseded)
         state = ViewerGestureState(transform = snapshot.transform, suppressTap = suppressTapForGesture)
         pointerIds = setOf(sample.id)
@@ -225,15 +232,32 @@ internal class ViewerPointerSession(
         pageVelocity = if (lastPageSampleTime?.let { time - it <= PAGE_VELOCITY_STALE_MS } == true) {
             velocity(pageVelocityTracker)
         } else VelocityPx(0f, 0f)
-        process(kernel.accept(GestureInput.Up(sample, time, pan)))
+        deferActions = !consume
+        try {
+            process(kernel.accept(GestureInput.Up(sample, time, pan)))
+        } finally {
+            deferActions = false
+        }
         if (suppressTapForGesture && !gestureMoved) {
             kernel.reset(CancelReason.Superseded)
             deadline = null
-            interruptedTurn?.let(motion::turn)
+            val turn = interruptedTurn
+            if (turn != null) motion.turn(turn) else if (interruptedReturn) motion.returnToCenter()
         }
         interruptedTurn = null
+        interruptedReturn = false
         pointerIds = emptySet()
         return consume
+    }
+
+    fun flushDeferredActions() {
+        val pending = deferredActions.toList()
+        deferredActions.clear()
+        pending.forEach(onAction)
+    }
+
+    fun discardDeferredActions() {
+        deferredActions.clear()
     }
 
     fun timeout(token: Long, time: Long) {
@@ -247,6 +271,9 @@ internal class ViewerPointerSession(
         }
         deadline = null
         pointerIds = emptySet()
+        interruptedTurn = null
+        interruptedReturn = false
+        deferredActions.clear()
         clearVelocity()
         motion.cancel(reason)
         motion.apply(state.transform)
@@ -266,7 +293,7 @@ internal class ViewerPointerSession(
         }
         if (state.transform != previousTransform) motion.apply(state.transform)
         deadline = output.deadlines.singleOrNull()
-        actions.forEach(onAction)
+        if (deferActions) deferredActions.addAll(actions) else actions.forEach(onAction)
     }
 
     private fun context() = ViewerGestureContext(
@@ -327,8 +354,13 @@ private class ViewerPointerNode(
         when (pass) {
             PointerEventPass.Main -> handleEvent(pointerEvent)
             PointerEventPass.Final -> {
-                if (checkFinalConsumption && pointerEvent.changes.any { it.isConsumed }) {
-                    cancel(CancelReason.Consumed)
+                if (checkFinalConsumption) {
+                    if (pointerEvent.changes.any { it.isConsumed }) {
+                        session?.discardDeferredActions()
+                        cancel(CancelReason.Consumed)
+                    } else {
+                        session?.flushDeferredActions()
+                    }
                 }
                 checkFinalConsumption = false
             }

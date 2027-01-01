@@ -128,7 +128,8 @@ class PlayerEngineListenerTest {
 
         listener.onPositionDiscontinuity(positionInfo(0L), positionInfo(4_000L), Player.DISCONTINUITY_REASON_SEEK)
 
-        verify(exactly = 1) { viewModel.updatePlaybackProgress(4_000L, DURATION_MS, videoId = 7L) }
+        verify(exactly = 1) { viewModel.observeSeekPosition(4_000L) }
+        verify(exactly = 0) { viewModel.updatePlaybackProgress(any(), any(), any()) }
         assertEquals(4_000L, gestureView.currentPosition)
     }
 
@@ -168,7 +169,24 @@ class PlayerEngineListenerTest {
 
         listener.onPositionDiscontinuity(positionInfo(0L), sameItem, Player.DISCONTINUITY_REASON_SEEK)
 
-        verify(exactly = 1) { viewModel.updatePlaybackProgress(4_000L, DURATION_MS, videoId = 7L) }
+        verify(exactly = 1) { viewModel.observeSeekPosition(4_000L) }
+        verify(exactly = 0) { viewModel.updatePlaybackProgress(any(), any(), any()) }
+    }
+
+    @Test
+    fun `EOF is ignored when current media has a load failure overlay`() {
+        bind()
+        every { viewModel.uiState } returns MutableStateFlow(
+            PlayerUiState(videoItem = video(7L), isLoadingVideo = false, loadFailure = 7L),
+        )
+        every { exoPlayer.playbackState } returns Player.STATE_ENDED
+        every { viewModel.getNextVideoId() } returns 8L
+
+        listener.onPlaybackStateChanged(Player.STATE_ENDED)
+
+        verify(exactly = 0) { viewModel.loadVideo(any()) }
+        verify(exactly = 0) { viewModel.saveProgress(any(), any(), any()) }
+        assertEquals(0, exits)
     }
 
     @Test

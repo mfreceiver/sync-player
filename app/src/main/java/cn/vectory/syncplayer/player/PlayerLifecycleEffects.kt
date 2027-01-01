@@ -108,13 +108,16 @@ internal fun createPlayerListener(
             val eventUri = newPosition.mediaItem?.localConfiguration?.uri
             if (eventUri != null && eventUri != exoPlayer.currentMediaItem?.localConfiguration?.uri) return
             if (validEngineBinding(deps) == null) return
-            if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
+            val isSeekReason = reason == Player.DISCONTINUITY_REASON_SEEK ||
+                reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
+            if (isSeekReason) {
                 seekCommitListener.onPositionDiscontinuity(oldPosition, newPosition, reason)
-            }
-            session.currentMediaId.value?.let { mediaId ->
-                viewModel.updatePlaybackProgress(
-                    newPosition.positionMs, exoPlayer.duration.coerceAtLeast(0), videoId = mediaId,
-                )
+            } else {
+                session.currentMediaId.value?.let { mediaId ->
+                    viewModel.updatePlaybackProgress(
+                        newPosition.positionMs, exoPlayer.duration.coerceAtLeast(0), videoId = mediaId,
+                    )
+                }
             }
             // AND-064: keep the gesture-seek base in sync on any real seek —
             // the poller only writes it while playing, so a paused scrub/±10s
@@ -140,10 +143,12 @@ internal fun createPlayerListener(
 private fun validEngineBinding(deps: PlayerEngineDeps): EngineBinding? {
     val binding = deps.session.engineSession.current ?: return null
     val state = deps.viewModel.uiState.value
+    if (state.isLoadingVideo || state.loadFailure != null) return null
     val uri = deps.exoPlayer.currentMediaItem?.localConfiguration?.uri
     return binding.takeIf {
-        !state.isLoadingVideo && state.videoItem?.id == it.mediaId &&
-            deps.session.currentMediaId.value == it.mediaId && uri == MediaUris.mediaUri(it.mediaId)
+        state.videoItem?.id == it.mediaId &&
+            deps.session.currentMediaId.value == it.mediaId &&
+            uri == MediaUris.mediaUri(it.mediaId)
     }
 }
 

@@ -3,6 +3,7 @@ package cn.vectory.syncplayer.player
 import android.content.Context
 import cn.vectory.syncplayer.ui.gesture.CancelReason
 import cn.vectory.syncplayer.R
+import cn.vectory.syncplayer.provider.MediaUris
 import cn.vectory.syncplayer.ui.glass.GlassAlertDialog
 import androidx.compose.ui.res.stringResource
 import androidx.activity.ComponentActivity
@@ -196,7 +197,7 @@ internal fun PlayerScreen(
         canPrepare = !uiState.isLoadingVideo && uiState.loadFailure == null,
         onBeforePrepare = {
             gestureView.cancelActiveGesture(CancelReason.MediaChanged)
-            seekCommitListener.resetForMedia()
+            seekCommitListener.resetForMedia(uiState.videoItem?.id?.let(MediaUris::mediaUri))
         },
         inForeground = {
             val activityLifecycle = (activity as? ComponentActivity)?.lifecycle
@@ -292,6 +293,7 @@ internal fun PlayerScreen(
     // carries "was playing" into the next item's autoplay decision. The 500 ms auto-switch
     // guard stays with the gesture NEXT caller, which is the only place that debounces.
     fun switchToVideo(targetId: Long, overlay: PlayerOverlay) {
+        gestureView.interactionEnabled = false
         gestureView.cancelActiveGesture(CancelReason.MediaChanged)
         viewModel.showOverlay(overlay)
         currentMediaId?.let { mediaId ->
@@ -392,6 +394,13 @@ internal fun PlayerScreen(
         blocked = showSettingsPopup || showGestureGuide || speedMenu || seekSource != SeekSource.NONE,
         onTimeout = viewModel::hideIdleControls,
     )
+    val canInteractWithGesture = !uiState.isLoadingVideo &&
+        uiState.loadFailure == null &&
+        uiState.videoItem != null &&
+        currentMediaId == uiState.videoItem?.id
+    SideEffect {
+        gestureView.interactionEnabled = canInteractWithGesture
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -493,6 +502,9 @@ internal fun PlayerScreen(
                 onClose = { viewModel.clearPlayerError() },
                 onRetry = {
                     viewModel.clearPlayerError()
+                    val retryId = currentMediaId ?: uiState.videoItem?.id
+                    seekCommitListener.resetForMedia(retryId?.let(MediaUris::mediaUri))
+                    retryId?.let { session.engineSession.beginPrepare(it) }
                     // Seek back to the last reported position before
                     // re-preparing, otherwise prepare() restarts from
                     // the seek position the player holds in its error
@@ -545,6 +557,7 @@ internal class SeekCommitListener(private val viewModel: PlayerViewModel) : Play
     /** Sticky until resetForMedia or a fresh listener for a rebuilt player. */
     internal var provenanceUncertain = false
         private set
+    private var lastMediaUri: Uri? = null
     /** A confirmed SEEK can still have an adjustment; never accept an adjustment
      * as the *first* identifying event of its successor. Not cleared by time. */
     private var predecessorAdjustmentPossible = false
@@ -577,7 +590,9 @@ internal class SeekCommitListener(private val viewModel: PlayerViewModel) : Play
             viewModel.acknowledgeSeek(record, before)
             return
         }
-        val flight = Flight(intent, player.currentMediaItem?.localConfiguration?.uri)
+        val uri = player.currentMediaItem?.localConfiguration?.uri
+        if (uri != null) lastMediaUri = uri
+        val flight = Flight(intent, uri)
         inFlight = flight
         // Independent issuance deadline, even when the VM commitId changes while
         // another gesture overwrites the pending slot.
@@ -682,10 +697,14 @@ internal class SeekCommitListener(private val viewModel: PlayerViewModel) : Play
         viewModel.pendingSeekCommit?.let { viewModel.terminateSeek(it, actualPositionMs) }
     }
 
-    fun resetForMedia() {
+    fun resetForMedia(nextMediaUri: Uri? = null) {
+        val sameUri = nextMediaUri != null && lastMediaUri != null && nextMediaUri == lastMediaUri
+        val keepUncertain = sameUri && (provenanceUncertain || inFlight?.confirmed == false)
+        val keepPredecessor = sameUri && (predecessorAdjustmentPossible || inFlight?.confirmed == true)
         terminate(0L)
-        provenanceUncertain = false
-        predecessorAdjustmentPossible = false
+        provenanceUncertain = keepUncertain
+        predecessorAdjustmentPossible = keepPredecessor
+        if (nextMediaUri != null) lastMediaUri = nextMediaUri
     }
 
     fun close() { terminate(0L); scope.cancel() }
