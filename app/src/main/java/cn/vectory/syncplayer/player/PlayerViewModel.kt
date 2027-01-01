@@ -470,7 +470,7 @@ class PlayerViewModel @Inject constructor(
         if (!gate.isCurrent(request)) return null
         val snapshot = queue
         var index = snapshot.neighbors(request.mediaId).index
-        while (gate.isCurrent(request) && video == null && index >= 0 && index < snapshot.ids.lastIndex) {
+        while (gate.isCurrent(request) && video == null && index in 0 until snapshot.ids.lastIndex) {
             video = videoRepository.getById(snapshot.ids[++index])
         }
         return video.takeIf { gate.isCurrent(request) }
