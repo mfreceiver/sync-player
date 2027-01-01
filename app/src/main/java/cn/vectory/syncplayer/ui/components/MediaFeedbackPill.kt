@@ -51,8 +51,8 @@ object MediaFeedbackTokens {
     val IconSize: Dp = 18.dp
     val ContentGap: Dp = GlassTokens.gap
     val BarGap: Dp = GlassTokens.gap
-    val CompactTopMargin: Dp = 12.dp
     val FallbackTopBarClearance: Dp = 48.dp + GlassTokens.gap
+    val FixedTopAnchorOffset: Dp = FallbackTopBarClearance + BarGap
     const val EnterMs = 120
     const val ExitMs = 150
     const val InitialScale = 0.96f
@@ -66,20 +66,65 @@ object MediaFeedbackTokens {
         if (reduceTransparency) SolidAlpha else FillAlpha
 
     /**
+     * Resolves the fixed Y anchor below the top safe area for top-center feedback pills.
+     *
+     * Keeping the anchor at least [fixedTopOffsetPx] (and at least the tallest bar height observed
+     * for the current density and font scale) prevents vertical jumping when the top bar toggles.
+     */
+    fun resolveTopAnchorYPx(
+        topBarBottomPx: Int,
+        safeTopPx: Int,
+        fixedTopOffsetPx: Int,
+        barGapPx: Int,
+        rememberedTopBarContentHeightPx: Int = 0,
+    ): Int {
+        val fixedAnchorY = safeTopPx + fixedTopOffsetPx
+        val rememberedAnchorY = if (rememberedTopBarContentHeightPx > 0) {
+            safeTopPx + rememberedTopBarContentHeightPx + barGapPx
+        } else {
+            fixedAnchorY
+        }
+        val measuredAnchorY = if (topBarBottomPx > 0) {
+            topBarBottomPx + barGapPx
+        } else {
+            fixedAnchorY
+        }
+        return maxOf(fixedAnchorY, rememberedAnchorY, measuredAnchorY)
+    }
+
+    /**
      * Computes top offset below the top safe area.
      *
-     * A negative [topBarHeightPx] is a sentinel for legacy callers that did not report a
-     * measured bar height while controls are visible.
+     * Stays at [FixedTopAnchorOffset] when controls are hidden or at standard bar height, and
+     * shifts down only when a visible measured bar exceeds the standard clearance.
      */
     fun resolveTopFeedbackOffset(
         controlsVisible: Boolean,
         topBarHeightPx: Int,
         density: Float,
-    ): Dp = when {
-        !controlsVisible -> CompactTopMargin
-        topBarHeightPx > 0 -> (topBarHeightPx / density.coerceAtLeast(0.01f)).dp + BarGap
-        topBarHeightPx < 0 -> FallbackTopBarClearance + BarGap
-        else -> CompactTopMargin
+    ): Dp {
+        val measured = if (controlsVisible && topBarHeightPx > 0) {
+            (topBarHeightPx / density.coerceAtLeast(0.01f)).dp + BarGap
+        } else {
+            0.dp
+        }
+        return maxOf(FixedTopAnchorOffset, measured)
+    }
+}
+
+/**
+ * Tracks the tallest measured top-bar height (excluding the top safe-area inset) for the
+ * current density and font scale so hiding or showing the bar does not shift top feedback.
+ */
+class TopBarAnchorHeightCache {
+    private var contentHeightPx: Int = 0
+
+    fun recordAndGet(topBarBottomPx: Int, safeTopPx: Int): Int {
+        if (topBarBottomPx > 0) {
+            val contentPx = (topBarBottomPx - safeTopPx).coerceAtLeast(0)
+            if (contentPx > contentHeightPx) contentHeightPx = contentPx
+        }
+        return contentHeightPx
     }
 }
 

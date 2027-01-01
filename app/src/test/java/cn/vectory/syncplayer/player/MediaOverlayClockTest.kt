@@ -117,8 +117,7 @@ class MediaOverlayClockTest {
         var fontScale by mutableStateOf(1f)
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
-            val scaled = Density(composeRule.density.density, fontScale)
-            CompositionLocalProvider(LocalDensity provides scaled) {
+            CompositionLocalProvider(LocalDensity provides Density(composeRule.density.density, fontScale)) {
                 MaterialTheme {
                     Box(Modifier.width(containerWidth).fillMaxSize()) {
                         ImageChromeLayout(
@@ -139,22 +138,28 @@ class MediaOverlayClockTest {
                 }
             }
         }
+        fun imagePillTop() =
+            composeRule.onNodeWithTag("image_feedback_pill").fetchSemanticsNode().boundsInRoot.top
         composeRule.mainClock.advanceTimeByFrame()
         assertClearOfTopBar("image_top_island", "image_feedback_pill", "image_loading_indicator")
+        val initialPillTop = imagePillTop()
 
         composeRule.runOnIdle { visible = false }
         repeat(3) {
             composeRule.mainClock.advanceTimeBy(20L)
             assertClearOfTopBar("image_top_island", "image_feedback_pill", "image_loading_indicator")
+            assertEquals(initialPillTop, imagePillTop(), 0.5f)
         }
         composeRule.runOnIdle { visible = true }
         repeat(4) {
             composeRule.mainClock.advanceTimeBy(20L)
             assertClearOfTopBar("image_top_island", "image_feedback_pill", "image_loading_indicator")
+            assertEquals(initialPillTop, imagePillTop(), 0.5f)
         }
         composeRule.runOnIdle { visible = false }
         composeRule.mainClock.advanceTimeBy(400L)
         assertEquals(0, composeRule.onAllNodesWithTag("image_top_island").fetchSemanticsNodes().size)
+        assertEquals("image pill must stay fixed once bar hides", initialPillTop, imagePillTop(), 0.5f)
 
         composeRule.runOnIdle { containerWidth = 320.dp; fontScale = 1.8f; visible = true }
         composeRule.mainClock.advanceTimeByFrame()
@@ -194,9 +199,17 @@ class MediaOverlayClockTest {
             "pill top (${pillTopPx()}) must clear exiting top bar snapshot ($exitingBarBottom)",
             pillTopPx() >= exitingBarBottom - 0.5f,
         )
+        composeRule.mainClock.advanceTimeBy(400L)
+        assertEquals(0, composeRule.onAllNodesWithTag("player_top_island").fetchSemanticsNodes().size)
+        assertEquals(
+            "player pill must stay at fixed top position once bar finishes hiding",
+            exitingBarBottom + 8f * composeRule.density.density,
+            pillTopPx(),
+            1.5f,
+        )
 
         composeRule.runOnIdle { visible = true; containerWidth = 320.dp; fontScale = 1.8f }
-        composeRule.mainClock.advanceTimeByFrame()
+        advanceFrames(2)
         assertClearOfTopBar("player_top_island", "player_feedback_pill")
     }
 
@@ -418,7 +431,12 @@ class MediaOverlayClockTest {
         composeRule.mainClock.advanceTimeByFrame()
         assertEquals("top callback cleared on resize mid-exit", 0, topReported)
         assertEquals("bottom callback cleared on resize mid-exit", 0, bottomReported)
-        assertEquals("top pill must drop to compact margin on resize mid-exit", 12f * density, pillTopPx(), 1.5f)
+        assertEquals(
+            "top pill must stay at fixed top bar clearance on resize mid-exit",
+            64f * density,
+            pillTopPx(),
+            1.5f,
+        )
         assertTrue("snackbar must drop after resize", snackBottomPx() > visibleSnackBottom + 20f)
 
         composeRule.runOnIdle { visible = true }
@@ -431,7 +449,7 @@ class MediaOverlayClockTest {
         composeRule.mainClock.advanceTimeByFrame()
         assertEquals("top callback cleared on inset change mid-exit", 0, topReported)
         assertEquals("bottom callback cleared on inset change mid-exit", 0, bottomReported)
-        assertEquals("compact margin over new top inset", 96 + 12f * density, pillTopPx(), 1.5f)
+        assertEquals("fixed clearance over new top inset", 96 + 64f * density, pillTopPx(), 1.5f)
         assertEquals("new nav bottom + gap", frame.bottom - 72 - 8f * density, snackBottomPx(), 1.5f)
 
         composeRule.runOnIdle { visible = true }
@@ -464,7 +482,7 @@ class MediaOverlayClockTest {
         assertEquals(0, topReported)
         assertEquals(0, bottomReported)
         val frameShort = composeRule.onNodeWithTag("player_frame").fetchSemanticsNode().boundsInRoot
-        assertEquals(12f * density, pillTopPx(), 1.5f)
+        assertEquals(64f * density, pillTopPx(), 1.5f)
         assertEquals(frameShort.bottom - 8f * density, snackBottomPx(), 1.5f)
         // 2. navigationBars bottom change covered by larger displayCutout bottom.
         composeRule.runOnIdle { visible = true }
@@ -479,7 +497,7 @@ class MediaOverlayClockTest {
         assertEquals("safeDrawing bottom must remain unchanged at cutout", 160, observedSafeBottom)
         assertEquals(0, topReported)
         assertEquals(0, bottomReported)
-        assertEquals(32 + 12f * density, pillTopPx(), 1.5f)
+        assertEquals(32 + 64f * density, pillTopPx(), 1.5f)
         assertEquals(frameShort.bottom - 80 - 8f * density, snackBottomPx(), 1.5f)
     }
 

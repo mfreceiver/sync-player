@@ -243,18 +243,75 @@ class MediaOverlayPositionTest {
         var visible by mutableStateOf(true)
         composeRule.setContent {
             MaterialTheme {
-                var topBarHeight by remember { mutableIntStateOf(0) }
+                val snackbarHostState = remember { SnackbarHostState() }
                 Box(Modifier.fillMaxSize().testTag("player_frame")) {
-                    AuroraTopRow("video.mp4", visible, onHeightChanged = { topBarHeight = it }) {}
-                    AuroraPill(PlayerOverlay.Next, controlsVisible = visible, topBarHeightPx = topBarHeight)
+                    PlayerScreenChromeLayout(
+                        overlayState = PlayerOverlayUiState(overlay = PlayerOverlay.Next),
+                        rippleEvent = null,
+                        snackbarHostState = snackbarHostState,
+                        topChrome = { PlayerTopChrome("video.mp4", visible) {} },
+                        bottomChrome = {},
+                        settingsModal = {},
+                    )
                 }
             }
         }
         dispatchInsets(top = 24, left = 48, right = 32, status = 24)
         assertTopSafeCenteredBelow("player_frame", "player_top_island", "player_feedback_pill", 48, 32)
+        val visiblePillTop = composeRule.onNodeWithTag("player_feedback_pill").fetchSemanticsNode().boundsInRoot.top
         composeRule.runOnIdle { visible = false }
         composeRule.waitForIdle()
         assertTopSafeCenteredBelow("player_frame", null, "player_feedback_pill", 48, 32)
+        val hiddenPillTop = composeRule.onNodeWithTag("player_feedback_pill").fetchSemanticsNode().boundsInRoot.top
+        assertEquals("top pill must stay at the same Y when top bar hides", visiblePillTop, hiddenPillTop, 0.5f)
+    }
+
+    @Test fun largeFontTopPillStaysFixedWhenPlayerAndImageTopBarsHide() {
+        val longName = "very_long_media_filename_that_triggers_tall_top_bar_at_large_font_scales_2027.mp4"
+        var visible by mutableStateOf(true)
+        composeRule.setContent {
+            val scaled = Density(composeRule.density.density, 2.0f)
+            CompositionLocalProvider(LocalDensity provides scaled) {
+                MaterialTheme {
+                    val snackbarHostState = remember { SnackbarHostState() }
+                    Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxWidth().height(500.dp).testTag("player_box")) {
+                            PlayerScreenChromeLayout(
+                                overlayState = PlayerOverlayUiState(overlay = PlayerOverlay.Next),
+                                rippleEvent = null,
+                                snackbarHostState = snackbarHostState,
+                                topChrome = { PlayerTopChrome(longName, visible) {} },
+                                bottomChrome = {},
+                                settingsModal = {},
+                            )
+                        }
+                        Box(Modifier.fillMaxWidth().height(500.dp).align(Alignment.BottomCenter).testTag("image_box")) {
+                            ImageChromeLayout(
+                                loadingIsTopLine = false,
+                                topBar = {
+                                    if (visible) ImageTopBar(longName, false, {}, {}, false, {}, {})
+                                },
+                                loadingIndicator = {},
+                                topOverlay = { ImageOverlayHost(ImageOverlay.Next, applyTopOffset = false) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        val playerBar = composeRule.onNodeWithTag("player_top_island").fetchSemanticsNode().boundsInRoot
+        val playerVisibleTop = composeRule.onNodeWithTag("player_feedback_pill").fetchSemanticsNode().boundsInRoot.top
+        val imageBar = composeRule.onNodeWithTag("image_top_island").fetchSemanticsNode().boundsInRoot
+        val imageVisibleTop = composeRule.onNodeWithTag("image_feedback_pill").fetchSemanticsNode().boundsInRoot.top
+        assertTrue("player pill must clear enlarged bar", playerVisibleTop >= playerBar.bottom)
+        assertTrue("image pill must clear enlarged bar", imageVisibleTop >= imageBar.bottom)
+
+        composeRule.runOnIdle { visible = false }
+        composeRule.waitForIdle()
+        val playerHiddenTop = composeRule.onNodeWithTag("player_feedback_pill").fetchSemanticsNode().boundsInRoot.top
+        val imageHiddenTop = composeRule.onNodeWithTag("image_feedback_pill").fetchSemanticsNode().boundsInRoot.top
+        assertEquals("player pill must not shift when enlarged bar hides", playerVisibleTop, playerHiddenTop, 0.5f)
+        assertEquals("image pill must not shift when enlarged bar hides", imageVisibleTop, imageHiddenTop, 0.5f)
     }
 
     @Test fun speedPillClearsHorizontalCutoutAndTopBar() {
@@ -488,7 +545,7 @@ class MediaOverlayPositionTest {
     @Test fun playerScreenChromeLayoutCoversAllPlacementBranches() {
         var containerHeight by mutableStateOf(600.dp)
         var overlayState by mutableStateOf(PlayerOverlayUiState(speedMultiplier = 2f, overlay = PlayerOverlay.Next))
-        val topBarDp = 40.dp
+        val topBarDp = 56.dp
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             MaterialTheme {

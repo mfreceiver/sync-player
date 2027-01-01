@@ -1,5 +1,7 @@
 package cn.vectory.syncplayer.player
 
+import cn.vectory.syncplayer.ui.components.MediaFeedbackTokens
+
 internal data class PlayerBottomOccupiedInputs(
     val heightPx: Int,
     val navBottomPx: Int,
@@ -13,12 +15,13 @@ internal data class PlayerTopFeedbackInputs(
     val heightPx: Int,
     val topBarBottomPx: Int,
     val safeTopPx: Int,
-    val compactTopMarginPx: Int,
+    val fixedTopOffsetPx: Int,
     val barGapPx: Int,
     val stackGapPx: Int,
     val bottomOccupiedTopPx: Int,
     val speedHeightPx: Int,
     val transientHeightPx: Int,
+    val rememberedTopBarContentHeightPx: Int = 0,
 )
 
 internal data class PlayerTopFeedbackPlacement(
@@ -69,11 +72,13 @@ internal fun shouldPlaceTopTransientPill(
 }
 
 internal fun resolveTopFeedbackPlacement(inputs: PlayerTopFeedbackInputs): PlayerTopFeedbackPlacement {
-    val topAnchorY = if (inputs.topBarBottomPx > 0) {
-        inputs.topBarBottomPx + inputs.barGapPx
-    } else {
-        inputs.safeTopPx + inputs.compactTopMarginPx
-    }
+    val topAnchorY = MediaFeedbackTokens.resolveTopAnchorYPx(
+        topBarBottomPx = inputs.topBarBottomPx,
+        safeTopPx = inputs.safeTopPx,
+        fixedTopOffsetPx = inputs.fixedTopOffsetPx,
+        barGapPx = inputs.barGapPx,
+        rememberedTopBarContentHeightPx = inputs.rememberedTopBarContentHeightPx,
+    )
     val bottomClearBound = (inputs.bottomOccupiedTopPx - inputs.barGapPx).coerceAtLeast(0)
     val bottomLimit = minOf(inputs.heightPx / 2, bottomClearBound)
     val availableHeight = (bottomLimit - topAnchorY).coerceAtLeast(0)

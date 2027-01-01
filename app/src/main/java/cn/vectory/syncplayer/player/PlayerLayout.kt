@@ -51,6 +51,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import cn.vectory.syncplayer.R
 import cn.vectory.syncplayer.ui.components.MediaFeedbackTokens
 import cn.vectory.syncplayer.ui.components.MediaTopFeedbackAnimated
+import cn.vectory.syncplayer.ui.components.TopBarAnchorHeightCache
 import cn.vectory.syncplayer.ui.components.mediaTopFeedbackOffset
 import cn.vectory.syncplayer.ui.glass.GlassTokens
 
@@ -87,6 +88,8 @@ internal fun PlayerScreenChromeLayout(
 ) {
     val safeTopInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top)
     val navInsets = WindowInsets.navigationBars
+    val density = LocalDensity.current
+    val topBarAnchorCache = remember(density.density, density.fontScale) { TopBarAnchorHeightCache() }
     val topOverlay = overlayState.overlay?.takeUnless(::isSidePlayerOverlay)
     val sideOverlay = overlayState.overlay?.takeIf(::isSidePlayerOverlay)
     Layout(
@@ -101,7 +104,13 @@ internal fun PlayerScreenChromeLayout(
         ),
         modifier = modifier.fillMaxSize(),
     ) { groups, constraints ->
-        measurePlayerChrome(groups, constraints, safeTopInsets.getTop(this), navInsets.getBottom(this))
+        measurePlayerChrome(
+            groups = groups,
+            constraints = constraints,
+            safeTopPx = safeTopInsets.getTop(this),
+            navBottomPx = navInsets.getBottom(this),
+            topBarAnchorCache = topBarAnchorCache,
+        )
     }
 }
 
@@ -110,6 +119,7 @@ private fun MeasureScope.measurePlayerChrome(
     constraints: Constraints,
     safeTopPx: Int,
     navBottomPx: Int,
+    topBarAnchorCache: TopBarAnchorHeightCache,
 ): MeasureResult {
     val loose = constraints.copy(minWidth = 0, minHeight = 0)
     val top = groups[0].firstOrNull()?.measure(loose)
@@ -137,10 +147,20 @@ private fun MeasureScope.measurePlayerChrome(
         ),
     )
     val speedH = speed?.height ?: 0
+    val topBarBottomPx = top?.height ?: 0
+    val rememberedTopBarPx = topBarAnchorCache.recordAndGet(topBarBottomPx, safeTopPx)
     val topPlacement = resolveTopFeedbackPlacement(
         PlayerTopFeedbackInputs(
-            height, top?.height ?: 0, safeTopPx, MediaFeedbackTokens.CompactTopMargin.roundToPx(),
-            barGapPx, TopFeedbackStackGap.roundToPx(), bottomTop, speedH, transient?.height ?: 0,
+            heightPx = height,
+            topBarBottomPx = topBarBottomPx,
+            safeTopPx = safeTopPx,
+            fixedTopOffsetPx = MediaFeedbackTokens.FixedTopAnchorOffset.roundToPx(),
+            barGapPx = barGapPx,
+            stackGapPx = TopFeedbackStackGap.roundToPx(),
+            bottomOccupiedTopPx = bottomTop,
+            speedHeightPx = speedH,
+            transientHeightPx = transient?.height ?: 0,
+            rememberedTopBarContentHeightPx = rememberedTopBarPx,
         ),
     )
     return layout(width, height) {

@@ -47,6 +47,7 @@ import cn.vectory.syncplayer.R
 import cn.vectory.syncplayer.ui.components.MediaFeedbackPill
 import cn.vectory.syncplayer.ui.components.MediaFeedbackTokens
 import cn.vectory.syncplayer.ui.components.MediaTopFeedbackAnimated
+import cn.vectory.syncplayer.ui.components.TopBarAnchorHeightCache
 import cn.vectory.syncplayer.ui.components.mediaTopFeedbackOffset
 import cn.vectory.syncplayer.ui.components.showTrashUndoSnackbar
 import androidx.compose.ui.platform.LocalContext
@@ -415,6 +416,8 @@ internal fun ImageChromeLayout(
     modifier: Modifier = Modifier,
 ) {
     val safeTopInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top)
+    val density = LocalDensity.current
+    val topBarAnchorCache = remember(density.density, density.fontScale) { TopBarAnchorHeightCache() }
     Layout(
         contents = listOf(topBar, loadingIndicator, topOverlay),
         modifier = modifier.fillMaxSize(),
@@ -424,14 +427,21 @@ internal fun ImageChromeLayout(
         val topBarBottomPx = topBarPlaceable?.height ?: 0
         val safeTopPx = safeTopInsets.getTop(this)
         val barGapPx = MediaFeedbackTokens.BarGap.roundToPx()
-        val compactTopPx = MediaFeedbackTokens.CompactTopMargin.roundToPx()
+        val fixedTopPx = MediaFeedbackTokens.FixedTopAnchorOffset.roundToPx()
+        val rememberedTopBarPx = topBarAnchorCache.recordAndGet(topBarBottomPx, safeTopPx)
         val lineGapPx = 2.dp.roundToPx()
         val loadingY = if (loadingIsTopLine) {
             if (topBarBottomPx > 0) topBarBottomPx + lineGapPx else safeTopPx
         } else {
             0
         }
-        val overlayY = if (topBarBottomPx > 0) topBarBottomPx + barGapPx else safeTopPx + compactTopPx
+        val overlayY = MediaFeedbackTokens.resolveTopAnchorYPx(
+            topBarBottomPx = topBarBottomPx,
+            safeTopPx = safeTopPx,
+            fixedTopOffsetPx = fixedTopPx,
+            barGapPx = barGapPx,
+            rememberedTopBarContentHeightPx = rememberedTopBarPx,
+        )
         val loadingConstraints = if (loadingIsTopLine) loose else constraints
         val loadingPlaceable = loadingList.firstOrNull()?.measure(loadingConstraints)
         val overlayPlaceable = overlayList.firstOrNull()?.measure(loose)

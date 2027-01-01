@@ -1338,3 +1338,17 @@
 - **侧边物理固定锚点与快照安全退场缓存**：`AuroraSideOverlay` 拆分为左右两个固定宿主（左：`Brightness` 与负向 `Skip`；右：`Volume` 与正向 `Skip`），改用 `AbsoluteAlignment.CenterLeft` / `CenterRight` 与物理左右 `WindowInsetsSides.Left + Right`，确保 RTL 下与 `PlayerGestureReducer` 的物理左右手势一致，退场内容始终留在原侧原地淡出。`ImageOverlayHost`、`PlayerTopFeedbackCluster`/`PlayerTopFeedbackSlots` 与 `SideEdgeOverlaySlot` 统一改用 `mutableStateOf`/`mutableFloatStateOf` + `SideEffect` 快照安全缓存，当帧直出新值、仅在成功提交组合后记录退场回退值。
 - **缩略图三态、失败重启、加载延迟重置与波纹原子性**：`ImageViewerViewModel` 用 `ThumbnailState { Loading, Ready, Failed }` 区分完成与成功，仅在 `state == Ready` 时投影 `hasThumbnail = true`，新尺寸请求立即重新投影为 `false` 并拒绝过期回调；同槽同尺寸的 `Failed` 缩略图重启请求时不再复用旧终止 key，改为分配单调递增新 `revision`（旧 key 迟到回调仍被拒绝）；`ImageLoadingIndicator` 的 `250ms` spinner 延迟按 `slotKey` 重置；`DoubleTapRipple` 改用 `remember(event.sequence)` 原子绑定新序列的 `Animatable(0f)` 与完成标记。
 - **清理与文档对齐**：删除 `strings.xml` 中 3 条零引用文案（`player_speed_up`、`player_overlay_trash_in`、`player_overlay_trash_out`）、`MediaFeedbackTokens.Radius` 死常量及仅绕过动画的 `ImageOverlayView` 包装（`ImageOverlayHost` 提升为 `internal` 供生产与测试共用）；`MediaFeedbackPillTest` 改为独立字面量断言；加固 `MediaOverlayClockTest`（严格校验应当存在的顶栏节点、逐帧断言 `snackbar.bottom <= progressZone.top`、`DoubleTapRipple` 重置前后像素验证与结束卸载）与 `MediaOverlayPositionTest`（窄短大字体场景走生产 `PlayerScreenChromeLayout`）。保留 ADR-019 的 4 个 `DisposableEffect` 及既有顺序。
+
+## ADR-059 媒体顶部轻提示采用固定顶栏避让锚点（取代显隐切换双位置）
+
+- **状态**：已采纳（修订 ADR-058 第 3 条的隐藏态顶部锚点）
+- **日期**：2027-01-01
+- **背景**：ADR-058 将顶栏可见态锚点设为 `topBarBottom + 8dp`（常规字号下 `safeDrawingTop + 64dp`），隐藏态收紧至 `safeDrawingTop + 12dp`。真机使用中，标题栏显示或隐藏会导致顶部提示胶囊在纵向明显上下跳动，反而分散注意力。
+- **决策**：
+  - 视频播放器（`PlayerScreenChromeLayout` / `PlayerChromePlacement`）与图片查看器（`ImageChromeLayout`）统一通过 `MediaFeedbackTokens.resolveTopAnchorYPx` 与 `TopBarAnchorHeightCache` 计算顶部锚点。
+  - 删除 `MediaFeedbackTokens.CompactTopMargin`（`12dp`），改为 `FixedTopAnchorOffset = FallbackTopBarClearance + BarGap`（`64dp`，与常规字号下 `8dp` 顶边距 + `48dp` 最小顶栏 + `8dp` 间距一致）。
+  - `TopBarAnchorHeightCache` 按当前 `(density, fontScale)` 记录测量过的最高顶栏净高（`topBarBottom - safeTop`），并取 `max(safeTop + 64dp, safeTop + cachedBarHeight + 8dp, topBarBottom + 8dp)`；在 `density` 或 `fontScale` 变化时重置缓存。`resolveTopFeedbackOffset` 同步改为同一固定下界。
+  - 保留 `AuroraChromeTransition` 退场快照失效逻辑、视频底栏/Snackbar 避让、短高可用区降级与图片 `2dp` 加载细线位置不变。
+- **放弃的方案**：隐藏时收紧到 `safeDrawingTop + 12dp`（造成显隐跳动，用户明确否定）；纯写死 `64dp` 不缓存大字体实测高度（大字体下显隐仍会跳动）。
+- **后果**：常规与大字体下标题栏显隐均不再引起顶部提示纵向跳动；隐藏态顶部仍留出约一个标题栏高度的空白（短高可用区预算继续防止越过中线或压住底栏/Snackbar）。
+- **影响文件**：`ui/components/MediaFeedbackPill.kt`、`player/{PlayerChromePlacement,PlayerLayout}.kt`、`imageviewer/ImageViewerScreen.kt`、`app/src/test/java/cn/vectory/syncplayer/player/{MediaFeedbackPillTest,MediaOverlayPositionTest,MediaOverlayClockTest}.kt`、`docs/specs/conventions.md`
