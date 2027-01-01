@@ -89,7 +89,7 @@ Room DAO / RemoteFileClient (SMB/SFTP)
 
 ## Key Directories
 
-> 生产代码共 250 个 `.kt`（`app/src/main/java`），下表按包列出关键文件。组件分类规则与存量违例见
+> 生产代码共 251 个 `.kt`（`app/src/main/java`），下表按包列出关键文件。组件分类规则与存量违例见
 > [`ARCHITECTURE.md`](../../ARCHITECTURE.md) 与 `scripts/arch_check.py`；标 ⚠ 的条目是已知待改造项。
 
 ```
@@ -234,6 +234,7 @@ app/src/main/java/cn/vectory/syncplayer/
 │   │                                #   → 取恢复位置 → prepare（前台判定在 effect 运行时读取）
 │   ├── PlayerFeedbackEffects.kt    # PlayerParameterEffects（音量/速度）/ PlayerSettingsPopupGuard / PlayerUndoSnackbarEffect /
 │   │                                #   PlayerErrorSnackbarEffect
+│   ├── PlayerChromePlacement.kt    # 播放器顶部/底部反馈动态布局与短高降级纯几何计算
 │   ├── PlayerLayout.kt             # PlayerTopChrome / PlayerBottomChrome / PlayerSettingsModalHost / PlayerFeedbackLayer /
 │   │                                #   PlayerErrorOverlay：无状态布局壳，内容仍是 AuroraPlayerUi 的控件
 │   ├── PlayerViewModel.kt          # MVI: PlayerUiState + currentPosition / seekPresentation / progressScrubState /
