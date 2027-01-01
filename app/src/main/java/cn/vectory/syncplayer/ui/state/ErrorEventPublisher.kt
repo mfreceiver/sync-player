@@ -17,6 +17,7 @@ internal class ErrorEventPublisher(
     private val publish: (ErrorEvent?) -> Unit = {},
 ) {
     private val seq = AtomicLong(0L)
+    private val publishVersion = AtomicLong(0L)
     private val _events = MutableStateFlow<ErrorEvent?>(null)
     val events: StateFlow<ErrorEvent?> = _events.asStateFlow()
 
@@ -34,15 +35,23 @@ internal class ErrorEventPublisher(
 
     fun show(message: String) {
         val event = ErrorEvent(message, seq.incrementAndGet())
-        _events.value = event
-        publish(event)
+        emit(event)
     }
 
     fun clear(expectedSeq: Long? = null) {
         val current = _events.value
         if (expectedSeq == null || current?.seq == expectedSeq) {
-            _events.value = null
-            publish(null)
+            emit(null)
+        }
+    }
+
+    private fun emit(event: ErrorEvent?) {
+        val version = publishVersion.incrementAndGet()
+        _events.value = event
+        // Guard against re-entrant collectors that publish a newer event synchronously during
+        // _events.value assignment, so an older call never overwrites the newer projection.
+        if (publishVersion.get() == version) {
+            publish(event)
         }
     }
 }

@@ -73,4 +73,17 @@ class GestureKernelTest {
         assertFalse(up.signals.any { it is GestureSignal.SingleTap || it is GestureSignal.DoubleTap })
         assertTrue(kernel.accept(GestureInput.Timeout(old.token, old.atMs)).signals.isEmpty())
     }
+
+    @Test fun lateHoldTimeoutDoesNotAllowDoubleTapCommit() {
+        val kernel = GestureKernel(policy)
+        kernel.accept(GestureInput.Down(pointer(1, 0f), 0))
+        kernel.accept(GestureInput.Up(pointer(1, 0f), 10, zero))
+        val hold = kernel.accept(GestureInput.Down(pointer(1, 0f), 60)).deadlines.single()
+        val up = kernel.accept(GestureInput.Up(pointer(1, 0f), hold.atMs + 1, zero))
+        assertEquals(
+            listOf(GestureSignal.HoldStart(PointPx(0f, 0f)), GestureSignal.HoldEnd, GestureSignal.AllUp),
+            up.signals,
+        )
+        assertTrue(kernel.accept(GestureInput.Timeout(hold.token, hold.atMs + 2)).signals.isEmpty())
+    }
 }

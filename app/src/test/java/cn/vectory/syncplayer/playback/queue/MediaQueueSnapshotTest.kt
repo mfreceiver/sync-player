@@ -137,4 +137,12 @@ class MediaQueueSnapshotTest {
         assertEquals(QueueNeighbors(1L, 0, null, 3L), third.neighbors(1L))
         assertEquals(QueueNeighbors(3L, 1, 1L, null), third.neighbors(3L))
     }
+
+    @Test(expected = UnsupportedOperationException::class)
+    fun `exposed ids list rejects mutation`() {
+        val snapshot = MediaQueueSnapshot.empty().updated(listOf(1L, 2L, 3L))
+        @Suppress("UNCHECKED_CAST")
+        val mutable = snapshot.ids as MutableList<Long>
+        mutable.clear()
+    }
 }

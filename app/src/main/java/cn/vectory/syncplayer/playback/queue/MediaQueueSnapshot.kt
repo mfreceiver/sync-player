@@ -1,5 +1,7 @@
 package cn.vectory.syncplayer.playback.queue
 
+import java.util.Collections
+
 /** Direction of an adjacent id lookup within a [MediaQueueSnapshot]. */
 internal enum class QueueDirection { Previous, Next }
 
@@ -33,7 +35,7 @@ internal class MediaQueueSnapshot private constructor(
      */
     fun updated(ids: List<Long>): MediaQueueSnapshot {
         if (ids == this.ids) return this
-        return MediaQueueSnapshot(revision + 1, ids.toList())
+        return MediaQueueSnapshot(revision + 1, Collections.unmodifiableList(ids.toList()))
     }
 
     /** Resolves the first occurrence of [currentId] and its immediate neighbours. */

@@ -45,14 +45,16 @@ class MediaActionGuardTest {
     }
 
     @Test
-    fun `refresh operations increment per media id and stay independent`() {
+    fun `refresh operations allocate monotonic tickets and stay independent per media id`() {
         val firstA = guard.nextRefresh(1L, loadGeneration = 10L)
         val firstB = guard.nextRefresh(2L, loadGeneration = 20L)
         val secondA = guard.nextRefresh(1L, loadGeneration = 11L)
 
-        assertEquals(RefreshTicket(mediaId = 1L, operation = 1L, loadGeneration = 10L), firstA)
-        assertEquals(RefreshTicket(mediaId = 2L, operation = 1L, loadGeneration = 20L), firstB)
-        assertEquals(RefreshTicket(mediaId = 1L, operation = 2L, loadGeneration = 11L), secondA)
+        assertTrue(firstB.operation > firstA.operation)
+        assertTrue(secondA.operation > firstB.operation)
+        assertEquals(1L, firstA.mediaId)
+        assertEquals(2L, firstB.mediaId)
+        assertEquals(1L, secondA.mediaId)
 
         assertTrue(guard.isLatest(secondA))
         assertFalse(guard.isLatest(firstA))
@@ -82,5 +84,23 @@ class MediaActionGuardTest {
 
         assertTrue(guard.tryBegin(6L))
         assertTrue(guard.isLatest(ticket))
+    }
+
+    @Test
+    fun `retiring a ticket prevents collision with future refreshes and preserves newer ones`() {
+        val first = guard.nextRefresh(1L, loadGeneration = 1L)
+        val other = guard.nextRefresh(2L, loadGeneration = 1L)
+        guard.retire(first)
+
+        assertFalse(guard.isLatest(first))
+        assertTrue(guard.isLatest(other))
+
+        val reissued = guard.nextRefresh(1L, loadGeneration = 1L)
+        assertTrue(reissued.operation > first.operation)
+        assertFalse(guard.isLatest(first))
+        assertTrue(guard.isLatest(reissued))
+
+        guard.retire(first)
+        assertTrue(guard.isLatest(reissued))
     }
 }

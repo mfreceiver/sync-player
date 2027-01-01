@@ -14,45 +14,65 @@ internal class GestureKernel(private val policy: GesturePolicy) {
 
     fun accept(input: GestureInput): GestureOutput {
         val signals = mutableListOf<GestureSignal>()
-        when (input) {
-            is GestureInput.Cancel -> return reset(input.reason)
-            is GestureInput.Down -> {
-                if (state != State.Idle) return reset(CancelReason.Superseded)
-                pointerId = input.pointer.id
-                origin = input.pointer.point
-                previous = origin
-                eligible = true
-                state = State.Tracking
-                signals.addAll(taps.down(origin, input.timeMs))
-                signals.add(GestureSignal.Press(origin))
+        val output = when (input) {
+            is GestureInput.Cancel -> reset(input.reason)
+            is GestureInput.Down -> handleDown(input, signals)
+            is GestureInput.Move -> updateOutput(input.pointers, signals)
+            is GestureInput.PointerSetChanged -> updateOutput(input.pointers, signals)
+            is GestureInput.Up -> handleUp(input, signals)
+            is GestureInput.Timeout -> handleTimeout(input, signals)
+        }
+        return output
+    }
+
+    private fun handleDown(input: GestureInput.Down, signals: MutableList<GestureSignal>): GestureOutput {
+        if (state != State.Idle) return reset(CancelReason.Superseded)
+        pointerId = input.pointer.id
+        origin = input.pointer.point
+        previous = origin
+        eligible = true
+        state = State.Tracking
+        signals.addAll(taps.down(origin, input.timeMs))
+        signals.add(GestureSignal.Press(origin))
+        return currentOutput(signals)
+    }
+
+    private fun handleUp(input: GestureInput.Up, signals: MutableList<GestureSignal>): GestureOutput {
+        if (state == State.Idle || state == State.Multi) return currentOutput(signals)
+        if (input.pointer.id != pointerId) return reset(CancelReason.PointerLost)
+        if (state == State.Tracking || state == State.Reanchored) {
+            updatePointers(listOf(input.pointer), signals)
+        }
+        when {
+            state == State.Dragging -> {
+                dragTo(input.pointer.point, signals)
+                signals.add(GestureSignal.DragEnd(input.velocity))
             }
-            is GestureInput.Move -> updatePointers(input.pointers, signals)
-            is GestureInput.PointerSetChanged -> updatePointers(input.pointers, signals)
-            is GestureInput.Up -> {
-                if (state != State.Idle && state != State.Multi && input.pointer.id == pointerId) {
-                    if (state == State.Tracking || state == State.Reanchored) {
-                        updatePointers(listOf(input.pointer), signals)
-                    }
-                    if (state == State.Dragging) {
-                        dragTo(input.pointer.point, signals)
-                        signals.add(GestureSignal.DragEnd(input.velocity))
-                    } else if (state == State.Holding || (state == State.Tracking && eligible)) {
-                        signals.addAll(taps.up(input.pointer.point, input.timeMs))
-                    }
-                    state = State.Idle
-                    signals.add(GestureSignal.AllUp)
-                } else if (state != State.Idle && state != State.Multi) {
-                    return reset(CancelReason.PointerLost)
-                }
-            }
-            is GestureInput.Timeout -> {
-                val result = taps.timeout(input.token, input.timeMs, previous)
-                if (result.any { it is GestureSignal.HoldStart }) state = State.Holding
-                signals.addAll(result)
+            state == State.Holding || (state == State.Tracking && eligible) -> {
+                val tapSignals = taps.up(input.pointer.point, input.timeMs)
+                if (tapSignals.any { it is GestureSignal.HoldStart }) state = State.Holding
+                signals.addAll(tapSignals)
             }
         }
-        return GestureOutput(signals, listOfNotNull(taps.deadline))
+        state = State.Idle
+        signals.add(GestureSignal.AllUp)
+        return currentOutput(signals)
     }
+
+    private fun handleTimeout(input: GestureInput.Timeout, signals: MutableList<GestureSignal>): GestureOutput {
+        val result = taps.timeout(input.token, input.timeMs, previous)
+        if (result.any { it is GestureSignal.HoldStart }) state = State.Holding
+        signals.addAll(result)
+        return currentOutput(signals)
+    }
+
+    private fun updateOutput(pointers: List<PointerSample>, signals: MutableList<GestureSignal>): GestureOutput {
+        updatePointers(pointers, signals)
+        return currentOutput(signals)
+    }
+
+    private fun currentOutput(signals: List<GestureSignal>): GestureOutput =
+        GestureOutput(signals, listOfNotNull(taps.deadline))
 
     private fun updatePointers(pointers: List<PointerSample>, signals: MutableList<GestureSignal>) {
         if (state == State.Idle) return

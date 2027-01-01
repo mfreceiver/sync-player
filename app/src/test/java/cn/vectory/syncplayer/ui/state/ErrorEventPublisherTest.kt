@@ -1,5 +1,9 @@
 package cn.vectory.syncplayer.ui.state
 
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -83,5 +87,31 @@ class ErrorEventPublisherTest {
 
         publisher.clear(checkNotNull(event).seq)
         assertEquals(listOf(event, null), published)
+    }
+
+    @Test
+    fun reentrantCollectorKeepsCallbackAndStateFlowAligned() = runTest {
+        var projected: ErrorEvent? = null
+        val callbacks = mutableListOf<ErrorEvent?>()
+        val publisher = ErrorEventPublisher {
+            projected = it
+            callbacks += it
+        }
+        val job = launch(context = Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+            publisher.events.collect { event ->
+                if (event?.message == "A") {
+                    publisher.show("B")
+                }
+            }
+        }
+        try {
+            publisher.show("A")
+            val latest = checkNotNull(publisher.events.value)
+            assertEquals("B", latest.message)
+            assertEquals(latest, projected)
+            assertEquals(latest, callbacks.last())
+        } finally {
+            job.cancel()
+        }
     }
 }

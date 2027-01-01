@@ -24,19 +24,15 @@ internal data class RefreshTicket(
  *   for A never invalidates B) and stores only that media's latest ticket.
  * - [isLatest] is true only when [ticket] is the stored latest ticket for its media id.
  *
- * The latest-ticket map keeps one entry per media id visited in the playback session (a refresh counter
- * must not be reset, otherwise an old ticket could become current again); entries are overwritten in
- * place, and [finish] keeps the in-flight set bounded to active actions.
+ * The latest-ticket map stores at most one active ticket per media id; calling [retire] releases a
+ * finished ticket without resetting the monotonic [nextOperation] counter, so a retired ticket can
+ * never collide with a future refresh for the same media id.
  */
 internal class MediaActionGuard {
 
-    private data class RefreshState(
-        val operation: Long,
-        val ticket: RefreshTicket,
-    )
-
+    private var nextOperation = 0L
     private val inFlight = mutableSetOf<Long>()
-    private val refreshStates = mutableMapOf<Long, RefreshState>()
+    private val latestTickets = mutableMapOf<Long, RefreshTicket>()
 
     /** Starts an action for [mediaId]; false when that media already has one in flight. */
     fun tryBegin(mediaId: Long): Boolean = inFlight.add(mediaId)
@@ -48,16 +44,23 @@ internal class MediaActionGuard {
 
     /** Allocates and records the next refresh ticket for [mediaId] under [loadGeneration]. */
     fun nextRefresh(mediaId: Long, loadGeneration: Long): RefreshTicket {
-        val nextOperation = (refreshStates[mediaId]?.operation ?: 0L) + 1L
+        val operation = ++nextOperation
         val ticket = RefreshTicket(
             mediaId = mediaId,
-            operation = nextOperation,
+            operation = operation,
             loadGeneration = loadGeneration,
         )
-        refreshStates[mediaId] = RefreshState(operation = nextOperation, ticket = ticket)
+        latestTickets[mediaId] = ticket
         return ticket
     }
 
     /** True only when [ticket] is still the latest refresh ticket recorded for its media id. */
-    fun isLatest(ticket: RefreshTicket): Boolean = refreshStates[ticket.mediaId]?.ticket == ticket
+    fun isLatest(ticket: RefreshTicket): Boolean = latestTickets[ticket.mediaId] == ticket
+
+    /** Retires [ticket] if it is still stored as the latest ticket for its media id. */
+    fun retire(ticket: RefreshTicket) {
+        if (latestTickets[ticket.mediaId] == ticket) {
+            latestTickets.remove(ticket.mediaId)
+        }
+    }
 }

@@ -40,4 +40,35 @@ class TapArbiterTest {
         assertTrue(single.token > hold.token)
         assertEquals(listOf(GestureSignal.SingleTap(point)), taps.timeout(single.token, single.atMs, point))
     }
+
+    @Test fun lateHoldDeadlineBeatsDoubleTapUp() {
+        val taps = arbiter()
+        taps.down(point, 0)
+        taps.up(point, 10)
+        taps.down(point, 60)
+        val hold = taps.deadline!!
+        val signals = taps.up(point, hold.atMs + 1)
+        assertEquals(listOf(GestureSignal.HoldStart(point), GestureSignal.HoldEnd), signals)
+        assertTrue(taps.timeout(hold.token, hold.atMs + 2, point).isEmpty())
+    }
+
+    @Test fun exactDoubleTapDeadlineIsOrderIndependent() {
+        val downFirst = arbiter()
+        downFirst.down(point, 0)
+        downFirst.up(point, 10)
+        val deadline = downFirst.deadline!!
+        val downFirstSignals = downFirst.down(point, deadline.atMs)
+        val downFirstTimeout = downFirst.timeout(deadline.token, deadline.atMs, point)
+
+        val timeoutFirst = arbiter()
+        timeoutFirst.down(point, 0)
+        timeoutFirst.up(point, 10)
+        val timeoutSignals = timeoutFirst.timeout(timeoutFirst.deadline!!.token, deadline.atMs, point)
+        val timeoutDown = timeoutFirst.down(point, deadline.atMs)
+
+        assertEquals(listOf(GestureSignal.SingleTap(point)), downFirstSignals)
+        assertTrue(downFirstTimeout.isEmpty())
+        assertEquals(listOf(GestureSignal.SingleTap(point)), timeoutSignals)
+        assertTrue(timeoutDown.isEmpty())
+    }
 }

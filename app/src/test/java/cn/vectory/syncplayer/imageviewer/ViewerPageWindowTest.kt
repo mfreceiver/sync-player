@@ -22,15 +22,13 @@ class ViewerPageWindowTest {
         metadata: MetadataState = MetadataState.Ready,
         decode: DecodeState = DecodeState.Ready,
         entity: VideoItemEntity? = videoItem(imageId),
-        decodeKey: ViewerDecodeKey? = null,
-        intrinsic: GestureSize? = null,
     ) = ImageSlot(
         key = ImageSlotKey(imageId, generation),
         entity = entity,
         metadata = metadata,
         decode = decode,
-        decodeKey = decodeKey,
-        intrinsic = intrinsic,
+        decodeKey = null,
+        intrinsic = null,
     )
 
     private fun window(

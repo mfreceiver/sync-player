@@ -50,8 +50,8 @@ internal data class ImageSlot(
 /**
  * At most three slots around the visible image.
  *
- * [revision] is the queue revision: it changes only when the queue/window composition changes,
- * and must NOT be incremented when decode callbacks or metadata results arrive.
+ * [revision] is strictly the queue revision: rotating `previous`/`current`/`next` within the same
+ * queue, or applying metadata and decode callbacks, must preserve the existing [revision].
  */
 internal data class ViewerWindow(
     val revision: Long,
