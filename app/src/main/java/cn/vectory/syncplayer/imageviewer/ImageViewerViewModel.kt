@@ -242,12 +242,26 @@ class ImageViewerViewModel @Inject constructor(
     }
 
     internal fun completeDecode(key: ViewerDecodeKey, success: Boolean, intrinsic: GestureSize?): Boolean {
-        val slot = _window.value?.allSlots()?.firstOrNull { it.key == key.slot } ?: return false
-        if (key.kind == ImageRequestKind.Thumbnail) {
-            if (thumbnails[key.slot] != (key to false)) return false
-            thumbnails[key.slot] = key to true
-            return true
+        val slot = _window.value?.allSlots()?.firstOrNull { it.key == key.slot }
+        return when {
+            slot == null -> false
+            key.kind == ImageRequestKind.Thumbnail -> completeThumbnailDecode(key)
+            else -> completeFullDecode(slot, key, success, intrinsic)
         }
+    }
+
+    private fun completeThumbnailDecode(key: ViewerDecodeKey): Boolean {
+        if (thumbnails[key.slot] != (key to false)) return false
+        thumbnails[key.slot] = key to true
+        return true
+    }
+
+    private fun completeFullDecode(
+        slot: ImageSlot,
+        key: ViewerDecodeKey,
+        success: Boolean,
+        intrinsic: GestureSize?,
+    ): Boolean {
         if (slot.decodeKey != key || slot.decode != DecodeState.Loading) return false
         updateSlot(key.slot) {
             it.copy(

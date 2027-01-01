@@ -41,7 +41,7 @@ internal fun distributeHorizontal(
 ): HorizontalResult {
     val safeBound = if (boundX.isFinite() && boundX > 0f) boundX else 0f
     val desired = contentX + rawPageX + deltaX
-    val content = desired.coerceIn(-safeBound, safeBound)
+    val content = if (safeBound == 0f) 0f else desired.coerceIn(-safeBound, safeBound)
     return HorizontalResult(contentX = content, rawPageX = desired - content)
 }
 
@@ -54,22 +54,22 @@ internal fun resolvePageRelease(
     if (!pageX.isFinite() || pageX == 0f) return PageReleaseDecision.None
     val direction = if (pageX > 0f) PageDirection.Previous else PageDirection.Next
     val hasTarget = if (direction == PageDirection.Previous) availability.previous else availability.next
-    val vx = velocity.x
-    val vy = velocity.y
-    val validVelocity = vx.isFinite() && vy.isFinite()
-    val horizontalDominant = abs(vx) >= thresholds.horizontalRatio * abs(vy)
-    val strongVelocity = validVelocity && abs(vx) >= thresholds.minimumFlingVelocityPx && horizontalDominant
-    val oppositeSigns = sign(vx) * sign(pageX) < 0f
-    if (strongVelocity && oppositeSigns) return PageReleaseDecision.Return
+    val strongVelocity = isStrongHorizontalVelocity(velocity, thresholds)
+    val sameSign = sign(velocity.x) * sign(pageX)
+    val reversed = strongVelocity && sameSign < 0f
     val byDistance = abs(pageX) >= thresholds.distancePx
-    val sameDirection = sign(vx) * sign(pageX) > 0f
-    val byFling = abs(pageX) >= thresholds.minimumFlingDistancePx && sameDirection && strongVelocity
-    if (!(byDistance || byFling)) return PageReleaseDecision.Return
-    return if (hasTarget) {
-        PageReleaseDecision.Turn(direction)
-    } else {
-        PageReleaseDecision.Boundary(direction)
+    val byFling = abs(pageX) >= thresholds.minimumFlingDistancePx && sameSign > 0f && strongVelocity
+    return when {
+        reversed || !(byDistance || byFling) -> PageReleaseDecision.Return
+        hasTarget -> PageReleaseDecision.Turn(direction)
+        else -> PageReleaseDecision.Boundary(direction)
     }
+}
+
+private fun isStrongHorizontalVelocity(velocity: VelocityPx, thresholds: PageThresholds): Boolean {
+    val valid = velocity.x.isFinite() && velocity.y.isFinite()
+    val horizontalDominant = abs(velocity.x) >= thresholds.horizontalRatio * abs(velocity.y)
+    return valid && abs(velocity.x) >= thresholds.minimumFlingVelocityPx && horizontalDominant
 }
 
 internal fun resistedDistance(raw: Float, limit: Float): Float {
