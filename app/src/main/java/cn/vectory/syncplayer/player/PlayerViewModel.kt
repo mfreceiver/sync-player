@@ -379,8 +379,7 @@ class PlayerViewModel @Inject constructor(
         val isSameVideo = (videoItemId == _uiState.value.videoItem?.id && _uiState.value.videoItem != null)
 
         if (!isSameVideo) {
-            cancelSeek()
-            _seekPresentation.update { it.copy(mediaGeneration = generation) }
+            publishSeek(SeekPresentation(mediaGeneration = generation))
             inFlightSwitchGeneration = generation
             _currentPosition.value = 0L
             _pendingRestore.value = null
@@ -417,6 +416,7 @@ class PlayerViewModel @Inject constructor(
                         _currentPosition.value = targetPosition
                     }
 
+                    publishSeek(SeekPresentation(mediaGeneration = generation))
                     val gain = video.audioGainDb ?: 0f
                     val effectiveGain = if (_uiState.value.volumeBalance && video.audioGainDb != null) gain else 0f
                     _uiState.update { it.copy(
@@ -425,11 +425,7 @@ class PlayerViewModel @Inject constructor(
                         playbackRecord = record,
                         currentGainDb = effectiveGain,
                         duration = record?.duration ?: 0L,
-                        seekTarget = -1L,
-                        isUserSeeking = false,
                     ) }
-                    _progressScrubState.value = ProgressScrubUiState()
-                    _gestureSeekState.value = GestureSeekUiState()
                     _overlayState.update { it.copy(speedMultiplier = null) }
                 } else {
                     clearSwitchThrough(generation)
@@ -669,35 +665,46 @@ class PlayerViewModel @Inject constructor(
         _uiState.update { it.copy(isLongPressing = longPressing) }
     }
 
-    private fun beginSeek(input: SeekInput, positionMs: Long): Long {
-        val duration = _uiState.value.duration.coerceAtLeast(0L)
+    private fun publishSeek(next: SeekPresentation, committedPositionMs: Long? = null) {
+        val previous = _seekPresentation.value
+        val trackDragging = next.phase == SeekPhase.Dragging && next.input == SeekInput.Track
+        val gestureDragging = next.phase == SeekPhase.Dragging && next.input == SeekInput.Gesture
+        val target = if (next.phase == SeekPhase.Settling) next.targetMs else -1L
+        _seekPresentation.value = next
+        _progressScrubState.value = if (trackDragging) {
+            ProgressScrubUiState(isActive = true, anchorPositionMs = next.anchorMs, targetPositionMs = next.targetMs)
+        } else ProgressScrubUiState()
+        val fraction = if (gestureDragging && next.durationMs > 0L) {
+            (next.targetMs.toDouble() / next.durationMs).toFloat().coerceIn(0f, 1f)
+        } else 0f
+        _gestureSeekState.value = when {
+            gestureDragging -> GestureSeekUiState(true, fraction, next.targetMs)
+            next.phase == SeekPhase.Settling -> GestureSeekUiState(targetMs = next.targetMs)
+            else -> GestureSeekUiState()
+        }
+        if (committedPositionMs != null) _currentPosition.value = committedPositionMs
+        val ui = _uiState.value
+        if (previous.phase != next.phase || ui.isUserSeeking != trackDragging || ui.seekTarget != target) {
+            _uiState.update { it.copy(isUserSeeking = trackDragging, seekTarget = target) }
+        }
+    }
+
+    private fun beginSeek(input: SeekInput, positionMs: Long, durationMs: Long): Long {
+        val duration = durationMs.coerceAtLeast(0L)
         val anchor = positionMs.coerceIn(0L, duration)
-        _seekPresentation.value = SeekPresentation(
+        publishSeek(SeekPresentation(
             mediaGeneration = _seekPresentation.value.mediaGeneration,
             session = ++seekSequence, phase = SeekPhase.Dragging, input = input,
             targetMs = anchor, anchorMs = anchor, durationMs = duration,
-        )
-        _progressScrubState.value = ProgressScrubUiState()
-        _gestureSeekState.value = GestureSeekUiState()
-        _uiState.update { it.copy(isUserSeeking = input == SeekInput.Track, seekTarget = -1L) }
+        ))
         return seekSequence
     }
 
     private fun ownsSeek(input: SeekInput, session: Long): Boolean =
         _seekPresentation.value.let { it.phase == SeekPhase.Dragging && it.input == input && it.session == session }
 
-    fun onProgressScrubStarted(anchorPositionMs: Long): Long {
-        val session = beginSeek(SeekInput.Track, anchorPositionMs)
-        val duration = _uiState.value.duration.coerceAtLeast(0L)
-        val anchor = anchorPositionMs.coerceIn(0L, duration)
-        _progressScrubState.value = ProgressScrubUiState(
-            isActive = true,
-            anchorPositionMs = anchor,
-            targetPositionMs = anchor,
-        )
-        _uiState.update { it.copy(isUserSeeking = true) }
-        return session
-    }
+    fun onProgressScrubStarted(anchorPositionMs: Long): Long =
+        beginSeek(SeekInput.Track, anchorPositionMs, _uiState.value.duration)
 
     /** MOVE deliberately updates only the narrow progress state. */
     @Suppress("UNUSED_PARAMETER") // Legacy callers can no longer enable fine seek.
@@ -708,55 +715,41 @@ class PlayerViewModel @Inject constructor(
         session: Long = _seekPresentation.value.session,
     ) {
         if (!ownsSeek(SeekInput.Track, session)) return
-        val duration = _uiState.value.duration.coerceAtLeast(0L)
-        _seekPresentation.update { it.copy(
-            targetMs = targetPositionMs.coerceIn(0L, duration),
+        val state = _seekPresentation.value
+        publishSeek(state.copy(
+            targetMs = targetPositionMs.coerceIn(0L, state.durationMs),
             precision = SeekPrecision.Full,
             fineActivated = false,
-        ) }
-        _progressScrubState.update {
-            it.copy(
-                targetPositionMs = targetPositionMs.coerceIn(0L, duration),
-                factor = SeekPrecision.Full.factor,
-                isFineMode = false,
-            )
-        }
+        ))
     }
 
     /** FINISH is the sole progress-bar path that commits playback position. */
     fun onProgressScrubFinished(targetPositionMs: Long, session: Long = _seekPresentation.value.session): Long? {
         if (!ownsSeek(SeekInput.Track, session)) return null
-        onProgressScrubChanged(targetPositionMs, _seekPresentation.value.precision.factor, _seekPresentation.value.fineActivated, session)
+        onProgressScrubChanged(targetPositionMs, SeekPrecision.Full.factor, false, session)
         return commitSeek()
     }
 
     /** CANCEL rolls back the UI session without seeking or changing position. */
     fun onProgressScrubCancelled(session: Long = _seekPresentation.value.session) {
-        if (!ownsSeek(SeekInput.Track, session)) return
-        cancelSeek()
+        if (ownsSeek(SeekInput.Track, session)) cancelSeek()
     }
 
     fun cancelSeek() {
-        _seekPresentation.update { it.copy(phase = SeekPhase.Idle, commitId = null) }
-        _progressScrubState.value = ProgressScrubUiState()
-        _gestureSeekState.value = GestureSeekUiState()
-        _uiState.update { it.copy(isUserSeeking = false, seekTarget = -1L) }
+        publishSeek(_seekPresentation.value.copy(phase = SeekPhase.Idle, commitId = null))
     }
 
-    fun onGestureSeekStarted(anchorMs: Long = _currentPosition.value): Long {
-        val session = beginSeek(SeekInput.Gesture, anchorMs)
-        _gestureSeekState.update { it.copy(isSeeking = true) }
-        return session
-    }
+    fun onGestureSeekStarted(anchorMs: Long = _currentPosition.value): Long =
+        onGestureSeekStarted(anchorMs, _uiState.value.duration)
 
+    internal fun onGestureSeekStarted(anchorMs: Long, durationMs: Long): Long =
+        beginSeek(SeekInput.Gesture, anchorMs, durationMs)
+
+    @Suppress("UNUSED_PARAMETER") // The session duration is frozen at gesture start.
     fun onGestureSeekChanged(positionMs: Long, durationMs: Long, session: Long = _seekPresentation.value.session) {
         if (!ownsSeek(SeekInput.Gesture, session)) return
-        if (durationMs > 0) {
-            val target = positionMs.coerceIn(0L, _seekPresentation.value.durationMs)
-            _seekPresentation.update { it.copy(targetMs = target) }
-            val pos = (target.toDouble() / durationMs).toFloat().coerceIn(0f, 1f)
-            _gestureSeekState.update { it.copy(isSeeking = true, seekPositionFraction = pos, targetMs = target) }
-        }
+        val state = _seekPresentation.value
+        publishSeek(state.copy(targetMs = positionMs.coerceIn(0L, state.durationMs)))
     }
 
     /**
@@ -777,28 +770,23 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun commitSeek(): Long {
-        val target = _seekPresentation.value.targetMs
-        _seekPresentation.update { it.copy(phase = SeekPhase.Settling, commitId = ++commitSequence) }
-        _progressScrubState.value = ProgressScrubUiState()
-        _gestureSeekState.value = GestureSeekUiState(targetMs = target)
-        _currentPosition.value = target
-        _uiState.update { it.copy(isUserSeeking = false, seekTarget = target) }
-        return target
+        val state = _seekPresentation.value
+        publishSeek(state.copy(phase = SeekPhase.Settling, commitId = ++commitSequence), state.targetMs)
+        return state.targetMs
     }
 
     fun acknowledgeSeek(record: SeekCommitRecord, positionMs: Long) {
         val state = _seekPresentation.value
         if (pendingSeekCommit != record) return
-        _currentPosition.value = positionMs.coerceIn(0L, state.durationMs)
-        _seekPresentation.value = state.copy(phase = SeekPhase.Idle, targetMs = _currentPosition.value, commitId = null)
-        clearSeekTarget()
+        val position = positionMs.coerceIn(0L, state.durationMs)
+        publishSeek(state.copy(phase = SeekPhase.Idle, targetMs = position, commitId = null), position)
     }
 
     fun terminateSeek(record: SeekCommitRecord, actualPositionMs: Long) {
         if (pendingSeekCommit != record) return
-        cancelSeek()
-        clearSeekTarget()
-        _currentPosition.value = actualPositionMs.coerceAtLeast(0L)
+        val position = actualPositionMs.coerceAtLeast(0L)
+        val state = _seekPresentation.value
+        publishSeek(state.copy(phase = SeekPhase.Idle, targetMs = position, commitId = null), position)
     }
 
     /** A discontinuity without reliable commit identity still reports the actual head. */
@@ -809,7 +797,9 @@ class PlayerViewModel @Inject constructor(
     @Suppress("UNUSED_PARAMETER")
     fun selectSeekPrecision(precision: SeekPrecision) {
         // Fine seek is removed.
-        _seekPresentation.update { it.copy(precision = SeekPrecision.Full, precisionExplicit = false, fineActivated = false) }
+        publishSeek(_seekPresentation.value.copy(
+            precision = SeekPrecision.Full, precisionExplicit = false, fineActivated = false,
+        ))
     }
 
     fun updateAutoSwitchTime() {
@@ -817,7 +807,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun clearSeekTarget() {
-        _uiState.update { it.copy(seekTarget = -1L) }
+        if (_seekPresentation.value.phase == SeekPhase.Settling) cancelSeek()
     }
 
     /**
@@ -827,6 +817,7 @@ class PlayerViewModel @Inject constructor(
      * Callers should log the raw exception for developer diagnostics.
      */
     fun onPlayerError() {
+        cancelSeek()
         _uiState.update { it.copy(hasPlayerError = true, isPlaying = false) }
     }
 

@@ -138,4 +138,19 @@ class PlayerViewModelGestureSeekTest {
         assertEquals(10_000L, vm.currentPosition.value)
         assertEquals(-1L, vm.uiState.value.seekTarget)
     }
+    @Test
+    fun `gesture uses supplied frozen duration after playback polling changes duration`() = runTest {
+        val vm = createVm()
+        loadVideo42(vm)
+        vm.updatePlaybackProgress(10_000L, 60_000L)
+        val session = vm.onGestureSeekStarted(10_000L, 80_000L)
+        vm.updatePlaybackProgress(11_000L, 20_000L)
+        vm.onGestureSeekChanged(60_000L, 20_000L, session)
+
+        assertEquals(80_000L, vm.seekPresentation.value.durationMs)
+        assertEquals(60_000L, vm.seekPresentation.value.targetMs)
+        assertEquals(0.75f, vm.gestureSeekState.value.seekPositionFraction)
+        assertEquals(60_000L, vm.onGestureSeekFinished(60_000L, session))
+    }
+
 }

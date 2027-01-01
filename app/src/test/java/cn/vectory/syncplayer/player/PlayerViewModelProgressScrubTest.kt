@@ -186,7 +186,73 @@ class PlayerViewModelProgressScrubTest {
         assertEquals(null, vm.onGestureSeekFinished(40_000L, gesture))
         assertEquals(30_000L, vm.seekPresentation.value.targetMs)
         assertEquals(SeekInput.Track, vm.seekPresentation.value.input)
+        assertEquals(30_000L, vm.progressScrubState.value.targetPositionMs)
+        assertEquals(GestureSeekUiState(), vm.gestureSeekState.value)
+        assertTrue(vm.uiState.value.isUserSeeking)
         assertEquals(30_000L, vm.onProgressScrubFinished(30_000L, track))
+    }
+
+    @Test
+    fun `same video reload clears dragging and settling sessions and projections`() = runTest {
+        val vm = createViewModel()
+        val item = VideoItemEntity(id = 42L, relativePath = "video42.mp4", fileName = "video42.mp4", fileSize = 1L)
+        coEvery { videoRepository.getById(42L) } returns item
+        coEvery { playbackRepository.getByVideoId(42L) } returns null
+        vm.loadVideo(42L)
+        advanceUntilIdle()
+        vm.updatePlaybackProgress(10_000L, 60_000L)
+        val gesture = vm.onGestureSeekStarted(10_000L)
+        vm.onGestureSeekChanged(20_000L, 60_000L, gesture)
+        vm.loadVideo(42L)
+        advanceUntilIdle()
+        assertIdleProjections(vm)
+        assertEquals(null, vm.onGestureSeekFinished(20_000L, gesture))
+
+        vm.updatePlaybackProgress(10_000L, 60_000L)
+        val track = vm.onProgressScrubStarted(10_000L)
+        vm.onProgressScrubFinished(30_000L, track)
+        val oldRecord = vm.pendingSeekCommit!!
+        vm.loadVideo(42L)
+        advanceUntilIdle()
+        assertIdleProjections(vm)
+        vm.acknowledgeSeek(oldRecord, 40_000L)
+        assertEquals(30_000L, vm.currentPosition.value)
+    }
+
+    @Test
+    fun `ack timeout and cancel synchronously clear projections`() = runTest {
+        val vm = createViewModel()
+        vm.updatePlaybackProgress(10_000L, 60_000L)
+        val first = vm.onGestureSeekStarted(10_000L)
+        vm.onGestureSeekFinished(20_000L, first)
+        vm.acknowledgeSeek(vm.pendingSeekCommit!!, 21_000L)
+        assertIdleProjections(vm)
+        assertEquals(21_000L, vm.currentPosition.value)
+
+        val second = vm.onProgressScrubStarted(21_000L)
+        vm.onProgressScrubFinished(30_000L, second)
+        vm.terminateSeek(vm.pendingSeekCommit!!, 29_000L)
+        assertIdleProjections(vm)
+        assertEquals(29_000L, vm.currentPosition.value)
+
+        val third = vm.onGestureSeekStarted(29_000L)
+        vm.onGestureSeekCancelled(third)
+        assertIdleProjections(vm)
+        assertEquals(29_000L, vm.currentPosition.value)
+
+        val fourth = vm.onProgressScrubStarted(29_000L)
+        vm.onProgressScrubFinished(35_000L, fourth)
+        vm.onPlayerError()
+        assertIdleProjections(vm)
+    }
+
+    private fun assertIdleProjections(vm: PlayerViewModel) {
+        assertEquals(SeekPhase.Idle, vm.seekPresentation.value.phase)
+        assertEquals(null, vm.pendingSeekCommit)
+        assertEquals(ProgressScrubUiState(), vm.progressScrubState.value)
+        assertEquals(GestureSeekUiState(), vm.gestureSeekState.value)
+        assertFalse(vm.uiState.value.isUserSeeking)
+        assertEquals(-1L, vm.uiState.value.seekTarget)
     }
 
     @Test
