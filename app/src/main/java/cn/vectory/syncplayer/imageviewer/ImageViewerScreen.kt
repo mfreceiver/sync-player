@@ -75,9 +75,21 @@ fun ImageViewerScreen(
     val activity = context as? Activity ?: return
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val imageError by viewModel.imageError.collectAsStateWithLifecycle()
+    val viewerWindow by viewModel.window.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val sharePreparation = remember { SharePreparation() }
+    val shareGuard = remember { ViewerShareGuard() }
+    LaunchedEffect(viewerWindow?.current?.key) {
+        shareGuard.invalidate()
+        sharePreparation.cancel()
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            shareGuard.invalidate()
+            sharePreparation.cancel()
+        }
+    }
     var pendingUndoTrigger by remember { mutableIntStateOf(0) }
     // The image id captured at toggle time, used as expectedId for the undo Snackbar so a
     // stale Snackbar (from an earlier image) never undoes a newer toggle.
@@ -106,24 +118,12 @@ fun ImageViewerScreen(
     fun doExit() {
         if (isExiting) return
         isExiting = true
+        shareGuard.invalidate()
+        sharePreparation.cancel()
         onExit()
     }
 
     BackHandler { doExit() }
-
-    fun showPreviousImage(): Boolean {
-        val id = viewModel.getPrevImageId()
-        viewModel.showOverlay(if (id != null) ImageOverlay.Previous else ImageOverlay.NoPrevious)
-        id?.let(viewModel::loadImage)
-        return id != null
-    }
-
-    fun showNextImage(): Boolean {
-        val id = viewModel.getNextImageId()
-        viewModel.showOverlay(if (id != null) ImageOverlay.Next else ImageOverlay.NoNext)
-        id?.let(viewModel::loadImage)
-        return id != null
-    }
 
     // Resolve strings outside the suspend context of LaunchedEffect.
     val shareFailedMessage = stringResource(R.string.context_share_failed)
@@ -176,18 +176,35 @@ fun ImageViewerScreen(
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        ZoomableImage(
-            entity = uiState.currentImage,
-            request = uiState.loadRequest,
-            status = uiState.loadStatus,
-            onLoadResult = viewModel::completeImageLoad,
-            controlsVisible = uiState.controlsVisible,
-            onSingleTap = viewModel::toggleControls,
-            onPrevious = ::showPreviousImage,
-            onNext = ::showNextImage,
-            onDismiss = { doExit() },
-            modifier = Modifier.fillMaxSize()
-        )
+        viewerWindow?.let { currentWindow ->
+            ZoomableImage(
+                window = currentWindow,
+                controlsVisible = uiState.controlsVisible,
+                onSingleTap = viewModel::toggleControls,
+                onTurnCommitted = { transition ->
+                    val committed = viewModel.commitTurn(transition)
+                    if (committed) {
+                        viewModel.showOverlay(
+                            if (transition.direction == PageDirection.Next) ImageOverlay.Next else ImageOverlay.Previous
+                        )
+                    }
+                    committed
+                },
+                onBoundary = { direction ->
+                    viewModel.showOverlay(
+                        if (direction == PageDirection.Next) ImageOverlay.NoNext else ImageOverlay.NoPrevious
+                    )
+                },
+                onDismiss = { doExit() },
+                beginDecode = viewModel::beginDecode,
+                completeDecode = viewModel::completeDecode,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        if (viewerWindow != null && uiState.loadStatus == ImageLoadStatus.LOADING) {
+            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+        }
 
         if (uiState.loadStatus == ImageLoadStatus.FAILED) {
             Column(
@@ -217,23 +234,39 @@ fun ImageViewerScreen(
                 isTrashed = uiState.playbackRecord?.isTrashed == true,
                 onClose = { doExit() },
                 sharing = sharePreparation.busy,
-                onCancelShare = sharePreparation::cancel,
+                onCancelShare = {
+                    shareGuard.invalidate()
+                    sharePreparation.cancel()
+                },
                 onShare = {
-                    val id = uiState.currentImage?.id
-                    sharePreparation.start(scope, onFailure = {
-                        scope.launch { snackbarHostState.showSnackbar(shareFailedMessage) }
-                    }) {
-                        val intent = id?.let { viewModel.buildShareIntent(it) }
-                        coroutineContext.ensureActive()
-                        launchMediaShare(context, intent)
+                    val slot = viewModel.window.value?.current
+                    if (slot?.entity != null && slot.metadata == MetadataState.Ready) {
+                        val key = slot.key
+                        val token = shareGuard.begin(key)
+                        sharePreparation.start(scope, onFailure = {
+                            scope.launch {
+                                if (shareGuard.isCurrent(token, key) && viewModel.window.value?.current?.key == key) {
+                                    snackbarHostState.showSnackbar(shareFailedMessage)
+                                }
+                            }
+                        }) {
+                            val intent = viewModel.buildShareIntent(key.imageId)
+                            coroutineContext.ensureActive()
+                            if (shareGuard.isCurrent(token, key) && viewModel.window.value?.current?.key == key) {
+                                launchMediaShare(context, intent)
+                            } else {
+                                false
+                            }
+                        }
                     }
                 },
                 onTrashToggle = {
-                    // Defer the Snackbar trigger until the async toggle succeeds.
-                    // The callback receives the FIXED image id captured at call time.
-                    viewModel.toggleTrashed { completedId ->
-                        pendingUndoId = completedId
-                        pendingUndoTrigger++
+                    val slot = viewModel.window.value?.current
+                    if (slot?.entity != null && slot.metadata == MetadataState.Ready) {
+                        viewModel.toggleTrashed { completedId ->
+                            pendingUndoId = completedId
+                            pendingUndoTrigger++
+                        }
                     }
                 }
             )

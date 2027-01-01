@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import cn.vectory.syncplayer.data.local.entity.VideoItemEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -45,10 +46,10 @@ class ViewerMotionTest {
         var actions = 0
         rule.setContent {
             ZoomableImage(
-                entity = null, request = null, status = ImageLoadStatus.READY,
-                onLoadResult = { _, _ -> }, controlsVisible = true,
-                onSingleTap = { actions++ }, onPrevious = { actions++; true },
-                onNext = { actions++; true }, onDismiss = { actions++ },
+                window = motionTestWindow(), controlsVisible = true,
+                onSingleTap = { actions++ }, onTurnCommitted = { actions++; true },
+                onBoundary = { actions++ }, onDismiss = { actions++ },
+                beginDecode = { _, _, _, _ -> null }, completeDecode = { _, _, _ -> false },
                 modifier = Modifier.fillMaxSize().testTag("viewer"),
             )
         }
@@ -65,4 +66,11 @@ class ViewerMotionTest {
         rule.mainClock.advanceTimeBy(1000)
         rule.runOnIdle { assertEquals(0, actions) }
     }
+}
+
+internal fun motionTestWindow(): ViewerWindow {
+    val key = ImageSlotKey(1L, 1L)
+    val entity = VideoItemEntity(id = 1L, relativePath = "image.jpg", fileName = "image.jpg", fileSize = 1L)
+    val slot = ImageSlot(key, entity, MetadataState.Ready, DecodeState.Ready, null, GestureSize(1000f, 1000f))
+    return ViewerWindow(1L, null, slot, null)
 }

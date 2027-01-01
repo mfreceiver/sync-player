@@ -90,20 +90,6 @@ internal class ViewerZoom(
         }
     }
 
-    /** Applies one gesture frame: zoom always, drag feedback only while it follows the finger. */
-    suspend fun apply(frame: GestureFrame) {
-        if (frame.settle) settle()
-        if (frame.zoom != current()) {
-            scale.snapTo(frame.zoom.scale)
-            offsetX.snapTo(frame.zoom.offsetX)
-            offsetY.snapTo(frame.zoom.offsetY)
-        }
-        if (frame.dragging) {
-            edgeDrag.snapTo(frame.edgeDragX)
-            pull.snapTo(frame.pullY)
-        }
-    }
-
     /** Animates scale and pan together to [target] (double tap, accessibility zoom). */
     suspend fun zoomTo(target: ZoomPanState) {
         glide?.cancelAndJoin()

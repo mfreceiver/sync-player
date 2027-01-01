@@ -17,9 +17,6 @@ internal data class GesturePoint(val x: Float, val y: Float) {
 internal fun GesturePoint.distanceTo(other: GesturePoint): Float =
     sqrt((x - other.x) * (x - other.x) + (y - other.y) * (y - other.y))
 
-/** One pressed pointer of a pointer event, identified by its pointer id. */
-internal data class GestureSample(val id: Long, val point: GesturePoint)
-
 /** Scale and translation of the image relative to its fitted (ContentScale.Fit) rest position. */
 internal data class ZoomPanState(
     val scale: Float = ImageViewerZoom.MinScale,
