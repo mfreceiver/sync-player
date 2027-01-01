@@ -24,6 +24,64 @@ class ViewerPointerInputTest {
     )
     private fun point(x: Float, y: Float = 500f) = sample(1, x, y)
 
+    @Test fun interruptedTurnTapResumesWithoutToggle() {
+        val transition = PageTransition(1, window.current.key, requireNotNull(window.next).key, 1, PageDirection.Next)
+        motion.interruptedTurn = transition
+        val session = session()
+        session.down(point(500f), 0)
+        session.up(point(500f), 10)
+        assertEquals(transition, motion.resumedTurn)
+        assertEquals(null, session.deadline)
+        assertTrue(actions.isEmpty())
+    }
+
+    @Test fun tapDuringGlideDoesNotToggle() {
+        motion.gliding = true
+        val session = session()
+        session.down(point(500f), 0)
+        session.up(point(500f), 10)
+        assertEquals(null, session.deadline)
+        assertTrue(actions.isEmpty())
+    }
+
+    @Test fun pauseBeforeReleaseDiscardsPageVelocity() {
+        val session = session()
+        session.down(point(500f), 0)
+        session.move(listOf(point(470f)), 10)
+        session.move(listOf(point(440f)), 20)
+        session.up(point(440f), 200)
+        assertEquals(0f, session.pageVelocity.x, 0f)
+        assertFalse(actions.any { it is ViewerAction.Turn })
+    }
+
+    @Test fun changedPageDoesNotApplyOldTransform() {
+        val session = session()
+        session.down(point(500f), 0)
+        session.move(listOf(point(450f)), 20)
+        val nextFrame = ViewerTransform(zoom = ZoomPanState(2f, 50f, 0f))
+        motion.frame = nextFrame
+        session.update(window.copy(current = slot(3)), geometry, true, motion, actions::add)
+        assertEquals(nextFrame, motion.frame)
+    }
+
+    @Test fun geometryChangeClampsCurrentMotionFrame() {
+        val session = session()
+        session.down(point(500f), 0)
+        motion.frame = ViewerTransform(zoom = ZoomPanState(2f, 200f, 0f))
+        val resized = GestureGeometry(GestureSize(1000f, 1000f), GestureSize(100f, 1000f))
+        session.update(window, resized, true, motion, actions::add)
+        assertEquals(resized.clamp(ZoomPanState(2f, 200f, 0f)), motion.frame.zoom)
+    }
+
+    @Test fun ambiguousEdgeMovementCanResolveVertical() {
+        val session = session(40f)
+        session.down(point(5f), 0)
+        assertFalse(session.move(listOf(point(25f, 519f)), 10))
+        assertTrue(session.move(listOf(point(30f, 560f)), 20))
+        session.up(point(30f, 560f), 30)
+        assertFalse(actions.any { it is ViewerAction.Turn })
+    }
+
     @Test fun normalDragAppliesFinalPositionBeforeRelease() {
         val session = session()
         session.down(point(500f), 0)
@@ -104,12 +162,15 @@ class ViewerPointerInputTest {
 
 private class TestMotion : ViewerMotionController {
     var frame = ViewerTransform()
+    var interruptedTurn: PageTransition? = null
+    var resumedTurn: PageTransition? = null
+    var gliding = false
     override fun snapshot() = frame
-    override fun takeOver() = MotionSnapshot(frame, false, null)
+    override fun takeOver() = MotionSnapshot(frame, gliding, interruptedTurn)
     override fun apply(frame: ViewerTransform) { this.frame = frame }
     override fun cancel(reason: CancelReason) { frame = frame.copy(rawPageX = 0f, pullY = 0f) }
     override fun returnToCenter() = Unit
-    override fun turn(transition: PageTransition) = Unit
+    override fun turn(transition: PageTransition) { resumedTurn = transition }
     override fun glide(velocity: VelocityPx, bounds: PanBounds) = Unit
     override fun zoomTo(target: ZoomPanState) = Unit
 }

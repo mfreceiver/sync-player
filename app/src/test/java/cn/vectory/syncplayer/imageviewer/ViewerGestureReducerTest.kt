@@ -11,6 +11,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ViewerGestureReducerTest {
+    @Test fun returnKeepsReleaseFrameUntilAnimation() {
+        val horizontal = ViewerGestureState(
+            phase = ViewerPhase.Horizontal, transform = ViewerTransform(rawPageX = -30f),
+        )
+        val page = reduceViewerGesture(horizontal, GestureSignal.DragEnd(VelocityPx(0f, 0f)), reducerContext())
+        assertEquals(listOf(ViewerAction.Return), page.actions)
+        assertEquals(-30f, page.state.transform.rawPageX, 0f)
+        val vertical = ViewerGestureState(phase = ViewerPhase.PullDismiss, transform = ViewerTransform(pullY = 30f))
+        val pull = reduceViewerGesture(vertical, GestureSignal.DragEnd(VelocityPx(0f, 0f)), reducerContext())
+        assertEquals(listOf(ViewerAction.Return), pull.actions)
+        assertEquals(30f, pull.state.transform.pullY, 0f)
+    }
+
     @Test fun samplingFrequencyDoesNotChangeHorizontalHandoff() {
         val single = ReducerHarness(ZoomPanState(2f))
         single.down(); single.move(-300f, 1000f)

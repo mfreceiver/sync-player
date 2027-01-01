@@ -238,7 +238,8 @@ fun ImageViewerScreen(
                     shareGuard.invalidate()
                     sharePreparation.cancel()
                 },
-                onShare = {
+                onShare = onShare@{
+                    if (sharePreparation.busy) return@onShare
                     val slot = viewModel.window.value?.current
                     if (slot?.entity != null && slot.metadata == MetadataState.Ready) {
                         val key = slot.key

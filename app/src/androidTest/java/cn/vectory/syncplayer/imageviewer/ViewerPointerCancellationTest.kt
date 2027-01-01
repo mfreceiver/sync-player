@@ -23,11 +23,13 @@ class ViewerPointerCancellationTest {
     private val actions = mutableListOf<ViewerAction>()
     private val motion = PointerTestMotion()
     private var visible by mutableStateOf(true)
+    private var geometry by mutableStateOf(
+        GestureGeometry(GestureSize(400f, 400f), GestureSize(400f, 400f)),
+    )
 
     private fun setContent() {
         val slot = ImageSlot(ImageSlotKey(1, 1), null, MetadataState.Ready, DecodeState.Ready, null, null)
         val window = ViewerWindow(1, slot, slot, slot)
-        val geometry = GestureGeometry(GestureSize(400f, 400f), GestureSize(400f, 400f))
         rule.setContent {
             if (visible) Box(
                 Modifier.size(400.dp)
@@ -51,6 +53,25 @@ class ViewerPointerCancellationTest {
         }
         rule.runOnIdle { visible = false }
         rule.waitForIdle()
+        rule.runOnIdle { assertTrue(actions.isEmpty()) }
+    }
+
+    @Test fun consecutiveGeometryChangesKeepActiveGestureRelinquished() {
+        setContent()
+        val viewer = rule.onNodeWithTag("viewer")
+        viewer.performTouchInput { down(Offset(300f, 200f)) }
+        rule.runOnIdle {
+            geometry = GestureGeometry(GestureSize(401f, 400f), GestureSize(400f, 400f))
+        }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            geometry = GestureGeometry(GestureSize(402f, 400f), GestureSize(400f, 400f))
+        }
+        rule.waitForIdle()
+        viewer.performTouchInput {
+            moveTo(Offset(80f, 200f))
+            up()
+        }
         rule.runOnIdle { assertTrue(actions.isEmpty()) }
     }
 

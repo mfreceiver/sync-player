@@ -157,8 +157,7 @@ private fun release(
         }
         else -> emptyList()
     }
-    val cleared = if (ViewerAction.Return in actions) transform.copy(rawPageX = 0f, pullY = 0f) else transform
-    return result(state.copy(phase = ViewerPhase.Idle, transform = cleared), actions)
+    return result(state.copy(phase = ViewerPhase.Idle), actions)
 }
 
 private fun horizontalRelease(

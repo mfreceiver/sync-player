@@ -3,6 +3,7 @@ package cn.vectory.syncplayer.imageviewer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -136,6 +137,26 @@ class ViewerSemanticsTest {
         assertEquals(4, customActions().size)
         rule.runOnIdle { scale.value = ImageViewerZoom.MaxScale }
         rule.waitForIdle()
+        assertEquals(3, customActions().size)
+    }
+
+    @Test fun pageTranslationDoesNotRecomposeSemantics() {
+        val frame = mutableStateOf(ViewerTransform())
+        val window = ViewerWindow(1, slot(1), slot(2), slot(3))
+        var compositions = 0
+        rule.setContent {
+            SideEffect { compositions++ }
+            Box(
+                Modifier.size(100.dp).viewerSemantics(
+                    window, true, { frame.value.zoom.scale }, {}, {}, { true },
+                ).testTag("viewer"),
+            )
+        }
+        rule.waitForIdle()
+        val before = compositions
+        rule.runOnIdle { frame.value = frame.value.copy(rawPageX = 30f) }
+        rule.waitForIdle()
+        assertEquals(before, compositions)
         assertEquals(3, customActions().size)
     }
 

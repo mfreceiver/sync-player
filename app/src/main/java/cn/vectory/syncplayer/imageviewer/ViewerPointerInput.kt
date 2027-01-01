@@ -25,6 +25,7 @@ import cn.vectory.syncplayer.ui.gesture.GestureInput
 import cn.vectory.syncplayer.ui.gesture.GestureKernel
 import cn.vectory.syncplayer.ui.gesture.GestureOutput
 import cn.vectory.syncplayer.ui.gesture.GesturePolicy
+import cn.vectory.syncplayer.ui.gesture.GestureSignal
 import cn.vectory.syncplayer.ui.gesture.PointPx
 import cn.vectory.syncplayer.ui.gesture.PointerSample
 import cn.vectory.syncplayer.ui.gesture.VelocityPx
@@ -34,9 +35,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.hypot
 
 private const val DOUBLE_TAP_DISTANCE_DP = 100f
 private const val DISMISS_MINIMUM_DP = 96f
+private const val PAGE_VELOCITY_STALE_MS = 80L
 
 internal fun Modifier.viewerPointerInput(
     window: ViewerWindow,
@@ -85,6 +88,10 @@ internal class ViewerPointerSession(
     private var edge = Edge.None
     private var origin = PointPx(0f, 0f)
     private var yielding = false
+    private var suppressTapForGesture = false
+    private var interruptedTurn: PageTransition? = null
+    private var gestureMoved = false
+    private var lastPageSampleTime: Long? = null
     var deadline: GestureDeadline? = null
         private set
     var pageVelocity = VelocityPx(0f, 0f)
@@ -95,7 +102,19 @@ internal class ViewerPointerSession(
         val mediaChanged = this.window.current.key != window.current.key
         val geometryChanged = this.geometry.viewport != geometry.viewport || this.geometry.content != geometry.content
         if (mediaChanged || geometryChanged || this.motion !== motion) {
-            cancel(if (mediaChanged) CancelReason.MediaChanged else CancelReason.GeometryChanged)
+            val reason = if (mediaChanged) CancelReason.MediaChanged else CancelReason.GeometryChanged
+            kernel.reset(reason)
+            deadline = null
+            pointerIds = emptySet()
+            clearVelocity()
+            if (mediaChanged) {
+                state = ViewerGestureState(transform = ViewerTransform())
+            } else {
+                val current = motion.snapshot()
+                motion.cancel(reason)
+                state = ViewerGestureState(transform = current.copy(zoom = geometry.clamp(current.zoom)))
+                motion.apply(state.transform)
+            }
         }
         this.window = window
         this.geometry = geometry
@@ -107,8 +126,11 @@ internal class ViewerPointerSession(
     fun down(sample: PointerSample, time: Long): Boolean {
         clearVelocity()
         val snapshot = motion.takeOver()
-        state = ViewerGestureState(transform = snapshot.transform, suppressTap = snapshot.wasGliding ||
-            snapshot.interruptedTurn != null)
+        interruptedTurn = snapshot.interruptedTurn
+        suppressTapForGesture = snapshot.wasGliding || interruptedTurn != null
+        gestureMoved = false
+        if (suppressTapForGesture) kernel.reset(CancelReason.Superseded)
+        state = ViewerGestureState(transform = snapshot.transform, suppressTap = suppressTapForGesture)
         pointerIds = setOf(sample.id)
         origin = sample.point
         edge = classifyStart(sample.point.x)
@@ -145,18 +167,25 @@ internal class ViewerPointerSession(
 
     private fun moveUnchangedPointers(samples: List<PointerSample>, time: Long): Boolean {
         val point = samples.singleOrNull()?.point
+        if (point != null && hypot(point.x - origin.x, point.y - origin.y) > settings.policy.touchSlopPx) {
+            gestureMoved = true
+        }
         if (point != null && shouldYield(point)) {
             cancel(CancelReason.Consumed)
             yielding = true
-            return false
         }
+        if (yielding || edge != Edge.None) return false
         val previousPage = state.transform.rawPageX
         process(kernel.accept(GestureInput.Move(samples, time)))
         if (point != null) panVelocityTracker.addPosition(time, state.transform.zoom.offset())
         val page = state.transform.rawPageX
-        if (page == 0f || previousPage == 0f) pageVelocityTracker.resetTracking()
+        if (page == 0f || previousPage == 0f) {
+            pageVelocityTracker.resetTracking()
+            lastPageSampleTime = null
+        }
         if (point != null && page != 0f && page != previousPage) {
             pageVelocityTracker.addPosition(time, Offset(page, point.y))
+            lastPageSampleTime = time
         }
         return edge == Edge.None
     }
@@ -165,11 +194,11 @@ internal class ViewerPointerSession(
         if (edge == Edge.None) return false
         val dx = point.x - origin.x
         val dy = point.y - origin.y
-        if (abs(dy) > settings.policy.touchSlopPx && abs(dy) > abs(dx)) edge = Edge.None
+        if (abs(dy) > settings.policy.touchSlopPx && abs(dy) > abs(dx) * settings.policy.axisRatio) edge = Edge.None
         val fromLeft = edge == Edge.Left && dx > 0f
         val fromRight = edge == Edge.Right && dx < 0f
         val inward = fromLeft || fromRight
-        val horizontal = abs(dx) > settings.policy.touchSlopPx && abs(dx) > abs(dy)
+        val horizontal = abs(dx) > settings.policy.touchSlopPx && abs(dx) > abs(dy) * settings.policy.axisRatio
         if (horizontal && !inward) edge = Edge.None
         return horizontal && inward
     }
@@ -193,8 +222,16 @@ internal class ViewerPointerSession(
         val consume = move(listOf(sample), time)
         if (yielding) return false
         val pan = velocity(panVelocityTracker)
-        pageVelocity = velocity(pageVelocityTracker)
+        pageVelocity = if (lastPageSampleTime?.let { time - it <= PAGE_VELOCITY_STALE_MS } == true) {
+            velocity(pageVelocityTracker)
+        } else VelocityPx(0f, 0f)
         process(kernel.accept(GestureInput.Up(sample, time, pan)))
+        if (suppressTapForGesture && !gestureMoved) {
+            kernel.reset(CancelReason.Superseded)
+            deadline = null
+            interruptedTurn?.let(motion::turn)
+        }
+        interruptedTurn = null
         pointerIds = emptySet()
         return consume
     }
@@ -217,12 +254,17 @@ internal class ViewerPointerSession(
 
     private fun process(output: GestureOutput) {
         val actions = mutableListOf<ViewerAction>()
+        val previousTransform = state.transform
         output.signals.forEach { signal ->
+            if (signal is GestureSignal.DragStart || signal is GestureSignal.Multi) gestureMoved = true
+            if (suppressTapForGesture && (signal is GestureSignal.SingleTap || signal is GestureSignal.DoubleTap)) {
+                return@forEach
+            }
             val result = reduceViewerGesture(state, signal, context())
             state = result.state
             actions.addAll(result.actions)
         }
-        if (output.signals.isNotEmpty()) motion.apply(state.transform)
+        if (state.transform != previousTransform) motion.apply(state.transform)
         deadline = output.deadlines.singleOrNull()
         actions.forEach(onAction)
     }
@@ -243,6 +285,7 @@ internal class ViewerPointerSession(
     private fun clearVelocity() {
         panVelocityTracker.resetTracking()
         pageVelocityTracker.resetTracking()
+        lastPageSampleTime = null
         pageVelocity = VelocityPx(0f, 0f)
     }
 }
@@ -261,6 +304,7 @@ private class ViewerPointerNode(
     private var timerToken: Long? = null
     private var active = false
     private var relinquished = false
+    private var checkFinalConsumption = false
 
     fun update(window: ViewerWindow, geometry: GestureGeometry, ready: Boolean, motion: ViewerMotionController,
         onAction: (ViewerAction) -> Unit) {
@@ -273,19 +317,28 @@ private class ViewerPointerNode(
         this.motion = motion
         this.onAction = onAction
         if (changed) {
-            relinquished = active
+            relinquished = relinquished || active
             active = false
             schedule()
         }
     }
 
     override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
-        if (pass != PointerEventPass.Main) return
-        handleEvent(pointerEvent)
+        when (pass) {
+            PointerEventPass.Main -> handleEvent(pointerEvent)
+            PointerEventPass.Final -> {
+                if (checkFinalConsumption && pointerEvent.changes.any { it.isConsumed }) {
+                    cancel(CancelReason.Consumed)
+                }
+                checkFinalConsumption = false
+            }
+            else -> Unit
+        }
     }
 
     private fun handleEvent(pointerEvent: PointerEvent) {
         val changes = pointerEvent.changes
+        checkFinalConsumption = false
         if (changes.any { it.isConsumed }) {
             cancel(CancelReason.Consumed)
             relinquished = changes.any { it.pressed }
@@ -296,7 +349,11 @@ private class ViewerPointerNode(
             if (pressed.isEmpty()) relinquished = false
             return
         }
-        if (dispatchChanges(changes, pressed)) changes.forEach { it.consume() }
+        if (dispatchChanges(changes, pressed)) {
+            changes.forEach { it.consume() }
+        } else {
+            checkFinalConsumption = true
+        }
         schedule()
     }
 

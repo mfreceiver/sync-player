@@ -3,6 +3,10 @@
 package cn.vectory.syncplayer.imageviewer
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -61,7 +65,17 @@ internal fun Modifier.viewerSemantics(
         ),
         noImage = stringResource(R.string.image_viewer_no_image),
     )
-    val policy = resolveViewerSemanticsPolicy(window, scale())
+    val currentScale by rememberUpdatedState(scale)
+    val zoomAvailability by remember(window.current.key) {
+        derivedStateOf {
+            val value = currentScale()
+            (value < ImageViewerZoom.MaxScale) to (value > ImageViewerZoom.MinScale)
+        }
+    }
+    val policy = resolveViewerSemanticsPolicy(window, ImageViewerZoom.MinScale).copy(
+        zoomInEnabled = window.current.isDisplayReady() && zoomAvailability.first,
+        zoomOutEnabled = window.current.isDisplayReady() && zoomAvailability.second,
+    )
     return clearAndSetSemantics {
         contentDescription = policy.currentFileName ?: labels.noImage
         onClick(label = labels.controls) {
