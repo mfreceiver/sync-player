@@ -75,6 +75,7 @@ class PlayerEngineListenerTest {
 
         // EOF ignores the current play state: the intent is forced back on.
         assertEquals(true, pendingAutoplay.value)
+        assertEquals(false, gestureView.interactionEnabled)
         verifyOrder {
             viewModel.updateAutoSwitchTime()
             viewModel.saveProgress(POSITION_MS, DURATION_MS, videoId = 7L)

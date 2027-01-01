@@ -77,6 +77,7 @@ internal fun createPlayerListener(
             val binding = validEngineBinding(deps)
             val isEnded = playbackState == Player.STATE_ENDED && exoPlayer.playbackState == Player.STATE_ENDED
             if (isEnded && binding != null && session.engineSession.tryAcceptEof(binding)) {
+                gestureView.interactionEnabled = false
                 gestureView.cancelActiveGesture(CancelReason.MediaChanged)
                 val nextId = viewModel.getNextVideoId()
                 if (nextId != null) {
