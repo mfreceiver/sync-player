@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.only
@@ -363,10 +364,12 @@ internal fun AuroraBottomChrome(
 
 private data class ChromeSnapshotEnv(
     val widthPx: Int,
+    val windowHeightPx: Int,
     val insetLeftPx: Int,
     val insetTopPx: Int,
     val insetRightPx: Int,
     val insetBottomPx: Int,
+    val navBarBottomPx: Int,
     val layoutDirection: LayoutDirection,
     val density: Float,
     val fontScale: Float,
@@ -433,6 +436,7 @@ private fun AuroraChromeTransition(
     val layer = rememberGraphicsLayer()
     val snapshot = remember { ChromeSnapshotState() }
     val safeDrawing = WindowInsets.safeDrawing
+    val navBars = WindowInsets.navigationBars
     val currentLayoutDirection = LocalLayoutDirection.current
     AnimatedVisibility(
         visible = visible,
@@ -451,10 +455,12 @@ private fun AuroraChromeTransition(
                 .layout { measurable, constraints ->
                     val currentEnv = ChromeSnapshotEnv(
                         widthPx = constraints.maxWidth,
+                        windowHeightPx = constraints.maxHeight,
                         insetLeftPx = safeDrawing.getLeft(this, currentLayoutDirection),
                         insetTopPx = safeDrawing.getTop(this),
                         insetRightPx = safeDrawing.getRight(this, currentLayoutDirection),
                         insetBottomPx = safeDrawing.getBottom(this),
+                        navBarBottomPx = navBars.getBottom(this),
                         layoutDirection = currentLayoutDirection,
                         density = density,
                         fontScale = fontScale,

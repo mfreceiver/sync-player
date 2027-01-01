@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -392,33 +393,45 @@ class MediaOverlayPositionTest {
         composeRule.onNodeWithTag("image_loading_spinner").assertDoesNotExist()
     }
 
-    private fun assertTopPillsClearBottomChrome() {
+    private fun placedByTag(tag: String) =
+        composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().filter { it.layoutInfo.isPlaced }
+
+    private fun assertTopPillsPlacement(expectSpeedPlaced: Boolean, expectTransientPlaced: Boolean) {
         val frame = composeRule.onNodeWithTag("player_frame").fetchSemanticsNode().boundsInRoot
-        val speed = composeRule.onNodeWithTag("player_speed_pill").fetchSemanticsNode().boundsInRoot
+        val topBar = composeRule.onNodeWithTag("player_top_island").fetchSemanticsNode().boundsInRoot
         val snackbar = composeRule.onNodeWithTag("player_snackbar_host").fetchSemanticsNode().boundsInRoot
         val progress = composeRule.onNodeWithTag("player_aurora_progress_zone").fetchSemanticsNode().boundsInRoot
-        assertTrue(
-            "speed pill (${speed.bottom}) must not overlap snackbar (${snackbar.top})",
-            speed.bottom <= snackbar.top + 0.5f,
-        )
-        assertTrue(
-            "speed pill (${speed.bottom}) must not overlap bottom progress (${progress.top})",
-            speed.bottom <= progress.top + 0.5f,
-        )
-        val placedTransients = composeRule.onAllNodesWithTag("player_feedback_pill")
-            .fetchSemanticsNodes()
-            .filter { it.layoutInfo.isPlaced }
-        if (placedTransients.isNotEmpty()) {
+        val placedSpeeds = placedByTag("player_speed_pill")
+        assertEquals(if (expectSpeedPlaced) 1 else 0, placedSpeeds.size)
+        if (expectSpeedPlaced) {
+            val speed = placedSpeeds.first().boundsInRoot
+            assertTrue("speed (${speed.top}) >= topBar (${topBar.bottom})", speed.top >= topBar.bottom - 0.5f)
+            assertTrue("speed (${speed.bottom}) <= midline (${frame.center.y})", speed.bottom <= frame.center.y + 0.5f)
+            assertTrue("speed (${speed.bottom}) <= snackbar (${snackbar.top})", speed.bottom <= snackbar.top + 0.5f)
+            assertTrue("speed (${speed.bottom}) <= progress (${progress.top})", speed.bottom <= progress.top + 0.5f)
+        }
+        val placedTransients = placedByTag("player_feedback_pill")
+        assertEquals(if (expectTransientPlaced) 1 else 0, placedTransients.size)
+        if (expectTransientPlaced) {
             val transient = placedTransients.first().boundsInRoot
-            val info = "frame=$frame speed=$speed transient=$transient snackbar=$snackbar progress=$progress"
-            assertTrue("transient must stack below speed pill: $info", transient.top >= speed.bottom - 0.5f)
+            val info = "frame=$frame topBar=$topBar transient=$transient snackbar=$snackbar progress=$progress"
+            assertTrue("transient must clear top bar: $info", transient.top >= topBar.bottom - 0.5f)
+            if (expectSpeedPlaced) {
+                val speed = placedSpeeds.first().boundsInRoot
+                assertTrue("transient must stack below speed: $info speed=$speed", transient.top >= speed.bottom - 0.5f)
+            }
             assertTrue("transient must not cross midline: $info", transient.bottom <= frame.center.y + 0.5f)
             assertTrue("transient must not overlap snackbar: $info", transient.bottom <= snackbar.top + 0.5f)
-            assertTrue("transient must not overlap bottom progress: $info", transient.bottom <= progress.top + 0.5f)
+            assertTrue("transient must not overlap progress: $info", transient.bottom <= progress.top + 0.5f)
         }
     }
 
-    private fun assertNarrowShortProductionChrome(windowWidth: Dp, fontScale: Float) {
+    private fun assertNarrowShortProductionChrome(
+        windowWidth: Dp,
+        fontScale: Float,
+        expectSpeedPlaced: Boolean,
+        expectTransientPlaced: Boolean,
+    ) {
         val vm = mockk<PlayerViewModel>(relaxed = true)
         val player = mockk<ExoPlayer>(relaxed = true)
         every { vm.currentPosition } returns MutableStateFlow(10_000L)
@@ -451,41 +464,121 @@ class MediaOverlayPositionTest {
             }
         }
         val d = composeRule.density.density
-        dispatchInsets(top = (48f * d).toInt(), left = 16, right = 16, status = (48f * d).toInt(),
-            navBottom = (24f * d).toInt())
+        dispatchInsets(
+            top = (48f * d).toInt(), left = 16, right = 16,
+            status = (48f * d).toInt(), navBottom = (24f * d).toInt(),
+        )
         repeat(3) { composeRule.mainClock.advanceTimeByFrame() }
-        val speedCenterBefore =
-            composeRule.onNodeWithTag("player_speed_pill").fetchSemanticsNode().boundsInRoot.center.x
-        assertTopPillsClearBottomChrome()
+        val speedCenterBefore = placedByTag("player_speed_pill").firstOrNull()?.boundsInRoot?.center?.x
+        assertTopPillsPlacement(expectSpeedPlaced, expectTransientPlaced)
         composeRule.runOnIdle { overlay = PlayerOverlay.Brightness(40) }
         repeat(3) { composeRule.mainClock.advanceTimeByFrame() }
         composeRule.runOnIdle { overlay = null }
         composeRule.mainClock.advanceTimeBy(40L)
-        val speedAfter = composeRule.onNodeWithTag("player_speed_pill").fetchSemanticsNode().boundsInRoot
-        val snackbar = composeRule.onNodeWithTag("player_snackbar_host").fetchSemanticsNode().boundsInRoot
-        assertEquals("speed pill center.x must stay constant", speedCenterBefore, speedAfter.center.x, 1f)
-        assertTrue("speed pill must stay clear of snackbar", speedAfter.bottom <= snackbar.top + 0.5f)
+        val placedAfter = placedByTag("player_speed_pill")
+        assertEquals(if (expectSpeedPlaced) 1 else 0, placedAfter.size)
+        if (expectSpeedPlaced) {
+            val speedAfter = placedAfter.first().boundsInRoot
+            val snackbar = composeRule.onNodeWithTag("player_snackbar_host").fetchSemanticsNode().boundsInRoot
+            assertEquals("speed pill center.x must stay constant", speedCenterBefore!!, speedAfter.center.x, 1f)
+            assertTrue("speed pill must stay clear of snackbar", speedAfter.bottom <= snackbar.top + 0.5f)
+        }
+    }
+
+    @Test fun playerScreenChromeLayoutCoversAllPlacementBranches() {
+        var containerHeight by mutableStateOf(600.dp)
+        var overlayState by mutableStateOf(PlayerOverlayUiState(speedMultiplier = 2f, overlay = PlayerOverlay.Next))
+        val topBarDp = 40.dp
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            MaterialTheme {
+                val snackbarHostState = remember { SnackbarHostState() }
+                Box(Modifier.size(360.dp, containerHeight).testTag("player_frame")) {
+                    PlayerScreenChromeLayout(
+                        overlayState = overlayState,
+                        rippleEvent = null,
+                        snackbarHostState = snackbarHostState,
+                        topChrome = { Box(Modifier.fillMaxWidth().height(topBarDp).testTag("top_spacer")) },
+                        bottomChrome = {},
+                        settingsModal = {},
+                    )
+                }
+            }
+        }
+        repeat(3) { composeRule.mainClock.advanceTimeByFrame() }
+        val d = composeRule.density.density
+        val speedH = composeRule.onNodeWithTag("player_speed_pill").fetchSemanticsNode().boundsInRoot.height
+        val transientH = composeRule.onNodeWithTag("player_feedback_pill").fetchSemanticsNode().boundsInRoot.height
+        val topAnchorY = topBarDp.value * d + 8f * d
+        val stackGap = 6f * d
+        fun setHeightForAvailable(availablePx: Float) {
+            val next = ((2f * (topAnchorY + availablePx)) / d).dp
+            composeRule.runOnIdle { Snapshot.withMutableSnapshot { containerHeight = next } }
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.waitForIdle()
+        }
+        fun assertCounts(speed: Int, transient: Int, label: String) {
+            assertEquals("$label speed", speed, placedByTag("player_speed_pill").size)
+            assertEquals("$label transient", transient, placedByTag("player_feedback_pill").size)
+        }
+        // 1. Both fit at exact boundary (height == available).
+        setHeightForAvailable(speedH + stackGap + transientH)
+        assertCounts(1, 1, "both exact fit")
+        val frameBoth = composeRule.onNodeWithTag("player_frame").fetchSemanticsNode().boundsInRoot
+        assertEquals(frameBoth.center.y, placedByTag("player_feedback_pill").first().boundsInRoot.bottom, 1f)
+        // 2. Only speed fits at exact boundary.
+        setHeightForAvailable(speedH)
+        assertCounts(1, 0, "speed exact fit")
+        val frameSpeed = composeRule.onNodeWithTag("player_frame").fetchSemanticsNode().boundsInRoot
+        assertEquals(frameSpeed.center.y, placedByTag("player_speed_pill").first().boundsInRoot.bottom, 1f)
+        // 3. Neither fits (budget < speedH and budget == 0) when both present.
+        setHeightForAvailable(speedH - 1f)
+        assertCounts(0, 0, "both overflow")
+        setHeightForAvailable(0f)
+        assertCounts(0, 0, "zero budget")
+        // 4. Single speed exact fit vs overflow (wait for transient exit fade).
+        composeRule.runOnIdle {
+            Snapshot.withMutableSnapshot { overlayState = PlayerOverlayUiState(speedMultiplier = 2f) }
+        }
+        composeRule.mainClock.advanceTimeBy(200L)
+        composeRule.waitForIdle()
+        setHeightForAvailable(speedH)
+        assertCounts(1, 0, "single speed exact fit")
+        setHeightForAvailable(speedH - 1f)
+        assertCounts(0, 0, "single speed overflow")
+        // 5. Single transient exact fit vs overflow (wait for speed exit fade).
+        composeRule.runOnIdle {
+            Snapshot.withMutableSnapshot { overlayState = PlayerOverlayUiState(overlay = PlayerOverlay.Next) }
+        }
+        composeRule.mainClock.advanceTimeBy(200L)
+        composeRule.waitForIdle()
+        setHeightForAvailable(transientH)
+        assertCounts(0, 1, "single transient exact fit")
+        val frameTransient = composeRule.onNodeWithTag("player_frame").fetchSemanticsNode().boundsInRoot
+        assertEquals(frameTransient.center.y, placedByTag("player_feedback_pill").first().boundsInRoot.bottom, 1f)
+        setHeightForAvailable(transientH - 1f)
+        assertCounts(0, 0, "single transient overflow")
     }
 
     @Test
     @Config(qualifiers = "w320dp-h360dp")
     fun narrowShort320Font150ProductionChromeProtectsBottomAndKeepsSpeedCentered() =
-        assertNarrowShortProductionChrome(320.dp, 1.5f)
+        assertNarrowShortProductionChrome(320.dp, 1.5f, expectSpeedPlaced = false, expectTransientPlaced = false)
 
     @Test
     @Config(qualifiers = "w320dp-h360dp")
     fun narrowShort320Font200ProductionChromeProtectsBottomAndKeepsSpeedCentered() =
-        assertNarrowShortProductionChrome(320.dp, 2.0f)
+        assertNarrowShortProductionChrome(320.dp, 2.0f, expectSpeedPlaced = false, expectTransientPlaced = false)
 
     @Test
     @Config(qualifiers = "w360dp-h360dp")
     fun narrowShort360Font150ProductionChromeProtectsBottomAndKeepsSpeedCentered() =
-        assertNarrowShortProductionChrome(360.dp, 1.5f)
+        assertNarrowShortProductionChrome(360.dp, 1.5f, expectSpeedPlaced = false, expectTransientPlaced = false)
 
     @Test
     @Config(qualifiers = "w360dp-h360dp")
     fun narrowShort360Font200ProductionChromeProtectsBottomAndKeepsSpeedCentered() =
-        assertNarrowShortProductionChrome(360.dp, 2.0f)
+        assertNarrowShortProductionChrome(360.dp, 2.0f, expectSpeedPlaced = false, expectTransientPlaced = false)
 
     @Test fun imageLoadingSpinnerResetsDelayWhenSlotChanges() {
         var slotKey by mutableStateOf(ImageSlotKey(1L, 1L))

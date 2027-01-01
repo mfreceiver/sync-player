@@ -86,7 +86,7 @@ class MediaFeedbackPillTest {
     }
 
     @Test
-    fun `top feedback budget helpers degrade transient pill and clamp single pill`() {
+    fun `top feedback budget helpers degrade and skip strictly within single region`() {
         assertEquals(
             420,
             resolveBottomOccupiedTopPx(
@@ -102,9 +102,61 @@ class MediaFeedbackPillTest {
         )
         assertEquals(false, shouldPlaceTopTransientPill(80, 80, 12, 160))
         assertEquals(true, shouldPlaceTopTransientPill(80, 80, 12, 172))
-        assertEquals(true, shouldPlaceTopTransientPill(0, 80, 12, 40))
+        assertEquals(false, shouldPlaceTopTransientPill(0, 80, 12, 40))
+        assertEquals(true, shouldPlaceTopTransientPill(0, 80, 12, 80))
         assertEquals(false, shouldPlaceTopTransientPill(80, 0, 12, 160))
-        assertEquals(220, resolveTopFeedbackPlacedYPx(260, 80, 300))
-        assertEquals(0, resolveTopFeedbackPlacedYPx(120, 180, 100))
+    }
+
+    @Test
+    fun `resolveTopFeedbackPlacement enforces single region bounds and exact boundaries`() {
+        fun inputs(h: Int, bottomTop: Int, speedH: Int, transientH: Int) = PlayerTopFeedbackInputs(
+            heightPx = h,
+            topBarBottomPx = 84,
+            safeTopPx = 0,
+            compactTopMarginPx = 24,
+            barGapPx = 16,
+            stackGapPx = 12,
+            bottomOccupiedTopPx = bottomTop,
+            speedHeightPx = speedH,
+            transientHeightPx = transientH,
+        )
+        // Both present: both fit at exact boundary (available = 272 - 100 = 172 == 80 + 12 + 80).
+        assertEquals(
+            PlayerTopFeedbackPlacement(100, showSpeed = true, showTransient = true, activeGapPx = 12),
+            resolveTopFeedbackPlacement(inputs(h = 544, bottomTop = 400, speedH = 80, transientH = 80)),
+        )
+        // Both present: only speed fits at exact boundary (available = 180 - 100 = 80 == 80).
+        assertEquals(
+            PlayerTopFeedbackPlacement(100, showSpeed = true, showTransient = false, activeGapPx = 0),
+            resolveTopFeedbackPlacement(inputs(h = 360, bottomTop = 400, speedH = 80, transientH = 80)),
+        )
+        // Both present: neither fits (available = 79 < speed 80), even though transient alone fits.
+        assertEquals(
+            PlayerTopFeedbackPlacement(100, showSpeed = false, showTransient = false, activeGapPx = 0),
+            resolveTopFeedbackPlacement(inputs(h = 358, bottomTop = 400, speedH = 80, transientH = 60)),
+        )
+        // Single transient: exact fit vs overflow.
+        assertEquals(
+            PlayerTopFeedbackPlacement(100, showSpeed = false, showTransient = true, activeGapPx = 0),
+            resolveTopFeedbackPlacement(inputs(h = 320, bottomTop = 400, speedH = 0, transientH = 60)),
+        )
+        assertEquals(
+            PlayerTopFeedbackPlacement(100, showSpeed = false, showTransient = false, activeGapPx = 0),
+            resolveTopFeedbackPlacement(inputs(h = 318, bottomTop = 400, speedH = 0, transientH = 60)),
+        )
+        // Single speed: exact fit vs overflow.
+        assertEquals(
+            PlayerTopFeedbackPlacement(100, showSpeed = true, showTransient = false, activeGapPx = 0),
+            resolveTopFeedbackPlacement(inputs(h = 360, bottomTop = 400, speedH = 80, transientH = 0)),
+        )
+        assertEquals(
+            PlayerTopFeedbackPlacement(100, showSpeed = false, showTransient = false, activeGapPx = 0),
+            resolveTopFeedbackPlacement(inputs(h = 358, bottomTop = 400, speedH = 80, transientH = 0)),
+        )
+        // Zero budget due to bottom clear bound (below midline).
+        assertEquals(
+            PlayerTopFeedbackPlacement(100, showSpeed = false, showTransient = false, activeGapPx = 0),
+            resolveTopFeedbackPlacement(inputs(h = 800, bottomTop = 110, speedH = 40, transientH = 0)),
+        )
     }
 }

@@ -23,6 +23,7 @@ internal data class PlayerTopFeedbackInputs(
 
 internal data class PlayerTopFeedbackPlacement(
     val topYPx: Int,
+    val showSpeed: Boolean,
     val showTransient: Boolean,
     val activeGapPx: Int,
 )
@@ -63,32 +64,28 @@ internal fun shouldPlaceTopTransientPill(
     availableHeightPx: Int,
 ): Boolean {
     if (transientHeightPx <= 0) return false
-    if (speedHeightPx <= 0) return true
+    if (speedHeightPx <= 0) return transientHeightPx <= availableHeightPx
     return speedHeightPx + gapPx + transientHeightPx <= availableHeightPx
 }
 
-internal fun resolveTopFeedbackPlacedYPx(
-    desiredTopYPx: Int,
-    totalHeightPx: Int,
-    bottomClearBoundPx: Int,
-): Int = minOf(desiredTopYPx, (bottomClearBoundPx - totalHeightPx).coerceAtLeast(0)).coerceAtLeast(0)
-
 internal fun resolveTopFeedbackPlacement(inputs: PlayerTopFeedbackInputs): PlayerTopFeedbackPlacement {
-    val rawTopY = if (inputs.topBarBottomPx > 0) {
+    val topAnchorY = if (inputs.topBarBottomPx > 0) {
         inputs.topBarBottomPx + inputs.barGapPx
     } else {
         inputs.safeTopPx + inputs.compactTopMarginPx
     }
     val bottomClearBound = (inputs.bottomOccupiedTopPx - inputs.barGapPx).coerceAtLeast(0)
-    val availableHeight = (minOf(bottomClearBound, inputs.heightPx / 2) - rawTopY).coerceAtLeast(0)
-    val showTransient = shouldPlaceTopTransientPill(
+    val bottomLimit = minOf(inputs.heightPx / 2, bottomClearBound)
+    val availableHeight = (bottomLimit - topAnchorY).coerceAtLeast(0)
+    val hasSpeed = inputs.speedHeightPx > 0
+    val showSpeed = hasSpeed && inputs.speedHeightPx <= availableHeight
+    val transientFits = shouldPlaceTopTransientPill(
         speedHeightPx = inputs.speedHeightPx,
         transientHeightPx = inputs.transientHeightPx,
         gapPx = inputs.stackGapPx,
         availableHeightPx = availableHeight,
     )
-    val activeGap = if (inputs.speedHeightPx > 0 && showTransient) inputs.stackGapPx else 0
-    val totalHeight = inputs.speedHeightPx + activeGap + if (showTransient) inputs.transientHeightPx else 0
-    val topY = resolveTopFeedbackPlacedYPx(rawTopY, totalHeight, bottomClearBound)
-    return PlayerTopFeedbackPlacement(topY, showTransient, activeGap)
+    val showTransient = transientFits && (!hasSpeed || showSpeed)
+    val activeGap = if (showSpeed && showTransient) inputs.stackGapPx else 0
+    return PlayerTopFeedbackPlacement(topAnchorY, showSpeed, showTransient, activeGap)
 }

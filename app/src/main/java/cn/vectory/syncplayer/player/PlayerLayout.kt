@@ -149,8 +149,8 @@ private fun MeasureScope.measurePlayerChrome(
         minimized?.placeRelative(0, height - minimized.height, zIndex = 1f)
         settings?.placeRelative(0, 0, zIndex = 2f)
         var topY = topPlacement.topYPx
-        if (speed != null && speedH > 0) {
-            speed.placeRelative((width - speed.width) / 2, topY, zIndex = 3f)
+        if (topPlacement.showSpeed) {
+            speed?.placeRelative((width - speed.width) / 2, topY, zIndex = 3f)
             topY += speedH + topPlacement.activeGapPx
         }
         if (topPlacement.showTransient) transient?.placeRelative((width - transient.width) / 2, topY, zIndex = 3f)

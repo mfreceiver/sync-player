@@ -11,6 +11,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
@@ -63,9 +65,9 @@ import org.robolectric.annotation.GraphicsMode
 class MediaOverlayClockTest {
     @get:Rule val composeRule = createComposeRule()
 
-    private fun dispatchInsets(top: Int = 0, navBottom: Int = 0) {
+    private fun dispatchInsets(top: Int = 0, navBottom: Int = 0, cutoutBottom: Int = 0) {
         composeRule.runOnIdle {
-            val cutout = DisplayCutoutCompat(Rect(0, top, 0, 0), emptyList())
+            val cutout = DisplayCutoutCompat(Rect(0, top, 0, cutoutBottom), emptyList())
             val insets = WindowInsetsCompat.Builder()
                 .setDisplayCutout(cutout)
                 .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, top, 0, 0))
@@ -93,10 +95,11 @@ class MediaOverlayClockTest {
 
     private fun countBrightPixels(
         pixels: androidx.compose.ui.graphics.PixelMap,
-        xRange: IntRange,
+        xRange: IntRange = 0 until pixels.width,
+        yRange: IntRange = 0 until pixels.height,
     ): Int {
         var count = 0
-        for (y in 0 until pixels.height) {
+        for (y in yRange) {
             for (x in xRange) {
                 val c = pixels[x, y]
                 if (c.red > 0.02f || c.green > 0.02f || c.blue > 0.02f) count++
@@ -322,25 +325,56 @@ class MediaOverlayClockTest {
     private fun snackBottomPx(): Float =
         composeRule.onNodeWithTag("player_snackbar_host").fetchSemanticsNode().boundsInRoot.bottom
 
-    @Test fun playerChromeExitInvalidatesSnapshotOnWidthAndInsetChange() {
+    private fun captureBandBrightPixels(topH: Int, bottomH: Int): Pair<Int, Int> {
+        val minLinePx = kotlin.math.ceil(composeRule.density.density).toInt() + 1
+        val pixels = composeRule.onNodeWithTag("player_frame").captureToImage().toPixelMap()
+        val topBright = countBrightPixels(pixels, yRange = 0 until topH.coerceAtMost(pixels.height))
+        val botStart = (pixels.height - bottomH).coerceAtLeast(0)
+        val botEnd = (pixels.height - minLinePx).coerceAtLeast(botStart)
+        return topBright to countBrightPixels(pixels, yRange = botStart until botEnd)
+    }
+
+    private data class ChromeExitConfig(
+        val visible: () -> Boolean,
+        val width: () -> androidx.compose.ui.unit.Dp? = { null },
+        val height: () -> androidx.compose.ui.unit.Dp? = { null },
+        val overlay: PlayerOverlay? = PlayerOverlay.Next,
+        val showSnackbar: Boolean = true,
+        val background: Color = Color.Unspecified,
+    )
+
+    private fun setChromeExitContent(
+        config: ChromeExitConfig,
+        onTopHeight: (Int) -> Unit,
+        onBottomHeight: (Int) -> Unit,
+    ) {
         val (vm, player) = mockedPlayerChromeDeps()
-        var visible by mutableStateOf(true)
-        var containerWidth by mutableStateOf(800.dp)
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             MaterialTheme {
                 val snackbarHostState = remember { SnackbarHostState() }
-                LaunchedEffect(Unit) { snackbarHostState.showTrashUndoSnackbar("trash", "undo") }
-                Box(Modifier.width(containerWidth).fillMaxSize().testTag("player_frame")) {
+                if (config.showSnackbar) {
+                    LaunchedEffect(Unit) { snackbarHostState.showTrashUndoSnackbar("trash", "undo") }
+                }
+                val base = Modifier.testTag("player_frame").let { m ->
+                    if (config.background != Color.Unspecified) m.background(config.background) else m
+                }
+                val sized = base
+                    .let { m -> config.width()?.let { m.width(it) } ?: m }
+                    .let { m -> config.height()?.let { m.height(it) } ?: m.fillMaxSize() }
+                Box(sized) {
                     PlayerScreenChromeLayout(
-                        overlayState = PlayerOverlayUiState(overlay = PlayerOverlay.Next),
+                        overlayState = PlayerOverlayUiState(overlay = config.overlay),
                         rippleEvent = null,
                         snackbarHostState = snackbarHostState,
-                        topChrome = { PlayerTopChrome("very_long_video_filename_2027.mp4", visible) {} },
+                        topChrome = {
+                            PlayerTopChrome("very_long_video_filename_2027.mp4", config.visible(), onTopHeight) {}
+                        },
                         bottomChrome = {
                             PlayerBottomChrome(
-                                resolveAuroraChromeVisibility(showControls = visible, SeekSource.NONE),
+                                resolveAuroraChromeVisibility(showControls = config.visible(), SeekSource.NONE),
                                 60_000L, true, {}, {}, {}, {}, null, null, false, {}, {}, {}, vm, player,
+                                onHeightChanged = onBottomHeight,
                             )
                         },
                         settingsModal = {},
@@ -348,8 +382,19 @@ class MediaOverlayClockTest {
                 }
             }
         }
-        composeRule.mainClock.advanceTimeByFrame()
-        composeRule.mainClock.advanceTimeByFrame()
+    }
+
+    @Test fun playerChromeExitInvalidatesSnapshotOnWidthAndInsetChange() {
+        var visible by mutableStateOf(true)
+        var containerWidth by mutableStateOf(800.dp)
+        var topReported = -1
+        var bottomReported = -1
+        setChromeExitContent(
+            ChromeExitConfig(visible = { visible }, width = { containerWidth }),
+            onTopHeight = { topReported = it },
+            onBottomHeight = { bottomReported = it },
+        )
+        advanceFrames(2)
         val density = composeRule.density.density
         val frame = composeRule.onNodeWithTag("player_frame").fetchSemanticsNode().boundsInRoot
         val visiblePillTop = pillTopPx()
@@ -357,13 +402,14 @@ class MediaOverlayClockTest {
 
         composeRule.runOnIdle { visible = false }
         composeRule.mainClock.advanceTimeBy(40L)
+        assertTrue("top height retained during valid exit", topReported > 0)
+        assertTrue("bottom height retained during valid exit", bottomReported > 0)
         composeRule.runOnIdle { containerWidth = 360.dp }
         composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("top callback cleared on resize mid-exit", 0, topReported)
+        assertEquals("bottom callback cleared on resize mid-exit", 0, bottomReported)
         assertEquals("top pill must drop to compact margin on resize mid-exit", 12f * density, pillTopPx(), 1.5f)
-        assertTrue(
-            "snackbar must drop after bottom snapshot invalidated (${snackBottomPx()} vs $visibleSnackBottom)",
-            snackBottomPx() > visibleSnackBottom + 20f,
-        )
+        assertTrue("snackbar must drop after resize", snackBottomPx() > visibleSnackBottom + 20f)
 
         composeRule.runOnIdle { visible = true }
         advanceFrames(4)
@@ -373,6 +419,8 @@ class MediaOverlayClockTest {
         composeRule.mainClock.advanceTimeBy(40L)
         dispatchInsets(top = 96, navBottom = 72)
         composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("top callback cleared on inset change mid-exit", 0, topReported)
+        assertEquals("bottom callback cleared on inset change mid-exit", 0, bottomReported)
         assertEquals("compact margin over new top inset", 96 + 12f * density, pillTopPx(), 1.5f)
         assertEquals("new nav bottom + gap", frame.bottom - 72 - 8f * density, snackBottomPx(), 1.5f)
 
@@ -381,6 +429,93 @@ class MediaOverlayClockTest {
         assertClearOfTopBar("player_top_island", "player_feedback_pill")
         val progressTop = composeRule.onNodeWithTag("player_aurora_progress_zone").fetchSemanticsNode().boundsInRoot.top
         assertTrue("snackbar must clear progress zone after reversal", snackBottomPx() <= progressTop + 0.5f)
+    }
+
+    @Test fun playerChromeExitInvalidatesSnapshotOnHeightAndCoveredNavInset() {
+        var visible by mutableStateOf(true)
+        var containerHeight by mutableStateOf(720.dp)
+        var topReported = -1
+        var bottomReported = -1
+        setChromeExitContent(
+            ChromeExitConfig(visible = { visible }, width = { 480.dp }, height = { containerHeight }),
+            onTopHeight = { topReported = it },
+            onBottomHeight = { bottomReported = it },
+        )
+        advanceFrames(3)
+        val density = composeRule.density.density
+        // 1. Height-only change (width & insets unchanged).
+        composeRule.runOnIdle { visible = false }
+        composeRule.mainClock.advanceTimeBy(40L)
+        assertTrue(topReported > 0 && bottomReported > 0)
+        composeRule.runOnIdle { Snapshot.withMutableSnapshot { containerHeight = 500.dp } }
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals(0, topReported)
+        assertEquals(0, bottomReported)
+        val frameShort = composeRule.onNodeWithTag("player_frame").fetchSemanticsNode().boundsInRoot
+        assertEquals(12f * density, pillTopPx(), 1.5f)
+        assertEquals(frameShort.bottom - 8f * density, snackBottomPx(), 1.5f)
+        // 2. navigationBars bottom change covered by larger displayCutout bottom.
+        composeRule.runOnIdle { visible = true }
+        dispatchInsets(top = 32, navBottom = 24, cutoutBottom = 160)
+        advanceFrames(4)
+        composeRule.runOnIdle { visible = false }
+        composeRule.mainClock.advanceTimeBy(40L)
+        assertTrue(topReported > 0 && bottomReported > 0)
+        dispatchInsets(top = 32, navBottom = 80, cutoutBottom = 160)
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals(0, topReported)
+        assertEquals(0, bottomReported)
+        assertEquals(32 + 12f * density, pillTopPx(), 1.5f)
+        assertEquals(frameShort.bottom - 80 - 8f * density, snackBottomPx(), 1.5f)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun playerChromeExitClearsPixelsOnHeightAndCoveredNavInsetChange() {
+        var visible by mutableStateOf(true)
+        var containerHeight by mutableStateOf(720.dp)
+        var topReported = -1
+        var bottomReported = -1
+        setChromeExitContent(
+            ChromeExitConfig(
+                visible = { visible }, width = { 480.dp }, height = { containerHeight },
+                overlay = null, showSnackbar = false, background = Color.Black,
+            ),
+            onTopHeight = { topReported = it },
+            onBottomHeight = { bottomReported = it },
+        )
+        advanceFrames(3)
+        // 1. Height-only change.
+        val (topH1, botH1) = topReported to bottomReported
+        composeRule.runOnIdle { visible = false }
+        composeRule.mainClock.advanceTimeBy(40L)
+        val (topBeforeH, botBeforeH) = captureBandBrightPixels(topH1, botH1)
+        assertTrue("top exiting layer must be visible before height change", topBeforeH > 0)
+        assertTrue("bottom exiting layer must be visible before height change", botBeforeH > 0)
+        composeRule.runOnIdle { Snapshot.withMutableSnapshot { containerHeight = 500.dp } }
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals(0, topReported)
+        assertEquals(0, bottomReported)
+        val (topAfterH, botAfterH) = captureBandBrightPixels(topH1, botH1)
+        assertEquals("top exiting pixels must clear on height change", 0, topAfterH)
+        assertEquals("bottom exiting pixels must clear on height change", 0, botAfterH)
+        // 2. navigationBars bottom change covered by larger displayCutout bottom.
+        composeRule.runOnIdle { visible = true }
+        dispatchInsets(top = 32, navBottom = 24, cutoutBottom = 160)
+        advanceFrames(4)
+        val (topH2, botH2) = topReported to bottomReported
+        composeRule.runOnIdle { visible = false }
+        composeRule.mainClock.advanceTimeBy(40L)
+        val (topBeforeN, botBeforeN) = captureBandBrightPixels(topH2, botH2)
+        assertTrue("top exiting layer must be visible before nav inset change", topBeforeN > 0)
+        assertTrue("bottom exiting layer must be visible before nav inset change", botBeforeN > 0)
+        dispatchInsets(top = 32, navBottom = 80, cutoutBottom = 160)
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals(0, topReported)
+        assertEquals(0, bottomReported)
+        val (topAfterN, botAfterN) = captureBandBrightPixels(topH2, botH2)
+        assertEquals("top exiting pixels must clear on nav inset change", 0, topAfterN)
+        assertEquals("bottom exiting pixels must clear on nav inset change", 0, botAfterN)
     }
 
     @Test fun sideOverlayStaysOnPhysicalSidesUnderRtl() {
