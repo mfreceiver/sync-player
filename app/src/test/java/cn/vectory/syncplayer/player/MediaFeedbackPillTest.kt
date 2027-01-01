@@ -84,4 +84,27 @@ class MediaFeedbackPillTest {
         assertEquals(0f, resolveDoubleTapRippleRadius(0f, 200f, 128f), 0.001f)
         assertEquals(0f, resolveDoubleTapRippleRadius(-10f, 200f, 128f), 0.001f)
     }
+
+    @Test
+    fun `top feedback budget helpers degrade transient pill and clamp single pill`() {
+        assertEquals(
+            420,
+            resolveBottomOccupiedTopPx(
+                PlayerBottomOccupiedInputs(
+                    heightPx = 720,
+                    navBottomPx = 48,
+                    bottomChromeHeightPx = 220,
+                    minimizedHeightPx = 0,
+                    snackHeightPx = 64,
+                    snackBottomOffsetPx = 236,
+                ),
+            ),
+        )
+        assertEquals(false, shouldPlaceTopTransientPill(80, 80, 12, 160))
+        assertEquals(true, shouldPlaceTopTransientPill(80, 80, 12, 172))
+        assertEquals(true, shouldPlaceTopTransientPill(0, 80, 12, 40))
+        assertEquals(false, shouldPlaceTopTransientPill(80, 0, 12, 160))
+        assertEquals(220, resolveTopFeedbackPlacedYPx(260, 80, 300))
+        assertEquals(0, resolveTopFeedbackPlacedYPx(120, 180, 100))
+    }
 }

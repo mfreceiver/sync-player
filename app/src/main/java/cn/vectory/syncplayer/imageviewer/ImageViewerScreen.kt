@@ -551,10 +551,12 @@ internal fun ImageOverlayHost(
     applyTopOffset: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    // Keep the last overlay for the exit fade while animating only the pill surface itself.
-    val retainedRef = remember { arrayOfNulls<ImageOverlay>(1) }
-    if (overlay != null) retainedRef[0] = overlay
-    val displayed = overlay ?: retainedRef[0]
+    // Keep the last committed overlay for the exit fade while animating only the pill surface itself.
+    var retained by remember { mutableStateOf<ImageOverlay?>(null) }
+    val displayed = overlay ?: retained
+    SideEffect {
+        if (overlay != null) retained = overlay
+    }
     val hostModifier = if (applyTopOffset) {
         modifier.fillMaxSize().mediaTopFeedbackOffset(controlsVisible, topBarHeightPx)
     } else {

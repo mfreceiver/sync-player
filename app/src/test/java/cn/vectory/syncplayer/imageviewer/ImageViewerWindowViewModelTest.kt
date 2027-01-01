@@ -234,4 +234,25 @@ class ImageViewerWindowViewModelTest {
         assertTrue(vm.completeDecode(resizedThumb, true, null))
         assertTrue(vm.uiState.value.hasThumbnail)
     }
+
+    @Test fun `failed same-size thumbnail restarts with new revision and rejects late old callback`() = runTest {
+        val vm = vm()
+        vm.loadImage(1L)
+        runCurrent()
+        val key = requireNotNull(vm.window.value).current.key
+
+        val firstThumb = requireNotNull(vm.beginDecode(key, 20, 20, ImageRequestKind.Thumbnail))
+        assertTrue(vm.completeDecode(firstThumb, false, null))
+        assertFalse(vm.uiState.value.hasThumbnail)
+
+        val restartedThumb = requireNotNull(vm.beginDecode(key, 20, 20, ImageRequestKind.Thumbnail))
+        assertTrue(
+            "restarted thumbnail must receive new monotonic revision",
+            restartedThumb.revision > firstThumb.revision,
+        )
+        assertFalse(vm.completeDecode(firstThumb, true, null))
+        assertFalse(vm.uiState.value.hasThumbnail)
+        assertTrue(vm.completeDecode(restartedThumb, true, null))
+        assertTrue(vm.uiState.value.hasThumbnail)
+    }
 }

@@ -95,11 +95,13 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -117,6 +119,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -135,6 +138,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -145,6 +149,7 @@ import cn.vectory.syncplayer.ui.util.formatDuration
 import kotlinx.coroutines.CancellationException
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import java.math.BigDecimal
 
@@ -356,6 +361,68 @@ internal fun AuroraBottomChrome(
     )
 }
 
+private data class ChromeSnapshotEnv(
+    val widthPx: Int,
+    val insetLeftPx: Int,
+    val insetTopPx: Int,
+    val insetRightPx: Int,
+    val insetBottomPx: Int,
+    val layoutDirection: LayoutDirection,
+    val density: Float,
+    val fontScale: Float,
+)
+
+private class ChromeSnapshotState {
+    var env: ChromeSnapshotEnv? = null
+    var heightPx: Int = 0
+    var lastReportedHeightPx: Int = 0
+    var valid: Boolean = false
+
+    fun record(currentEnv: ChromeSnapshotEnv, measuredHeightPx: Int, onHeightChanged: (Int) -> Unit) {
+        if (measuredHeightPx > 0) {
+            env = currentEnv
+            heightPx = measuredHeightPx
+            valid = true
+            reportHeight(measuredHeightPx, onHeightChanged)
+        } else {
+            invalidateAndClearReport(onHeightChanged)
+        }
+    }
+
+    fun resolveExitingHeight(currentEnv: ChromeSnapshotEnv, onHeightChanged: (Int) -> Unit): Int {
+        val matches = valid && env == currentEnv && heightPx > 0
+        if (matches) return heightPx
+        invalidateAndClearReport(onHeightChanged)
+        return 0
+    }
+
+    fun canDraw(drawWidthPx: Int, drawHeightPx: Int): Boolean =
+        valid && heightPx > 0 && env?.widthPx == drawWidthPx && heightPx == drawHeightPx
+
+    fun reset(onHeightChanged: (Int) -> Unit) {
+        val shouldReportZero = lastReportedHeightPx != 0
+        env = null
+        heightPx = 0
+        valid = false
+        lastReportedHeightPx = 0
+        if (shouldReportZero) onHeightChanged(0)
+    }
+
+    private fun invalidateAndClearReport(onHeightChanged: (Int) -> Unit) {
+        env = null
+        heightPx = 0
+        valid = false
+        reportHeight(0, onHeightChanged)
+    }
+
+    private fun reportHeight(nextHeightPx: Int, onHeightChanged: (Int) -> Unit) {
+        if (lastReportedHeightPx != nextHeightPx) {
+            lastReportedHeightPx = nextHeightPx
+            onHeightChanged(nextHeightPx)
+        }
+    }
+}
+
 @Composable
 private fun AuroraChromeTransition(
     visible: Boolean,
@@ -364,8 +431,9 @@ private fun AuroraChromeTransition(
     content: @Composable () -> Unit,
 ) {
     val layer = rememberGraphicsLayer()
-    val retainedHeight = remember { IntArray(1) }
-    val lastReported = remember { IntArray(1) }
+    val snapshot = remember { ChromeSnapshotState() }
+    val safeDrawing = WindowInsets.safeDrawing
+    val currentLayoutDirection = LocalLayoutDirection.current
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
@@ -373,12 +441,7 @@ private fun AuroraChromeTransition(
         exit = fadeOut(animationSpec = AuroraTokens.AuroraFadeOut),
     ) {
         DisposableEffect(Unit) {
-            onDispose {
-                if (lastReported[0] != 0) {
-                    lastReported[0] = 0
-                    onHeightChanged(0)
-                }
-            }
+            onDispose { snapshot.reset(onHeightChanged) }
         }
         // Exit draws only the last chrome layer: no buttons, semantics or pointer
         // handlers remain above the gesture view while the image fades away.
@@ -386,25 +449,33 @@ private fun AuroraChromeTransition(
             Modifier
                 .fillMaxWidth()
                 .layout { measurable, constraints ->
+                    val currentEnv = ChromeSnapshotEnv(
+                        widthPx = constraints.maxWidth,
+                        insetLeftPx = safeDrawing.getLeft(this, currentLayoutDirection),
+                        insetTopPx = safeDrawing.getTop(this),
+                        insetRightPx = safeDrawing.getRight(this, currentLayoutDirection),
+                        insetBottomPx = safeDrawing.getBottom(this),
+                        layoutDirection = currentLayoutDirection,
+                        density = density,
+                        fontScale = fontScale,
+                    )
                     if (visible) {
                         val placeable = measurable.measure(constraints)
-                        if (placeable.height > 0) {
-                            retainedHeight[0] = placeable.height
-                            if (lastReported[0] != placeable.height) {
-                                lastReported[0] = placeable.height
-                                onHeightChanged(placeable.height)
-                            }
-                        }
+                        snapshot.record(currentEnv, placeable.height, onHeightChanged)
                         layout(placeable.width, placeable.height) {
                             placeable.placeRelative(0, 0)
                         }
                     } else {
-                        layout(constraints.maxWidth, retainedHeight[0]) {}
+                        layout(constraints.maxWidth, snapshot.resolveExitingHeight(currentEnv, onHeightChanged)) {}
                     }
                 }
                 .drawWithContent {
-                    if (visible) layer.record { this@drawWithContent.drawContent() }
-                    drawLayer(layer)
+                    if (visible) {
+                        layer.record { this@drawWithContent.drawContent() }
+                        drawLayer(layer)
+                    } else if (snapshot.canDraw(size.width.roundToInt(), size.height.roundToInt())) {
+                        drawLayer(layer)
+                    }
                 },
         ) {
             if (visible) content()
@@ -1139,16 +1210,16 @@ internal fun AuroraSideOverlay(overlay: PlayerOverlay?) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Left + WindowInsetsSides.Right))
             .padding(horizontal = AuroraTokens.AuroraEdgePadding),
     ) {
         SideEdgeOverlaySlot(
             overlay = leftOverlay,
-            modifier = Modifier.align(Alignment.CenterStart),
+            modifier = Modifier.align(AbsoluteAlignment.CenterLeft),
         )
         SideEdgeOverlaySlot(
             overlay = rightOverlay,
-            modifier = Modifier.align(Alignment.CenterEnd),
+            modifier = Modifier.align(AbsoluteAlignment.CenterRight),
         )
     }
 }
@@ -1158,9 +1229,11 @@ private fun SideEdgeOverlaySlot(
     overlay: PlayerOverlay?,
     modifier: Modifier = Modifier,
 ) {
-    val retainedRef = remember { arrayOfNulls<PlayerOverlay>(1) }
-    if (overlay != null) retainedRef[0] = overlay
-    val displayed = overlay ?: retainedRef[0]
+    var retained by remember { mutableStateOf<PlayerOverlay?>(null) }
+    val displayed = overlay ?: retained
+    SideEffect {
+        if (overlay != null) retained = overlay
+    }
     MediaTopFeedbackAnimated(
         visible = overlay != null,
         modifier = modifier,

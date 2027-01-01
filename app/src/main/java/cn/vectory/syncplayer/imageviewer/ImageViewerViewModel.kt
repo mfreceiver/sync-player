@@ -246,8 +246,16 @@ class ImageViewerViewModel @Inject constructor(
         kind: ImageRequestKind,
     ): ViewerDecodeKey? {
         val image = _window.value?.allSlots()?.firstOrNull { it.key == slot } ?: return null
-        val old = if (kind == ImageRequestKind.Full) image.decodeKey else thumbnails[slot]?.key
-        if (old != null && old.widthPx == widthPx && old.heightPx == heightPx) return old
+        val old = if (kind == ImageRequestKind.Full) {
+            image.decodeKey?.takeIf { it.widthPx == widthPx && it.heightPx == heightPx }
+        } else {
+            thumbnails[slot]?.takeIf {
+                it.state != ThumbnailState.Failed &&
+                    it.key.widthPx == widthPx &&
+                    it.key.heightPx == heightPx
+            }?.key
+        }
+        if (old != null) return old
         val key = ViewerDecodeKey(slot, ++decodeRevision, widthPx, heightPx, kind)
         if (kind == ImageRequestKind.Thumbnail) {
             thumbnails[slot] = ThumbnailEntry(key, ThumbnailState.Loading)
