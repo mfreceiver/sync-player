@@ -1,0 +1,381 @@
+package cn.vectory.syncplayer.player
+
+import android.graphics.Rect
+import android.view.View
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.DisplayCutoutCompat
+import androidx.core.view.WindowInsetsCompat
+import cn.vectory.syncplayer.NoOpTestApp
+import cn.vectory.syncplayer.imageviewer.ImageLoadFailedCard
+import cn.vectory.syncplayer.imageviewer.ImageLoadingIndicator
+import cn.vectory.syncplayer.imageviewer.ImageOverlay
+import cn.vectory.syncplayer.imageviewer.ImageOverlayView
+import cn.vectory.syncplayer.imageviewer.ImageTopBar
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = NoOpTestApp::class, qualifiers = "w800dp-h1280dp")
+class MediaOverlayPositionTest {
+    @get:Rule val composeRule = createComposeRule()
+
+    private fun dispatchInsets(
+        top: Int = 0,
+        left: Int = 0,
+        right: Int = 0,
+        status: Int = 0,
+        navBottom: Int = 0,
+    ) {
+        composeRule.runOnIdle {
+            val cutout = DisplayCutoutCompat(Rect(left, top, right, 0), emptyList())
+            val insets = WindowInsetsCompat.Builder()
+                .setDisplayCutout(cutout)
+                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, status, 0, 0))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, navBottom))
+                .build().toWindowInsets()!!
+            val content = (composeRule as AndroidComposeTestRule<*, *>).activity
+                .findViewById<View>(android.R.id.content)
+            content.dispatchApplyWindowInsets(insets)
+        }
+        composeRule.waitForIdle()
+    }
+
+    private fun assertTopSafeCenteredBelow(
+        frameTag: String,
+        topBarTag: String?,
+        pillTag: String,
+        leftInset: Int = 0,
+        rightInset: Int = 0,
+    ) {
+        val frame = composeRule.onNodeWithTag(frameTag).fetchSemanticsNode().boundsInRoot
+        val pill = composeRule.onNodeWithTag(pillTag).fetchSemanticsNode().boundsInRoot
+        if (topBarTag != null) {
+            val topBar = composeRule.onNodeWithTag(topBarTag).fetchSemanticsNode().boundsInRoot
+            assertTrue("pill top (${pill.top}) must clear top bar (${topBar.bottom})", pill.top >= topBar.bottom)
+        }
+        assertTrue(
+            "pill bottom (${pill.bottom}) must stay above center (${frame.center.y})",
+            pill.bottom < frame.center.y,
+        )
+        val safeLeft = frame.left + leftInset
+        val safeRight = frame.right - rightInset
+        assertTrue("pill left (${pill.left}) must clear left cutout ($safeLeft)", pill.left >= safeLeft)
+        assertTrue("pill right (${pill.right}) must clear right cutout ($safeRight)", pill.right <= safeRight)
+        val safeCenterX = (safeLeft + safeRight) / 2f
+        assertEquals(safeCenterX, pill.center.x, 1.5f)
+    }
+
+    @Test fun playerTopOverlaysClearTopBarAndRespectAsymmetricCutout() {
+        composeRule.setContent {
+            MaterialTheme {
+                var topBarHeight by remember { mutableIntStateOf(0) }
+                Box(Modifier.fillMaxSize().testTag("player_frame")) {
+                    AuroraTopRow("video.mp4", true, onHeightChanged = { topBarHeight = it }) {}
+                    AuroraPill(PlayerOverlay.Next, controlsVisible = true, topBarHeightPx = topBarHeight)
+                }
+            }
+        }
+        dispatchInsets(top = 64, left = 24, right = 0, status = 80)
+        assertTopSafeCenteredBelow("player_frame", "player_top_island", "player_feedback_pill", leftInset = 24)
+    }
+
+    @Test fun playerSkipOverlaysRemainSideAnchoredWithPoliteLiveRegion() {
+        composeRule.setContent {
+            MaterialTheme {
+                Box(Modifier.fillMaxSize().testTag("player_frame")) {
+                    AuroraPill(PlayerOverlay.Skip(-10_000L))
+                }
+            }
+        }
+        val frame = composeRule.onNodeWithTag("player_frame").fetchSemanticsNode().boundsInRoot
+        val node = composeRule.onNodeWithTag("player_feedback_pill").fetchSemanticsNode()
+        val pill = node.boundsInRoot
+        assertTrue("backward skip stays on left half", pill.center.x < frame.center.x)
+        assertEquals(frame.center.y, pill.center.y, 1f)
+        assertEquals(LiveRegionMode.Polite, node.config.getOrNull(SemanticsProperties.LiveRegion))
+    }
+
+    @Test fun playerRightSkipOverlayRemainsOnRightSideNearMiddle() {
+        composeRule.setContent {
+            MaterialTheme {
+                Box(Modifier.fillMaxSize().testTag("player_frame")) {
+                    AuroraPill(PlayerOverlay.Skip(10_000L))
+                }
+            }
+        }
+        val frame = composeRule.onNodeWithTag("player_frame").fetchSemanticsNode().boundsInRoot
+        val pill = composeRule.onNodeWithTag("player_feedback_pill").fetchSemanticsNode().boundsInRoot
+        assertTrue("forward skip stays on right half", pill.center.x > frame.center.x)
+        assertEquals(frame.center.y, pill.center.y, 1f)
+    }
+
+    @Test fun playerNonSideOverlaysUseTopCenterAlignmentAndPoliteLiveRegion() {
+        val overlays = listOf(
+            PlayerOverlay.Next,
+            PlayerOverlay.Previous,
+            PlayerOverlay.NoNext,
+            PlayerOverlay.NoPrevious,
+            PlayerOverlay.Orientation(OrientationMode.FULLSCREEN),
+            PlayerOverlay.Orientation(OrientationMode.ROTATION),
+        )
+        var current by mutableStateOf(overlays.first())
+        composeRule.setContent {
+            MaterialTheme {
+                var topBarHeight by remember { mutableIntStateOf(0) }
+                Box(Modifier.fillMaxSize().testTag("player_frame")) {
+                    AuroraTopRow("video.mp4", true, onHeightChanged = { topBarHeight = it }) {}
+                    AuroraPill(current, controlsVisible = true, topBarHeightPx = topBarHeight)
+                }
+            }
+        }
+        overlays.forEach { overlay ->
+            composeRule.runOnIdle { current = overlay }
+            composeRule.waitForIdle()
+            assertTopSafeCenteredBelow("player_frame", "player_top_island", "player_feedback_pill")
+            val region = composeRule.onNodeWithTag("player_feedback_pill")
+                .fetchSemanticsNode().config.getOrNull(SemanticsProperties.LiveRegion)
+            assertEquals(LiveRegionMode.Polite, region)
+        }
+    }
+
+    @Test fun imageViewerOverlayClearsTopBarAndRespectsAsymmetricCutout() {
+        composeRule.setContent {
+            MaterialTheme {
+                var topBarHeight by remember { mutableIntStateOf(0) }
+                Box(Modifier.fillMaxSize().testTag("image_frame")) {
+                    ImageTopBar("photo.jpg", false, {}, {}, false, {}, {}, onHeightChanged = { topBarHeight = it })
+                    ImageOverlayView(ImageOverlay.Next, controlsVisible = true, topBarHeightPx = topBarHeight)
+                }
+            }
+        }
+        dispatchInsets(top = 64, left = 24, right = 0, status = 80)
+        assertTopSafeCenteredBelow("image_frame", "image_top_island", "image_feedback_pill", leftInset = 24)
+        val region = composeRule.onNodeWithTag("image_feedback_pill")
+            .fetchSemanticsNode().config.getOrNull(SemanticsProperties.LiveRegion)
+        assertEquals(LiveRegionMode.Polite, region)
+    }
+
+    @Test fun largeFontsDynamicallyPushTopFeedbackBelowExpandedBars() {
+        val longName = "very_long_media_filename_that_triggers_tall_top_bar_at_large_font_scales_2027.mp4"
+        var fontScale by mutableStateOf(1.5f)
+        composeRule.setContent {
+            val scaled = Density(composeRule.density.density, fontScale)
+            CompositionLocalProvider(LocalDensity provides scaled) {
+                MaterialTheme {
+                    var playerTopHeight by remember { mutableIntStateOf(0) }
+                    var imageTopHeight by remember { mutableIntStateOf(0) }
+                    Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxWidth().height(500.dp).testTag("player_box")) {
+                            AuroraTopRow(longName, true, onHeightChanged = { playerTopHeight = it }) {}
+                            AuroraPill(PlayerOverlay.Next, controlsVisible = true, topBarHeightPx = playerTopHeight)
+                        }
+                        Box(Modifier.fillMaxWidth().height(500.dp).align(Alignment.BottomCenter).testTag("image_box")) {
+                            ImageTopBar(
+                                longName, false, {}, {}, false, {}, {},
+                                onHeightChanged = { imageTopHeight = it },
+                            )
+                            ImageOverlayView(ImageOverlay.Next, controlsVisible = true, topBarHeightPx = imageTopHeight)
+                        }
+                    }
+                }
+            }
+        }
+        listOf(1.5f, 2.0f).forEach { scale ->
+            composeRule.runOnIdle { fontScale = scale }
+            composeRule.waitForIdle()
+            val playerBar = composeRule.onNodeWithTag("player_top_island").fetchSemanticsNode().boundsInRoot
+            val playerPill = composeRule.onNodeWithTag("player_feedback_pill").fetchSemanticsNode().boundsInRoot
+            val imageBar = composeRule.onNodeWithTag("image_top_island").fetchSemanticsNode().boundsInRoot
+            val imagePill = composeRule.onNodeWithTag("image_feedback_pill").fetchSemanticsNode().boundsInRoot
+            assertTrue("player pill must clear bar at fontScale=$scale", playerPill.top >= playerBar.bottom)
+            assertTrue("image pill must clear bar at fontScale=$scale", imagePill.top >= imageBar.bottom)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp")
+    fun landscapeShortHeightKeepsTopPillClearWhenControlsVisibleAndHidden() {
+        var visible by mutableStateOf(true)
+        composeRule.setContent {
+            MaterialTheme {
+                var topBarHeight by remember { mutableIntStateOf(0) }
+                Box(Modifier.fillMaxSize().testTag("player_frame")) {
+                    AuroraTopRow("video.mp4", visible, onHeightChanged = { topBarHeight = it }) {}
+                    AuroraPill(PlayerOverlay.Next, controlsVisible = visible, topBarHeightPx = topBarHeight)
+                }
+            }
+        }
+        dispatchInsets(top = 24, left = 48, right = 32, status = 24)
+        assertTopSafeCenteredBelow("player_frame", "player_top_island", "player_feedback_pill", 48, 32)
+        composeRule.runOnIdle { visible = false }
+        composeRule.waitForIdle()
+        assertTopSafeCenteredBelow("player_frame", null, "player_feedback_pill", 48, 32)
+    }
+
+    @Test fun speedPillClearsHorizontalCutoutAndTopBar() {
+        composeRule.setContent {
+            MaterialTheme {
+                var topBarHeight by remember { mutableIntStateOf(0) }
+                Box(Modifier.fillMaxSize().testTag("player_frame")) {
+                    AuroraTopRow("video.mp4", true, onHeightChanged = { topBarHeight = it }) {}
+                    AuroraSpeedPill(2f, controlsVisible = true, topBarHeightPx = topBarHeight)
+                }
+            }
+        }
+        dispatchInsets(top = 40, left = 56, right = 36, status = 40)
+        assertTopSafeCenteredBelow("player_frame", "player_top_island", "player_speed_pill", 56, 36)
+    }
+
+    @Test fun sideLevelAnchorsEdgesClearsCutoutsAndOmitsLiveRegion() {
+        var overlay by mutableStateOf<PlayerOverlay>(PlayerOverlay.Volume(60))
+        composeRule.setContent {
+            MaterialTheme {
+                Box(Modifier.fillMaxSize().testTag("player_frame")) {
+                    AuroraPill(overlay)
+                }
+            }
+        }
+        dispatchInsets(left = 48, right = 36)
+        val frame = composeRule.onNodeWithTag("player_frame").fetchSemanticsNode().boundsInRoot
+        val volNode = composeRule.onNodeWithTag("player_side_level").fetchSemanticsNode()
+        assertTrue("volume stays on right half", volNode.boundsInRoot.center.x > frame.center.x)
+        assertTrue("volume clears right cutout", volNode.boundsInRoot.right <= frame.right - 36)
+        assertNull("side level must not spam TalkBack", volNode.config.getOrNull(SemanticsProperties.LiveRegion))
+
+        composeRule.runOnIdle { overlay = PlayerOverlay.Brightness(40) }
+        composeRule.waitForIdle()
+        val briNode = composeRule.onNodeWithTag("player_side_level").fetchSemanticsNode()
+        assertTrue("brightness stays on left half", briNode.boundsInRoot.center.x < frame.center.x)
+        assertTrue("brightness clears left cutout", briNode.boundsInRoot.left >= frame.left + 48)
+        assertNull("side level must not spam TalkBack", briNode.config.getOrNull(SemanticsProperties.LiveRegion))
+    }
+
+    @Test fun playerFeedbackLayerAllowsSpeedAndVolumeOrBoundarySimultaneously() {
+        var overlayState by mutableStateOf(
+            PlayerOverlayUiState(speedMultiplier = 2f, overlay = PlayerOverlay.Volume(70)),
+        )
+        composeRule.setContent {
+            MaterialTheme {
+                val snackbarHostState = remember { SnackbarHostState() }
+                Box(Modifier.fillMaxSize()) {
+                    PlayerFeedbackLayer(
+                        overlayState = overlayState,
+                        rippleEvent = null,
+                        snackbarHostState = snackbarHostState,
+                        controlsVisible = true,
+                        topBarHeightPx = 120,
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithTag("player_speed_pill").assertExists()
+        composeRule.onNodeWithTag("player_side_level").assertExists()
+
+        composeRule.runOnIdle {
+            overlayState = PlayerOverlayUiState(speedMultiplier = 2f, overlay = PlayerOverlay.NoNext)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("player_speed_pill").assertExists()
+        composeRule.onNodeWithTag("player_feedback_pill").assertExists()
+    }
+
+    @Test fun playerSnackbarClearsVisibleBottomChromeAndNavBar() {
+        var bottomVisible by mutableStateOf(true)
+        var bottomHeightPx by mutableIntStateOf(200)
+        composeRule.setContent {
+            MaterialTheme {
+                val snackbarHostState = remember { SnackbarHostState() }
+                LaunchedEffect(Unit) { snackbarHostState.showSnackbar("test") }
+                Box(Modifier.fillMaxSize().testTag("player_frame")) {
+                    PlayerFeedbackLayer(
+                        overlayState = PlayerOverlayUiState(),
+                        rippleEvent = null,
+                        snackbarHostState = snackbarHostState,
+                        bottomChromeVisible = bottomVisible,
+                        bottomChromeHeightPx = bottomHeightPx,
+                    )
+                }
+            }
+        }
+        dispatchInsets(navBottom = 60)
+        val frame = composeRule.onNodeWithTag("player_frame").fetchSemanticsNode().boundsInRoot
+        val visibleSnackbar = composeRule.onNodeWithTag("player_snackbar_host").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "snackbar bottom (${visibleSnackbar.bottom}) must clear bottom chrome top (${frame.bottom - 200})",
+            visibleSnackbar.bottom <= frame.bottom - 200 + 1f,
+        )
+
+        composeRule.runOnIdle {
+            bottomVisible = false
+            bottomHeightPx = 0
+        }
+        composeRule.waitForIdle()
+        val hiddenSnackbar = composeRule.onNodeWithTag("player_snackbar_host").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "snackbar bottom (${hiddenSnackbar.bottom}) must clear navBar (${frame.bottom - 60})",
+            hiddenSnackbar.bottom <= frame.bottom - 60 + 1f,
+        )
+    }
+
+    @Test fun imageLoadingUsesTopLineWhenThumbnailOrFullDecodeActiveAndFailureUsesCard() {
+        var hasThumbnail by mutableStateOf(true)
+        var isDecodingFull by mutableStateOf(false)
+        composeRule.setContent {
+            MaterialTheme {
+                Box(Modifier.fillMaxSize().testTag("image_frame")) {
+                    ImageLoadingIndicator(
+                        hasThumbnail = hasThumbnail,
+                        isDecodingFull = isDecodingFull,
+                        controlsVisible = true,
+                        topBarHeightPx = 120,
+                    )
+                    ImageLoadFailedCard(onRetry = {}, modifier = Modifier.align(Alignment.Center))
+                }
+            }
+        }
+        val frame = composeRule.onNodeWithTag("image_frame").fetchSemanticsNode().boundsInRoot
+        val indicator = composeRule.onNodeWithTag("image_loading_indicator").fetchSemanticsNode().boundsInRoot
+        assertTrue("top line must stay near top", indicator.bottom < frame.center.y)
+        composeRule.onNodeWithTag("image_loading_spinner").assertDoesNotExist()
+        composeRule.onNodeWithTag("image_load_failed_card").assertExists()
+
+        composeRule.runOnIdle {
+            hasThumbnail = false
+            isDecodingFull = true
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("image_loading_indicator").assertExists()
+        composeRule.onNodeWithTag("image_loading_spinner").assertDoesNotExist()
+    }
+}

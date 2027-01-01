@@ -68,7 +68,7 @@ private val ImageControlsExit: ExitTransition = fadeOut(tween(MotionTokens.FastM
     slideOutVertically(tween(MotionTokens.FastMs, easing = MotionTokens.StandardEasing)) { -it }
 
 private val ImageTopBarMinHeight = 48.dp
-private const val ImageLoadingSpinnerDelayMs = 250L
+private const val IMAGE_LOADING_SPINNER_DELAY_MS = 250L
 
 @Composable
 fun ImageViewerScreen(
@@ -438,7 +438,7 @@ internal fun ImageLoadingIndicator(
     }
     var showSpinner by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        delay(ImageLoadingSpinnerDelayMs)
+        delay(IMAGE_LOADING_SPINNER_DELAY_MS)
         showSpinner = true
     }
     if (showSpinner) {
@@ -533,18 +533,12 @@ private fun ImageOverlayPill(overlay: ImageOverlay) {
         is ImageOverlay.Next -> Icons.Filled.SkipNext
         is ImageOverlay.NoPrevious -> Icons.Filled.Block
         is ImageOverlay.NoNext -> Icons.Filled.Block
-        is ImageOverlay.TrashAction -> if (overlay.isIn) Icons.Filled.Delete else Icons.Outlined.DeleteOutline
     }
     val text: String = when (overlay) {
         is ImageOverlay.Previous -> stringResource(R.string.player_overlay_previous)
         is ImageOverlay.Next -> stringResource(R.string.player_overlay_next)
         is ImageOverlay.NoPrevious -> stringResource(R.string.player_overlay_no_previous)
         is ImageOverlay.NoNext -> stringResource(R.string.player_overlay_no_next)
-        is ImageOverlay.TrashAction -> if (overlay.isIn) {
-            stringResource(R.string.player_overlay_trash_in)
-        } else {
-            stringResource(R.string.player_overlay_trash_out)
-        }
     }
     MediaFeedbackPill(
         icon = icon,

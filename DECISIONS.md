@@ -1302,3 +1302,31 @@
   - 代价：两端各需写一层适配器（Android `MotionEvent` / Compose 指针节点）与各自 reducer，新增共享能力要同时考虑两端语义是否一致；`playback` 与 `ui.gesture` 的公开面变大，后续修改需同时回归两个查看器。
   - 需要守住的不变量：`ui.gesture` 保持纯 Kotlin 且无业务状态；业务状态机不得上移到共享层，两端不得互引；取消路径永不产生业务提交；保留 ADR-019 的组合根接线与当前 4 个 effect 顺序；`playback` 只依赖 `domain`。
 - **影响文件**：`ui/gesture/{GestureKernel,AxisResolver,TapArbiter,GestureVelocity,GestureEdges,GestureInput,GesturePolicy}.kt`、`ui/state/{TransientFeedback,ErrorEventPublisher,ErrorEvent}.kt`、`playback/queue/{AnchoredIdQueue,MediaQueueSnapshot,SavedQueueIds}.kt`、`playback/session/MediaRequestGate.kt`、`playback/actions/{PlaybackUndo,MediaActionGuard}.kt`、`player/{PlayerGestureReducer,PlayerGestureTypes,PlayerEngineSession,GesturePlayerView,PlayerGestureBinding,PlayerScreen,PlayerSessionState,PlayerViewModel,PlayerLifecycleEffects}.kt`、`imageviewer/*`、`app/src/test/java/cn/vectory/syncplayer/{ui/gesture,ui/state,playback,player,imageviewer}/` 对应测试、`ARCHITECTURE.md`、`docs/specs/{architecture,conventions}.md`
+
+## ADR-058 媒体显示期间 L0–L4 分层注意力与低侵入提示规范
+
+- **状态**：已采纳
+- **日期**：2027-01-01
+- **背景**：视频播放与图片查看时的临时反馈此前存在多处侵入性与一致性问题：`AnimatedContent`/`AnimatedVisibility` 的 `scaleIn`/`scaleOut` 包裹 `Box(fillMaxSize())` 导致顶部胶囊从屏幕正中偏下飞入；顶部避让写死 `48dp` 固定高度，大字体撑高顶栏后胶囊压住文件名；`AuroraTopRow` 固定高度裁切大字体标题；视频 `SnackbarHost` 缺少导航栏/横向安全区与底栏动态避让；长按倍速与其它反馈互斥吞噬彼此（`speedMultiplier` 整块卸载 `Volume`/`Brightness`/`NoNext`）；回收操作在快捷回收处同时发顶部 `TrashAction` 胶囊与底部可撤销 Snackbar；双击波纹半径与透明度过大且 `Canvas` 常驻组合树；图片缩略图就绪或正文升级解码时居中叠无底板转圈、失败态无底板导致亮图上文字不可读；同时留有 `PlayerOverlay.{SpeedUp,Seek,TrashAction}`、`ImageOverlay.TrashAction` 与 `AuroraTokens.FineScrub*` 死分支。
+- **决策**：
+  1. **L0–L4 分层注意力与用户已确认裁定**：
+     - **L0（完全静默）**：隐藏控件时双击暂停/播放不弹任何顶部或居中胶囊，只保留画面停动反馈与收敛后的局部 `DoubleTapRipple`（半径 `min(min(w, h) * 0.14f, 64.dp)`、峰值 alpha `0.30f`、时长 `260ms`，动画结束即卸载 `Canvas`）。
+     - **L1（顶部轻提示）**：切换视频/图片、队列边界、方向、长按持续倍速，位于顶部安全区内居中并动态避让顶栏。
+     - **L2（边缘仪表 / 局部定位）**：左侧亮度、右侧音量（`SideLevel`）与左右 `Skip`（按方向区分 `contentKey`，避免快退/快进瞬移）。
+     - **L3（底部可撤销操作反馈）**：**统一只用底部可撤销 Snackbar**——双击中下快捷回收、设置面板回收、图片查看器回收三处口径一致，不再叠发顶部 `TrashAction` 胶囊。
+     - **L4（阻断态）**：加载失败与播放错误保留显式底板（图片失败态用 `GlassRole.Viewer` 圆角卡片）。
+  2. **跨查看器统一组件 `ui/components/MediaFeedbackPill.kt`**：定义 `MediaFeedbackTokens`（填充透明度 `0.64f`，`reduceTransparency` 时经 `resolveMediaFeedbackAlpha` 回退 `1.0f`；`1dp` 白色 `0.14f` 描边；`CircleShape`；内边距 `14dp × 8dp`；图标 `18dp`；`bodyMedium` 单行省略；入场 `120ms` 原地微缩放 `0.96f` + 淡入、退场 `150ms` 淡出）与 `Modifier.mediaTopFeedbackOffset`、`MediaTopFeedbackAnimated`。缩放动效只作用于胶囊本体，绝不包裹 `fillMaxSize()` 容器。离散 L1 胶囊与 `Skip` 暴露 `LiveRegionMode.Polite`；连续拖拽 `SideLevel` 不设 `liveRegion` 以防 TalkBack 刷屏。
+  3. **动态实测避让与安全区**：`AuroraTopRow` 改用 `.heightIn(min = 48.dp)` 防止大字体裁切；视频与图片通过 `onSizeChanged` 实测可见顶栏高度 `topBarHeightPx`（隐藏时为 `0`），顶部 L1 偏移统一为 `safeDrawingTop + (if (controlsVisible && topBarHeightPx > 0) topBarHeight + 8.dp else 12.dp)`（未传参的旧调用点以 `-1` 哨兵兼容既有最小高度）。`AuroraSpeedPill` 补齐水平 `safeDrawing` 与 `gutter`。视频 `SnackbarHost` 补齐水平 `safeDrawing` / `gutter`、`navigationBarsPadding()` 及底栏实测高度 `bottomChromeHeightPx` 动态避让。
+  4. **L1 与 L2 并发不吞**：`PlayerFeedbackLayer` 解耦顶部持续倍速、顶部瞬时提示与 L2 侧边仪表。L2 与顶部 L1 物理不冲突，可同时显示；顶部倍速与顶部瞬时提示并存时放入同一顶部居中 `Row(spacedBy(8.dp))` 各自独立淡入淡出。
+  5. **图片加载态优化**：缩略图已就绪（`ImageViewerUiState.hasThumbnail`）或正在正文解码时，改用顶栏下 `2dp` `LinearProgressIndicator`，绝不居中叠转圈；无缩略图且等待 `> 250ms` 才显示弱居中 spinner（带半透明圆底）。
+  6. **清理死分支**：移除无生产引用的 `PlayerOverlay.{SpeedUp,Seek,TrashAction}`、`ImageOverlay.TrashAction` 及 `AuroraTokens.FineScrub*` 残留常量（保留 `TrackSeekResolver`、`resolveSegmentTargetMs` 与 `FineScrubMathTest`）。不碰 `PlayerLifecycleEffects.kt`（保留 ADR-019 的 4 个 `DisposableEffect` 顺序）。
+- **放弃的方案**：
+  - 隐藏控件暂停/播放时弹顶部或居中状态胶囊：画面停动本身已给出清晰反馈，叠加文字胶囊会侵入观影视野，用户明确裁定 L0 完全静默。
+  - 回收时同时保留顶部 `TrashAction` 胶囊与底部 Snackbar：同一动作重复两处提醒，分散注意力且容易与切集/倍速重叠，用户明确裁定只留底部 L3 Snackbar。
+  - 在 `ui/components/MediaFeedbackPill.kt` 内写死 `Color(0x…)` 或引入 `player` 依赖：违反分层矩阵与 `ColorTokenGuardTest`，改用既有 `GlassViewer` 与可选底色参数。
+  - 本次顺带新增 ExoPlayer 缓冲监听：超出本轮提示系统改造范围，留待独立需求评估。
+- **后果**：
+  - 正面：消除顶部提示飞入与大字体遮挡；倍速长按与音量/亮度/切集边界并发不吞；双查看器视觉、安全区、无障碍语义与回收口径一致；死分支收敛。
+  - 代价：顶部持续倍速与瞬时提示同框时占宽度略增（单行省略与水平安全区保护下不越界）；`AuroraTopRow` 需维持 `onExit` 末尾参数以兼容既有测试尾随 lambda；缓冲态提示暂未纳入。
+  - 需要守住的不变量：`scaleIn`/`scaleOut` 不得包裹 `fillMaxSize()`；`MediaFeedbackPill` 留在 `ui/components` 且不依赖功能包、不写十六进制颜色字面量；`SideLevel` 不触发高频 `liveRegion`；回收只走 L3 Snackbar；保留 ADR-019 的 4 个 `DisposableEffect` 顺序。
+- **影响文件**：`ui/components/MediaFeedbackPill.kt`、`player/{AuroraPlayerUi,PlayerLayout,PlayerScreen,PlayerGestureBinding,PlayerViewModel}.kt`、`imageviewer/{ImageViewerScreen,ImageViewerViewModel}.kt`、`app/src/test/java/cn/vectory/syncplayer/{player,imageviewer}/`（`MediaOverlayPositionTest`、`MediaFeedbackPillTest`、`PlayerGestureListenerTest`）、`docs/specs/{conventions,architecture}.md`

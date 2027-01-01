@@ -21,7 +21,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -78,12 +77,10 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RestoreFromTrash
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -183,8 +180,6 @@ internal object AuroraTokens {
     val AuroraIconSize = 24.dp
     val AuroraPlayIconSize = 30.dp
     val AuroraPillRadius = 24.dp
-    val AuroraPillPaddingH = 16.dp
-    val AuroraPillPaddingV = 10.dp
     val AuroraPanelRadius = GlassTokens.modalRadius
     val AuroraPanelBorder = 1.5.dp
     val AuroraPanelMaxWidth = 560.dp
@@ -194,15 +189,6 @@ internal object AuroraTokens {
     val AuroraFileNameSize = 15.sp
     val AuroraLabelSize = 12.sp
     val AuroraAuxSize = 13.sp
-    const val FineScrubActivationDp = 12f
-    const val FineScrubQuarterEnterDp = 40f
-    const val FineScrubQuarterReturnDp = 32f
-    const val FineScrubTenthEnterDp = 80f
-    const val FineScrubTenthReturnDp = 72f
-    const val FineScrubFactorFull = 1f
-    const val FineScrubFactorQuarter = 0.25f
-    const val FineScrubFactorTenth = 0.10f
-    const val FineScrubTickRangeSeconds = 30
     val AuroraNumeralFont = FontFamily.SansSerif
     val AuroraNumeralWeight = FontWeight.SemiBold
     val AuroraNumeralStyle = TextStyle(
@@ -214,9 +200,6 @@ internal object AuroraTokens {
     val AuroraFadeIn: FiniteAnimationSpec<Float> =
         tween(durationMillis = MotionTokens.FastMs, easing = androidx.compose.animation.core.FastOutLinearInEasing)
     val AuroraFadeOut: FiniteAnimationSpec<Float> = tween(durationMillis = 120, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
-    val AuroraOverlayAlpha: FiniteAnimationSpec<Float> = tween(durationMillis = 90, easing = LinearEasing)
-    val AuroraOverlayFadeOut: FiniteAnimationSpec<Float> =
-        tween(durationMillis = MotionTokens.FastMs, easing = androidx.compose.animation.core.FastOutSlowInEasing)
     val AuroraPanelAlpha: FiniteAnimationSpec<Float> =
         tween(durationMillis = MotionTokens.StandardMs, easing = androidx.compose.animation.core.FastOutSlowInEasing)
     val AuroraPanelExpandSpring: FiniteAnimationSpec<IntSize> = spring(dampingRatio = 0.82f, stiffness = 520f)
@@ -226,9 +209,6 @@ internal object AuroraTokens {
     val AuroraIconMorph: FiniteAnimationSpec<Float> =
         tween(durationMillis = MotionTokens.StandardMs, easing = androidx.compose.animation.core.FastOutSlowInEasing)
     val AuroraIconExit: FiniteAnimationSpec<Float> = tween(durationMillis = 90, easing = androidx.compose.animation.core.FastOutLinearInEasing)
-    val AuroraPillEnter: FiniteAnimationSpec<Float> =
-        tween(durationMillis = MotionTokens.FastMs, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
-    val AuroraPillExit: FiniteAnimationSpec<Float> = tween(durationMillis = 110, easing = androidx.compose.animation.core.FastOutLinearInEasing)
     val AuroraRipple: FiniteAnimationSpec<Float> =
         tween(durationMillis = 260, easing = androidx.compose.animation.core.FastOutSlowInEasing)
 
@@ -315,7 +295,9 @@ internal fun AuroraTopRow(
     ) {
         Box(
             modifier = Modifier
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                )
                 .onSizeChanged { onHeightChanged(it.height) }
                 .padding(top = GlassTokens.gap)
                 .padding(horizontal = AuroraTokens.AuroraEdgePadding),
@@ -323,7 +305,8 @@ internal fun AuroraTopRow(
             Row(
                 modifier = Modifier
                     .layout { measurable, constraints ->
-                        val title = measurable.measure(constraints.copy(maxWidth = (constraints.maxWidth * 0.8f).toInt()))
+                        val maxW = (constraints.maxWidth * 0.8f).toInt()
+                        val title = measurable.measure(constraints.copy(maxWidth = maxW))
                         layout(title.width, title.height) { title.placeRelative(0, 0) }
                     }
                     .heightIn(min = AuroraTokens.AuroraTopRowHeight)
@@ -1213,29 +1196,31 @@ internal fun AuroraSpeedPill(
 @Composable
 private fun auroraOverlayText(overlay: PlayerOverlay): String = when (overlay) {
     is PlayerOverlay.Skip -> seekDelta(overlay.deltaMs)
-    is PlayerOverlay.Seek -> "${formatDuration(overlay.positionMs)} / ${formatDuration(overlay.durationMs)}"
     is PlayerOverlay.Volume -> stringResource(R.string.player_level_percent, overlay.percent)
     is PlayerOverlay.Brightness -> stringResource(R.string.player_level_percent, overlay.percent)
-    is PlayerOverlay.SpeedUp -> stringResource(R.string.player_speed_up)
     is PlayerOverlay.Previous -> stringResource(R.string.player_overlay_previous)
     is PlayerOverlay.Next -> stringResource(R.string.player_overlay_next)
     is PlayerOverlay.NoPrevious -> stringResource(R.string.player_overlay_no_previous)
     is PlayerOverlay.NoNext -> stringResource(R.string.player_overlay_no_next)
-    is PlayerOverlay.TrashAction -> if (overlay.isIn) stringResource(R.string.player_overlay_trash_in) else stringResource(R.string.player_overlay_trash_out)
-    is PlayerOverlay.Orientation -> if (overlay.mode == OrientationMode.FULLSCREEN) stringResource(R.string.player_overlay_orientation_fullscreen) else stringResource(R.string.player_overlay_orientation_rotation)
+    is PlayerOverlay.Orientation -> if (overlay.mode == OrientationMode.FULLSCREEN) {
+        stringResource(R.string.player_overlay_orientation_fullscreen)
+    } else {
+        stringResource(R.string.player_overlay_orientation_rotation)
+    }
 }
 
 private fun auroraOverlayIcon(overlay: PlayerOverlay): ImageVector = when (overlay) {
     is PlayerOverlay.Skip -> if (overlay.deltaMs < 0) Icons.Filled.Replay10 else Icons.Filled.Forward10
-    is PlayerOverlay.Seek -> Icons.Filled.Schedule
     is PlayerOverlay.Volume -> Icons.AutoMirrored.Filled.VolumeUp
     is PlayerOverlay.Brightness -> Icons.Filled.LightMode
-    is PlayerOverlay.SpeedUp -> Icons.Filled.FastForward
     is PlayerOverlay.Previous -> Icons.Filled.SkipPrevious
     is PlayerOverlay.Next -> Icons.Filled.SkipNext
     is PlayerOverlay.NoPrevious, is PlayerOverlay.NoNext -> Icons.Filled.Block
-    is PlayerOverlay.TrashAction -> if (overlay.isIn) Icons.Filled.Delete else Icons.Outlined.DeleteOutline
-    is PlayerOverlay.Orientation -> if (overlay.mode == OrientationMode.FULLSCREEN) Icons.Filled.Fullscreen else Icons.Filled.ScreenRotation
+    is PlayerOverlay.Orientation -> if (overlay.mode == OrientationMode.FULLSCREEN) {
+        Icons.Filled.Fullscreen
+    } else {
+        Icons.Filled.ScreenRotation
+    }
 }
 
 internal data class RippleEvent(val sequence: Long, val xFraction: Float, val yFraction: Float)

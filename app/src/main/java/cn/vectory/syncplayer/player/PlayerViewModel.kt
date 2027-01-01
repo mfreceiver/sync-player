@@ -45,15 +45,12 @@ import kotlin.math.roundToInt
 
 sealed class PlayerOverlay {
     data class Skip(val deltaMs: Long) : PlayerOverlay()
-    data class Seek(val positionMs: Long, val durationMs: Long) : PlayerOverlay()
     data class Volume(val percent: Int) : PlayerOverlay()
     data class Brightness(val percent: Int) : PlayerOverlay()
-    data class SpeedUp(val multiplier: Float) : PlayerOverlay()
     data object Previous : PlayerOverlay()
     data object Next : PlayerOverlay()
     data object NoPrevious : PlayerOverlay()
     data object NoNext : PlayerOverlay()
-    data class TrashAction(val isIn: Boolean) : PlayerOverlay()
     data class Orientation(val mode: OrientationMode) : PlayerOverlay()
 }
 

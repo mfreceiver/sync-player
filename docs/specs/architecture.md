@@ -89,7 +89,7 @@ Room DAO / RemoteFileClient (SMB/SFTP)
 
 ## Key Directories
 
-> 生产代码共 249 个 `.kt`（`app/src/main/java`），下表按包列出关键文件。组件分类规则与存量违例见
+> 生产代码共 250 个 `.kt`（`app/src/main/java`），下表按包列出关键文件。组件分类规则与存量违例见
 > [`ARCHITECTURE.md`](../../ARCHITECTURE.md) 与 `scripts/arch_check.py`；标 ⚠ 的条目是已知待改造项。
 
 ```
@@ -320,10 +320,11 @@ app/src/main/java/cn/vectory/syncplayer/
 │                                   #   已信任主机指纹卡由本文件私有 Composable 自绘，容器是 ui/components/DetailCard
 │
 └── ui/                          # Shared UI components & theme（components 只放无业务类型的通用组件）
-    ├── components/{DetailCard,FolderIcon,FileStatusIcon,
+    ├── components/{DetailCard,FolderIcon,FileStatusIcon,MediaFeedbackPill,
     │              ProgressRing,StarRatingInput,DirectoryTreeDialog,VerticalScrollbar,
     │              ErrorDisplays,TrashUndoSnackbar}.kt   # VerticalScrollbar: list/grid/staggered variants；DetailCard：
-    │                              #   surfaceContainer 卡片容器 + content slot（替代原 HostFingerprintCard，文案由调用页拼装）
+    │                              #   surfaceContainer 卡片容器 + content slot（替代原 HostFingerprintCard，文案由调用页拼装）；
+    │                              #   MediaFeedbackPill：跨视频/图片查看器的低侵入轻提示组件与 MediaFeedbackTokens（ADR-058）
     ├── components/{NavigatingBackState,NavigatingBackTopBar}.kt  # 「正在返回」一次性守卫 + 带守卫的 TopAppBar（settings 页共用，
     │                              #   只做去重不含页面逻辑；长按菜单 ItemContextMenu 与网格项 FolderGridItem /
     │                              #   VideoGridItem / Thumbnail 属于 browser 包）

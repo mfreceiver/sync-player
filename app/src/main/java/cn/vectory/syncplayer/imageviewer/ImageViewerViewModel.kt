@@ -47,7 +47,6 @@ sealed class ImageOverlay {
     data object Next : ImageOverlay()
     data object NoPrevious : ImageOverlay()
     data object NoNext : ImageOverlay()
-    data class TrashAction(val isIn: Boolean) : ImageOverlay()
 }
 
 enum class ImageLoadStatus { LOADING, READY, FAILED }

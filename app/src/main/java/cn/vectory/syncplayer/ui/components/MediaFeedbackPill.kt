@@ -1,3 +1,5 @@
+@file:Suppress("MatchingDeclarationName")
+
 package cn.vectory.syncplayer.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
