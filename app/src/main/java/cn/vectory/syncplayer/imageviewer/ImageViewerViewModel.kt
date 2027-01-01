@@ -13,6 +13,8 @@ import cn.vectory.syncplayer.playback.queue.QueueDirection
 import cn.vectory.syncplayer.playback.queue.parseSavedQueueIds
 import cn.vectory.syncplayer.playback.session.MediaRequestGate
 import cn.vectory.syncplayer.playback.session.MediaRequestKey
+import cn.vectory.syncplayer.playback.actions.MediaActionGuard
+import cn.vectory.syncplayer.playback.actions.RefreshTicket
 import cn.vectory.syncplayer.playback.actions.PlaybackUndo
 import cn.vectory.syncplayer.playback.actions.UndoResult
 import cn.vectory.syncplayer.domain.sync.safeErrorDetail
@@ -26,6 +28,7 @@ import cn.vectory.syncplayer.playback.queue.SAVED_IMAGE_IDS_KEY
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -92,6 +95,7 @@ class ImageViewerViewModel @Inject constructor(
         _uiState.update { it.copy(currentOverlay = overlay) }
     }
     private val gate = MediaRequestGate()
+    private val actionGuard = MediaActionGuard()
     private var queue = MediaQueueSnapshot.empty()
     private var slotGeneration = 0L
     private var decodeRevision = 0L
@@ -332,51 +336,55 @@ class ImageViewerViewModel @Inject constructor(
         return image.takeIf { it.id == activeId }
     }
 
-    /**
-     * Toggle trashed flag with undo support. [onSuccess] receives the image id captured at
-     * call time — the caller uses it as the undo Snackbar's `expectedId` so a stale Snackbar
-     * (after switching to the next image) never undoes a newer toggle on the new media.
-     *
-     * The playback-record refresh is launched separately in `viewModelScope` and only updates
-     * `state.playbackRecord` if the currently-loaded image still matches [imageId] — switching
-     * to the next item before the refresh completes will NOT overwrite the new item's record.
-     *
-     * A failed toggle publishes an error and never invokes [onSuccess].
-     * CancellationException is propagated, never swallowed.
-     */
-    fun toggleTrashed(onSuccess: (Long) -> Unit = {}) {
-        val imageId = _uiState.value.currentImage?.id ?: return
-        playbackUndo.performTrashToggleNoGuard(imageId, viewModelScope, errors.legacyFlow) {
-            // Refresh the playback record only if the user is still on this image.
-            viewModelScope.launch {
-                try {
-                    val record = playbackRepository.getByVideoId(imageId)
-                    _uiState.update { state ->
-                        if (state.currentImage?.id == imageId) {
-                            state.copy(playbackRecord = record)
-                        } else {
-                            // Switched to another image — do NOT overwrite the new item's record.
-                            state
-                        }
+    /** Returns whether the toggle for the captured image was accepted. */
+    fun toggleTrashed(onSuccess: (Long) -> Unit = {}): Boolean {
+        val request = gate.current ?: return false
+        val imageId = request.mediaId
+        if (_uiState.value.currentImage?.id != imageId || !actionGuard.tryBegin(imageId)) return false
+        val generation = request.generation
+        viewModelScope.launch {
+            try {
+                coroutineScope {
+                    playbackUndo.performTrashToggleNoGuard(imageId, this, errors.legacyFlow) {
+                        val ticket = actionGuard.nextRefresh(imageId, generation)
+                        viewModelScope.launch { refreshPlaybackRecord(ticket) }
+                        onSuccess(imageId)
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.e(TAG, "Failed to refresh playback record after toggle: ${safeErrorDetail(e)}")
                 }
+            } finally {
+                actionGuard.finish(imageId)
             }
-            // Surface the captured id (NOT the current state's id) so a stale Snackbar can never
-            // undo a newer toggle on a different image.
-            onSuccess(imageId)
+        }
+        return true
+    }
+
+    private suspend fun refreshPlaybackRecord(ticket: RefreshTicket) {
+        try {
+            val record = playbackRepository.getByVideoId(ticket.mediaId)
+            if (_window.value?.current?.key?.imageId == ticket.mediaId &&
+                gate.current?.generation == ticket.loadGeneration && actionGuard.isLatest(ticket)
+            ) {
+                _uiState.update { it.copy(playbackRecord = record) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to refresh playback record after trash operation: ${safeErrorDetail(e)}")
+        } finally {
+            actionGuard.retire(ticket)
         }
     }
 
-    /**
-     * Undo the most recent delete operation (trash toggle).
-     * @param expectedId If provided, only undo if the current pending operation matches this id.
-     * Returns the result so the caller can show appropriate feedback.
-     */
-    suspend fun undoDelete(expectedId: Long? = null): UndoResult = playbackUndo.undo(expectedId)
+    /** Undo the pending delete and refresh its record only after a successful undo. */
+    suspend fun undoDelete(expectedId: Long? = null): UndoResult {
+        val result = playbackUndo.undo(expectedId)
+        val targetId = expectedId ?: _window.value?.current?.key?.imageId
+        val generation = gate.current?.generation
+        if (result == UndoResult.Success && targetId != null && generation != null) {
+            refreshPlaybackRecord(actionGuard.nextRefresh(targetId, generation))
+        }
+        return result
+    }
 
     fun toggleControls() {
         _uiState.update { it.copy(controlsVisible = !it.controlsVisible) }

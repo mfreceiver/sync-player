@@ -7,22 +7,31 @@ import cn.vectory.syncplayer.data.repository.PlaybackRepository
 import cn.vectory.syncplayer.data.repository.VideoRepository
 import cn.vectory.syncplayer.playback.queue.ImageQueue
 import cn.vectory.syncplayer.playback.actions.PlaybackUndo
+import cn.vectory.syncplayer.playback.actions.UndoResult
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Before
 import org.junit.Test
 
@@ -159,6 +168,152 @@ class ImageViewerViewModelToggleTest {
             originalId,
             finalRecord?.videoItemId,
         )
+    }
+
+    @Test
+    fun `duplicate toggle is rejected until its child completes`() = runTest {
+        val id = 100L
+        coEvery { videoRepository.getById(id) } returns imageEntity(id)
+        val pending = CompletableDeferred<Unit>()
+        var calls = 0
+        every { playbackUndo.performTrashToggleNoGuard(any(), any(), any(), any()) } answers {
+            calls++
+            val scope = secondArg<CoroutineScope>()
+            val callback = fourthArg<() -> Unit>()
+            scope.launch { pending.await(); callback() }
+            Unit
+        }
+        val vm = createVm()
+        vm.loadImage(id)
+        advanceUntilIdle()
+        var completed: Long? = null
+        assertTrue(vm.toggleTrashed { completed = it })
+        assertFalse(vm.toggleTrashed())
+        runCurrent()
+        assertEquals(1, calls)
+        assertNull(completed)
+        pending.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(id, completed)
+        assertTrue(vm.toggleTrashed())
+        advanceUntilIdle()
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun `undo success refreshes and nothing to undo preserves current record`() = runTest {
+        val id = 100L
+        coEvery { videoRepository.getById(id) } returns imageEntity(id)
+        coEvery { playbackRepository.getByVideoId(id) } returns playbackRecord(id, true)
+        val vm = createVm()
+        vm.loadImage(id)
+        advanceUntilIdle()
+        coEvery { playbackUndo.undo(id) } returns UndoResult.Success
+        coEvery { playbackRepository.getByVideoId(id) } returns playbackRecord(id, false)
+        assertEquals(UndoResult.Success, vm.undoDelete(id))
+        assertEquals(false, vm.uiState.value.playbackRecord?.isTrashed)
+        coEvery { playbackUndo.undo(200L) } returns UndoResult.NothingToUndo
+        assertEquals(UndoResult.NothingToUndo, vm.undoDelete(200L))
+        assertEquals(id, vm.uiState.value.playbackRecord?.videoItemId)
+        assertEquals(false, vm.uiState.value.playbackRecord?.isTrashed)
+        coVerify(exactly = 0) { playbackRepository.getByVideoId(200L) }
+    }
+
+    @Test
+    fun `old refresh cannot overwrite a reloaded image or a successful undo`() = runTest {
+        val id = 100L
+        coEvery { videoRepository.getById(any()) } answers { imageEntity(firstArg()) }
+        coEvery { playbackRepository.getByVideoId(any()) } answers { playbackRecord(firstArg(), false) }
+        val vm = createVm()
+        vm.loadImage(id)
+        advanceUntilIdle()
+        val pending = CompletableDeferred<PlaybackRecordEntity?>()
+        coEvery { playbackRepository.getByVideoId(id) } coAnswers { pending.await() }
+        every { playbackUndo.performTrashToggleNoGuard(any(), any(), any(), any()) } answers {
+            fourthArg<() -> Unit>().invoke()
+        }
+        vm.toggleTrashed()
+        runCurrent()
+        vm.loadImage(200L)
+        advanceUntilIdle()
+        coEvery { playbackRepository.getByVideoId(id) } returns playbackRecord(id, false)
+        vm.loadImage(id)
+        advanceUntilIdle()
+        coEvery { playbackUndo.undo(id) } returns UndoResult.Success
+        assertEquals(UndoResult.Success, vm.undoDelete(id))
+        pending.complete(playbackRecord(id, true))
+        advanceUntilIdle()
+        assertEquals(false, vm.uiState.value.playbackRecord?.isTrashed)
+    }
+
+    @Test
+    fun `undo refresh wins over an earlier pending toggle refresh`() = runTest {
+        val id = 100L
+        coEvery { videoRepository.getById(id) } returns imageEntity(id)
+        coEvery { playbackRepository.getByVideoId(id) } returns playbackRecord(id, false)
+        val vm = createVm()
+        vm.loadImage(id)
+        advanceUntilIdle()
+        val pending = CompletableDeferred<PlaybackRecordEntity?>()
+        coEvery { playbackRepository.getByVideoId(id) } coAnswers { pending.await() }
+        every { playbackUndo.performTrashToggleNoGuard(any(), any(), any(), any()) } answers {
+            fourthArg<() -> Unit>().invoke()
+        }
+        vm.toggleTrashed()
+        runCurrent()
+        coEvery { playbackRepository.getByVideoId(id) } returns playbackRecord(id, false)
+        coEvery { playbackUndo.undo(id) } returns UndoResult.Success
+        vm.undoDelete(id)
+        pending.complete(playbackRecord(id, true))
+        advanceUntilIdle()
+        assertEquals(false, vm.uiState.value.playbackRecord?.isTrashed)
+    }
+
+    @Test
+    fun `refreshes for different ids do not invalidate each other`() = runTest {
+        coEvery { videoRepository.getById(any()) } answers { imageEntity(firstArg()) }
+        coEvery { playbackRepository.getByVideoId(any()) } answers { playbackRecord(firstArg(), false) }
+        val vm = createVm()
+        vm.loadImage(200L)
+        advanceUntilIdle()
+        val pending = CompletableDeferred<PlaybackRecordEntity?>()
+        coEvery { playbackRepository.getByVideoId(200L) } coAnswers { pending.await() }
+        every { playbackUndo.performTrashToggleNoGuard(any(), any(), any(), any()) } answers {
+            fourthArg<() -> Unit>().invoke()
+        }
+        vm.toggleTrashed()
+        runCurrent()
+        coEvery { playbackUndo.undo(100L) } returns UndoResult.Success
+        vm.undoDelete(100L)
+        pending.complete(playbackRecord(200L, true))
+        advanceUntilIdle()
+        assertEquals(200L, vm.uiState.value.playbackRecord?.videoItemId)
+        assertEquals(true, vm.uiState.value.playbackRecord?.isTrashed)
+    }
+
+    @Test
+    fun `unsuccessful toggle does not call success callback`() = runTest {
+        coEvery { videoRepository.getById(100L) } returns imageEntity(100L)
+        val vm = createVm()
+        vm.loadImage(100L)
+        advanceUntilIdle()
+        var completed = false
+        vm.toggleTrashed { completed = true }
+        advanceUntilIdle()
+        assertFalse(completed)
+    }
+
+    @Test
+    fun `undo propagates cancellation unchanged`() = runTest {
+        val cancellation = CancellationException("cancelled")
+        coEvery { playbackUndo.undo(any()) } throws cancellation
+        val vm = createVm()
+        try {
+            vm.undoDelete(100L)
+            throw AssertionError("Expected cancellation")
+        } catch (caught: CancellationException) {
+            assertSame(cancellation, caught)
+        }
     }
 
     @Test
