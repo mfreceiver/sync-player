@@ -85,6 +85,7 @@ internal fun PlayerScreenChromeLayout(
     bottomChrome: @Composable () -> Unit,
     settingsModal: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    sideChrome: @Composable () -> Unit = {},
 ) {
     val safeTopInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top)
     val navInsets = WindowInsets.navigationBars
@@ -101,6 +102,7 @@ internal fun PlayerScreenChromeLayout(
             { AuroraSideOverlay(sideOverlay) },
             { DoubleTapRipple(rippleEvent) },
             { PlayerSnackbarHost(snackbarHostState) },
+            sideChrome,
         ),
         modifier = modifier.fillMaxSize(),
     ) { groups, constraints ->
@@ -131,6 +133,7 @@ private fun MeasureScope.measurePlayerChrome(
     val side = groups[4].firstOrNull()?.measure(constraints)
     val ripple = groups[5].firstOrNull()?.measure(constraints)
     val snack = groups[6].firstOrNull()?.measure(loose)
+    val sideChrome = groups.getOrNull(7)?.firstOrNull()?.measure(loose)
     val width = constraints.maxWidth
     val height = constraints.maxHeight
     val barGapPx = MediaFeedbackTokens.BarGap.roundToPx()
@@ -151,22 +154,18 @@ private fun MeasureScope.measurePlayerChrome(
     val rememberedTopBarPx = topBarAnchorCache.recordAndGet(topBarBottomPx, safeTopPx)
     val topPlacement = resolveTopFeedbackPlacement(
         PlayerTopFeedbackInputs(
-            heightPx = height,
-            topBarBottomPx = topBarBottomPx,
-            safeTopPx = safeTopPx,
-            fixedTopOffsetPx = MediaFeedbackTokens.FixedTopAnchorOffset.roundToPx(),
-            barGapPx = barGapPx,
-            stackGapPx = TopFeedbackStackGap.roundToPx(),
-            bottomOccupiedTopPx = bottomTop,
-            speedHeightPx = speedH,
-            transientHeightPx = transient?.height ?: 0,
-            rememberedTopBarContentHeightPx = rememberedTopBarPx,
+            height, topBarBottomPx, safeTopPx, MediaFeedbackTokens.FixedTopAnchorOffset.roundToPx(),
+            barGapPx, TopFeedbackStackGap.roundToPx(), bottomTop, speedH, transient?.height ?: 0, rememberedTopBarPx,
         ),
     )
     return layout(width, height) {
         top?.placeRelative(0, 0, zIndex = 1f)
         bottom?.placeRelative(0, height - bottom.height, zIndex = 1f)
         minimized?.placeRelative(0, height - minimized.height, zIndex = 1f)
+        sideChrome?.let {
+            val sideY = resolveSideChromeYPx(height, it.height, topBarBottomPx, bottomTop, barGapPx)
+            it.place(width - it.width, sideY, zIndex = 1f)
+        }
         settings?.placeRelative(0, 0, zIndex = 2f)
         var topY = topPlacement.topYPx
         if (topPlacement.showSpeed) {
@@ -178,6 +177,18 @@ private fun MeasureScope.measurePlayerChrome(
         ripple?.placeRelative(0, 0, zIndex = 3f)
         snack?.placeRelative((width - snack.width) / 2, height - snackOffset - snack.height, zIndex = 3f)
     }
+}
+
+private fun resolveSideChromeYPx(
+    containerHeightPx: Int,
+    sideHeightPx: Int,
+    topBarBottomPx: Int,
+    bottomTopPx: Int,
+    barGapPx: Int,
+): Int {
+    val minY = topBarBottomPx + barGapPx
+    val maxY = (bottomTopPx - barGapPx - sideHeightPx).coerceAtLeast(minY)
+    return ((containerHeightPx - sideHeightPx) / 2).coerceIn(minY, maxY)
 }
 
 /** Title row shown while player controls are visible. */
@@ -213,11 +224,8 @@ internal fun PlayerBottomChrome(
     isPlaying: Boolean,
     onBack10: () -> Unit,
     onForward10: () -> Unit,
-    onRotate: () -> Unit,
     onPreviousVideo: (() -> Unit)?,
     onNextVideo: (() -> Unit)?,
-    speedMenu: Boolean,
-    onSpeedMenu: (Boolean) -> Unit,
     onTogglePlay: () -> Unit,
     onSeekBy: (Long) -> Unit,
     viewModel: PlayerViewModel,
@@ -237,9 +245,6 @@ internal fun PlayerBottomChrome(
             isPlaying = isPlaying,
             onBack10 = onBack10,
             onForward10 = onForward10,
-            onRotate = onRotate,
-            speedMenu = speedMenu,
-            onSpeedMenu = onSpeedMenu,
             onPreviousVideo = onPreviousVideo,
             onNextVideo = onNextVideo,
             onTogglePlay = onTogglePlay,

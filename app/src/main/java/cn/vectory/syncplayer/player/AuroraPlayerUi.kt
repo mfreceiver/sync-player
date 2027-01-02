@@ -104,6 +104,7 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -156,7 +157,6 @@ import java.math.BigDecimal
 internal object AuroraTokens {
     val AuroraCanvas = Color(0xFF000000)
     val AuroraSurface = Color(0xFF101318)
-    val AuroraSurfacePressed = Color(0xFF192330)
     val AuroraText = Color(0xFFF5F7FA)
     val AuroraTextSecondary = Color(0xFF9AA3AD)
     val AuroraBlue = Color(0xFF64B5F6)
@@ -172,20 +172,21 @@ internal object AuroraTokens {
     val AuroraEdgePadding = GlassTokens.gutter
     val AuroraTopRowHeight = 48.dp
     val AuroraTopBarGap = GlassTokens.gap
-    // Shrunk card height is 128dp (vs 160dp before); lifting bottom inset from 16dp to 48dp
-    // anchors the card top edge at the previous 176dp above the navigation bar.
+    // Shrunk card height is 116dp (48dp progress+time row + 64dp controls + 4dp bottom padding).
     val AuroraBottomInset = 48.dp
     val AuroraProgressTouchHeight = 48.dp
-    val AuroraProgressTimeTopOffset = 36.dp
-    val AuroraProgressToControlGap = 4.dp
     val AuroraControlRowBottomPadding = 4.dp
     val AuroraTrackInset = 12.dp
     val AuroraProgressHeight = 4.dp
     val AuroraMinProgressHeight = 1.dp
     val AuroraControlSize = 48.dp
     val AuroraPlaySize = 64.dp
-    val AuroraControlGap = 4.dp
-    val AuroraControlRowMaxWidth = 376.dp
+    val AuroraControlGap = 8.dp
+    val AuroraControlRowMaxWidth = 288.dp
+    val AuroraNeonBorderWidth = 1.5.dp
+    val AuroraNeonGlowRadius = 6.dp
+    val AuroraNeonButtonGap = 12.dp
+    val AuroraNeonRing = Brush.linearGradient(0f to AuroraBlue, 1f to AuroraPurple)
     val AuroraIconSize = 24.dp
     val AuroraPlayIconSize = 30.dp
     val AuroraPillRadius = 24.dp
@@ -439,13 +440,20 @@ private data class ChromeSnapshotEnv(
 
 private class ChromeSnapshotState {
     var env: ChromeSnapshotEnv? = null
+    var widthPx: Int = 0
     var heightPx: Int = 0
     var lastReportedHeightPx: Int = 0
     var valid: Boolean = false
 
-    fun record(currentEnv: ChromeSnapshotEnv, measuredHeightPx: Int, onHeightChanged: (Int) -> Unit) {
+    fun record(
+        currentEnv: ChromeSnapshotEnv,
+        measuredWidthPx: Int,
+        measuredHeightPx: Int,
+        onHeightChanged: (Int) -> Unit,
+    ) {
         if (measuredHeightPx > 0) {
             env = currentEnv
+            widthPx = measuredWidthPx
             heightPx = measuredHeightPx
             valid = true
             reportHeight(measuredHeightPx, onHeightChanged)
@@ -454,19 +462,20 @@ private class ChromeSnapshotState {
         }
     }
 
-    fun resolveExitingHeight(currentEnv: ChromeSnapshotEnv, onHeightChanged: (Int) -> Unit): Int {
-        val matches = valid && env == currentEnv && heightPx > 0
-        if (matches) return heightPx
+    fun resolveExitingSize(currentEnv: ChromeSnapshotEnv, onHeightChanged: (Int) -> Unit): IntSize {
+        val matches = valid && env == currentEnv && widthPx > 0 && heightPx > 0
+        if (matches) return IntSize(widthPx, heightPx)
         invalidateAndClearReport(onHeightChanged)
-        return 0
+        return IntSize.Zero
     }
 
     fun canDraw(drawWidthPx: Int, drawHeightPx: Int): Boolean =
-        valid && heightPx > 0 && env?.widthPx == drawWidthPx && heightPx == drawHeightPx
+        valid && widthPx > 0 && heightPx > 0 && widthPx == drawWidthPx && heightPx == drawHeightPx
 
     fun reset(onHeightChanged: (Int) -> Unit) {
         val shouldReportZero = lastReportedHeightPx != 0
         env = null
+        widthPx = 0
         heightPx = 0
         valid = false
         lastReportedHeightPx = 0
@@ -475,6 +484,7 @@ private class ChromeSnapshotState {
 
     private fun invalidateAndClearReport(onHeightChanged: (Int) -> Unit) {
         env = null
+        widthPx = 0
         heightPx = 0
         valid = false
         reportHeight(0, onHeightChanged)
@@ -492,6 +502,7 @@ private class ChromeSnapshotState {
 private fun AuroraChromeTransition(
     visible: Boolean,
     modifier: Modifier = Modifier,
+    fillWidth: Boolean = true,
     onHeightChanged: (Int) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
@@ -513,7 +524,7 @@ private fun AuroraChromeTransition(
         // handlers remain above the gesture view while the image fades away.
         Box(
             Modifier
-                .fillMaxWidth()
+                .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
                 .layout { measurable, constraints ->
                     val currentEnv = ChromeSnapshotEnv(
                         widthPx = constraints.maxWidth,
@@ -529,12 +540,13 @@ private fun AuroraChromeTransition(
                     )
                     if (visible) {
                         val placeable = measurable.measure(constraints)
-                        snapshot.record(currentEnv, placeable.height, onHeightChanged)
+                        snapshot.record(currentEnv, placeable.width, placeable.height, onHeightChanged)
                         layout(placeable.width, placeable.height) {
                             placeable.placeRelative(0, 0)
                         }
                     } else {
-                        layout(constraints.maxWidth, snapshot.resolveExitingHeight(currentEnv, onHeightChanged)) {}
+                        val size = snapshot.resolveExitingSize(currentEnv, onHeightChanged)
+                        layout(size.width, size.height) {}
                     }
                 }
                 .drawWithContent {
@@ -560,11 +572,8 @@ internal fun AuroraBottomArea(
     isPlaying: Boolean,
     onBack10: () -> Unit,
     onForward10: () -> Unit,
-    onRotate: () -> Unit,
     onPreviousVideo: (() -> Unit)? = null,
     onNextVideo: (() -> Unit)? = null,
-    speedMenu: Boolean,
-    onSpeedMenu: (Boolean) -> Unit,
     // Autoplay intent synchronization must be provided by the caller's togglePlay callback;
     // direct inline control of exoPlayer here is forbidden to avoid breaking switch-while-paused semantics.
     onTogglePlay: () -> Unit,
@@ -584,20 +593,11 @@ internal fun AuroraBottomArea(
             AuroraProgressAndTime(viewModel, exoPlayer, durationMs)
         }
         if (visibility.showControlRow) {
-            if (visibility.showProgressZone) {
-                Spacer(Modifier.height(AuroraTokens.AuroraProgressToControlGap))
-            }
-            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
             AuroraControlRow(
-                playbackSpeed = uiState.playbackSpeed,
                 isPlaying = isPlaying,
                 onTogglePlay = onTogglePlay,
                 onBack10 = onBack10,
                 onForward10 = onForward10,
-                onRotate = onRotate,
-                speedMenu = speedMenu,
-                onSpeedMenu = onSpeedMenu,
-                onSelectSpeed = viewModel::setPlaybackSpeed,
                 onPreviousVideo = onPreviousVideo,
                 onNextVideo = onNextVideo,
             )
@@ -623,82 +623,153 @@ private fun AuroraProgressAndTime(
     val presentation by viewModel.seekPresentation.collectAsStateWithLifecycle()
     val safeDuration = presentation.displayDuration(durationMs)
     val displayedPosition = presentation.displayPosition(position, safeDuration)
-    if (presentation.phase == SeekPhase.Dragging) {
+    // Place current time and total duration inline at the start/end of the track row to
+    // eliminate the extra vertical row while preserving AuroraProgressZone's 48dp touch height.
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
-            seekDelta(displayedPosition - presentation.anchorMs),
-            color = AuroraTokens.AuroraBlue,
-            style = AuroraTokens.AuroraNumeralStyle,
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("player_seek_delta"),
-            textAlign = TextAlign.Center,
+            formatDuration(displayedPosition),
+            color = AuroraTokens.AuroraText,
+            style = MaterialTheme.typography.labelMedium.merge(AuroraTokens.AuroraNumeralStyle),
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier
+                .padding(start = AuroraTokens.AuroraTrackInset)
+                .testTag("player_elapsed_time"),
+        )
+        Box(modifier = Modifier.weight(1f)) {
+            AuroraProgressZone(viewModel, exoPlayer, durationMs)
+        }
+        Text(
+            formatDuration(safeDuration),
+            color = AuroraTokens.AuroraTextSecondary,
+            style = MaterialTheme.typography.labelMedium.merge(AuroraTokens.AuroraNumeralStyle),
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier
+                .padding(end = AuroraTokens.AuroraTrackInset)
+                .testTag("player_total_duration"),
         )
     }
-    // Overlap the bottom touch padding of AuroraProgressZone so the timestamp sits compactly
-    // beneath the visual track while keeping the 48dp touch area and dead-center alignment.
-    Layout(
-        modifier = Modifier.fillMaxWidth(),
-        content = {
-            AuroraProgressZone(viewModel, exoPlayer, durationMs)
-            Text(
-                "${formatDuration(displayedPosition)} / ${formatDuration(safeDuration)}",
-                color = AuroraTokens.AuroraText,
-                style = MaterialTheme.typography.bodyMedium.merge(AuroraTokens.AuroraNumeralStyle),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.testTag("player_elapsed_time"),
-            )
-        },
-    ) { children, constraints ->
-        val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val progressZone = children[0].measure(constraints.copy(minHeight = 0))
-        val timeLabel = children[1].measure(loose)
-        val timeTop = AuroraTokens.AuroraProgressTimeTopOffset.roundToPx()
-        val height = maxOf(progressZone.height, timeTop + timeLabel.height)
-        val width = constraints.maxWidth
-        layout(width, height) {
-            progressZone.placeRelative(0, 0)
-            timeLabel.placeRelative((width - timeLabel.width) / 2, timeTop)
+}
+
+@Composable
+internal fun AuroraRightFloatingActions(
+    visible: Boolean,
+    playbackSpeed: Float,
+    speedMenu: Boolean,
+    onSpeedMenu: (Boolean) -> Unit,
+    onSelectSpeed: (Float) -> Unit,
+    onRotate: () -> Unit,
+    modifier: Modifier = Modifier,
+    isFullscreen: Boolean = false,
+) {
+    AuroraChromeTransition(
+        visible = visible,
+        modifier = modifier,
+        fillWidth = false,
+    ) {
+        Column(
+            modifier = Modifier
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Right))
+                .padding(end = AuroraTokens.AuroraEdgePadding)
+                .padding(AuroraTokens.AuroraNeonGlowRadius),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(AuroraTokens.AuroraNeonButtonGap),
+        ) {
+            NeonSpeedButton(playbackSpeed, speedMenu, onSpeedMenu, onSelectSpeed)
+            NeonRotateButton(isFullscreen = isFullscreen, onClick = onRotate)
         }
     }
 }
 
 @Composable
-private fun AuroraSpeedShortcut(
-    size: Dp,
-    playbackSpeed: Float,
-    speedMenu: Boolean,
-    onSpeedMenu: (Boolean) -> Unit,
-    onSelectSpeed: (Float) -> Unit,
+private fun NeonFloatingCircleButton(
+    active: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
 ) {
+    val reduceTransparency = LocalGlassSettings.current?.reduceTransparency == true
+    val fillAlpha = when {
+        reduceTransparency -> 1f
+        active -> 0.68f
+        else -> 0.56f
+    }
+    val border = if (active) {
+        BorderStroke(AuroraTokens.AuroraNeonBorderWidth, AuroraTokens.AuroraNeonRing)
+    } else {
+        BorderStroke(MediaFeedbackTokens.BorderWidth, Color.White.copy(alpha = MediaFeedbackTokens.BorderAlpha))
+    }
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val pressedScale by animateFloatAsState(
         targetValue = if (pressed) 0.94f else 1f,
         animationSpec = AuroraTokens.AuroraPress,
-        label = "aurora_speed_press",
+        label = "neon_floating_press",
     )
     Box(
-        modifier = Modifier.size(size).graphicsLayer(scaleX = pressedScale, scaleY = pressedScale),
+        modifier = Modifier
+            .size(AuroraTokens.AuroraControlSize)
+            .graphicsLayer(scaleX = pressedScale, scaleY = pressedScale)
+            .drawBehind {
+                if (!active) return@drawBehind
+                val glowRadius = size.minDimension / 2f + AuroraTokens.AuroraNeonGlowRadius.toPx()
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0f to AuroraTokens.AuroraBlue.copy(alpha = 0.42f),
+                        0.7f to AuroraTokens.AuroraBlue.copy(alpha = 0.19f),
+                        1f to Color.Transparent,
+                        center = center,
+                        radius = glowRadius,
+                    ),
+                    radius = glowRadius,
+                    center = center,
+                )
+            },
         contentAlignment = Alignment.Center,
     ) {
         Surface(
             modifier = Modifier.fillMaxSize(),
             shape = CircleShape,
-            color = Color.Transparent,
+            color = AuroraTokens.AuroraSurface.copy(alpha = fillAlpha),
+            border = border,
         ) {
             IconButton(
-                onClick = { onSpeedMenu(true) },
-                modifier = Modifier.fillMaxSize().testTag("player_speed_shortcut"),
+                onClick = onClick,
+                modifier = Modifier.fillMaxSize().testTag(testTag),
                 interactionSource = interactionSource,
-            ) {
-                Text(
-                    text = stringResource(R.string.player_speed_multiplier, formatSpeedMultiplier(playbackSpeed)),
-                    color = AuroraTokens.AuroraText,
-                    style = MaterialTheme.typography.labelLarge.merge(AuroraTokens.AuroraNumeralStyle),
-                    fontSize = AuroraTokens.AuroraAuxSize,
-                    maxLines = 1,
-                    softWrap = false,
-                    textAlign = TextAlign.Center,
-                )
-            }
+                content = content,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NeonSpeedButton(
+    playbackSpeed: Float,
+    speedMenu: Boolean,
+    onSpeedMenu: (Boolean) -> Unit,
+    onSelectSpeed: (Float) -> Unit,
+) {
+    val boosted = playbackSpeed != 1f
+    Box {
+        NeonFloatingCircleButton(
+            active = boosted,
+            testTag = "player_speed_shortcut",
+            onClick = { onSpeedMenu(true) },
+        ) {
+            Text(
+                text = stringResource(R.string.player_speed_multiplier, formatSpeedMultiplier(playbackSpeed)),
+                color = if (boosted) AuroraTokens.AuroraBlue else AuroraTokens.AuroraText,
+                style = MaterialTheme.typography.labelLarge.merge(AuroraTokens.AuroraNumeralStyle),
+                fontSize = AuroraTokens.AuroraAuxSize,
+                maxLines = 1,
+                softWrap = false,
+                textAlign = TextAlign.Center,
+            )
         }
         DropdownMenu(
             expanded = speedMenu,
@@ -722,31 +793,34 @@ private fun AuroraSpeedShortcut(
 }
 
 @Composable
-private fun RotateButton(size: Dp, onClick: () -> Unit) {
-    AuroraControlButton(
-        size, Icons.Filled.ScreenRotation,
-        stringResource(R.string.player_a11y_rotation), onClick, Modifier.testTag("player_aurora_rotate"),
-    )
+private fun NeonRotateButton(isFullscreen: Boolean, onClick: () -> Unit) {
+    NeonFloatingCircleButton(
+        active = isFullscreen,
+        testTag = "player_aurora_rotate",
+        onClick = onClick,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.ScreenRotation,
+            contentDescription = stringResource(R.string.player_a11y_rotation),
+            tint = if (isFullscreen) AuroraTokens.AuroraBlue else AuroraTokens.AuroraText,
+            modifier = Modifier.size(AuroraTokens.AuroraIconSize),
+        )
+    }
 }
 
 @Composable
 internal fun AuroraControlRow(
-    playbackSpeed: Float,
     isPlaying: Boolean,
     onTogglePlay: () -> Unit,
     onBack10: () -> Unit,
     onForward10: () -> Unit,
-    onRotate: () -> Unit,
-    speedMenu: Boolean,
-    onSpeedMenu: (Boolean) -> Unit,
-    onSelectSpeed: (Float) -> Unit,
     onPreviousVideo: (() -> Unit)? = null,
     onNextVideo: (() -> Unit)? = null,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val playSize = AuroraTokens.AuroraPlaySize
         val desiredSide = AuroraTokens.AuroraControlSize
-        val sideCount = 6
+        val sideCount = 4
         val maxGap = AuroraTokens.AuroraControlGap
         val fullButtonsWidth = playSize + desiredSide * sideCount
         val (size, gap) = when {
@@ -758,7 +832,6 @@ internal fun AuroraControlRow(
             horizontalArrangement = Arrangement.spacedBy(gap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RotateButton(size, onRotate)
             AuroraControlButton(
                 size, Icons.Filled.SkipPrevious, stringResource(R.string.player_a11y_prev_video),
                 onPreviousVideo, Modifier.testTag("player_aurora_previous_video"),
@@ -774,7 +847,6 @@ internal fun AuroraControlRow(
                 size, Icons.Filled.SkipNext, stringResource(R.string.player_a11y_next_video),
                 onNextVideo, Modifier.testTag("player_aurora_next_video"),
             )
-            AuroraSpeedShortcut(size, playbackSpeed, speedMenu, onSpeedMenu, onSelectSpeed)
         }
     }
 }
@@ -827,8 +899,7 @@ private fun AuroraPlayButton(isPlaying: Boolean, onClick: () -> Unit) {
     Surface(
         modifier = Modifier
             .size(AuroraTokens.AuroraPlaySize)
-            .graphicsLayer(scaleX = pressedScale, scaleY = pressedScale)
-            .background(AuroraTokens.AuroraSurfacePressed, CircleShape),
+            .graphicsLayer(scaleX = pressedScale, scaleY = pressedScale),
         shape = CircleShape,
         color = Color.Transparent,
     ) {

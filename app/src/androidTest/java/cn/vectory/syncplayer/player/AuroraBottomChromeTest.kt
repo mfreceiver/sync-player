@@ -85,22 +85,15 @@ class AuroraBottomChromeTest {
         }
     }
     @Test fun groupedWideControlsKeepTheirActions() {
-        var speedMenuOpens = 0
-        var rotateCalls = 0
         var playCalls = 0
         var nextCalls = 0
         composeRule.setContent {
             Box(Modifier.width(420.dp)) {
                 AuroraControlRow(
-                    playbackSpeed = 1f,
                     isPlaying = false,
                     onTogglePlay = { playCalls++ },
                     onBack10 = {},
                     onForward10 = {},
-                    onRotate = { rotateCalls++ },
-                    speedMenu = false,
-                    onSpeedMenu = { if (it) speedMenuOpens++ },
-                    onSelectSpeed = {},
                     onPreviousVideo = {},
                     onNextVideo = { nextCalls++ },
                 )
@@ -108,16 +101,42 @@ class AuroraBottomChromeTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("player_aurora_open_settings").assertDoesNotExist()
-        composeRule.onNodeWithTag("player_aurora_rotate").performClick()
-        composeRule.onNodeWithTag("player_speed_shortcut").performClick()
+        composeRule.onNodeWithTag("player_aurora_rotate").assertDoesNotExist()
+        composeRule.onNodeWithTag("player_speed_shortcut").assertDoesNotExist()
         composeRule.onNodeWithTag("player_aurora_play").performClick()
         composeRule.onNodeWithTag("player_aurora_next_video").performClick()
         composeRule.runOnIdle {
-            assertEquals(1, speedMenuOpens)
-            assertEquals(1, rotateCalls)
             assertEquals(1, playCalls)
             assertEquals(1, nextCalls)
         }
+    }
+
+    @Test fun rightFloatingNeonActionsKeepTheirActionsAndRemoveOnExit() {
+        val visible = mutableStateOf(true)
+        var speedMenuOpens = 0
+        var rotateCalls = 0
+        composeRule.setContent {
+            AuroraRightFloatingActions(
+                visible = visible.value,
+                playbackSpeed = 1f,
+                speedMenu = false,
+                onSpeedMenu = { if (it) speedMenuOpens++ },
+                onSelectSpeed = {},
+                onRotate = { rotateCalls++ },
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("player_speed_shortcut").performClick()
+        composeRule.onNodeWithTag("player_aurora_rotate").performClick()
+        composeRule.runOnIdle {
+            assertEquals(1, speedMenuOpens)
+            assertEquals(1, rotateCalls)
+        }
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnIdle { visible.value = false }
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNodeWithTag("player_speed_shortcut", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("player_aurora_rotate", useUnmergedTree = true).assertDoesNotExist()
     }
 
 }

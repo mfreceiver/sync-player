@@ -454,9 +454,6 @@ internal fun PlayerScreen(
                         isPlaying = uiState.isPlaying,
                         onBack10 = { seekBy(viewModel, exoPlayer, -10_000L) },
                         onForward10 = { seekBy(viewModel, exoPlayer, 10_000L) },
-                        onRotate = viewModel::toggleFullscreen,
-                        speedMenu = speedMenu,
-                        onSpeedMenu = { speedMenu = it },
                         onPreviousVideo = if (index <= 0) null else { ->
                             val prevId = viewModel.getPrevVideoId()
                             if (prevId != null) {
@@ -479,6 +476,17 @@ internal fun PlayerScreen(
                         exoPlayer = exoPlayer,
                     )
                 }
+            },
+            sideChrome = {
+                AuroraRightFloatingActions(
+                    visible = chromeVisibility.showControlRow,
+                    playbackSpeed = uiState.playbackSpeed,
+                    speedMenu = speedMenu,
+                    onSpeedMenu = { speedMenu = it },
+                    onSelectSpeed = viewModel::setPlaybackSpeed,
+                    onRotate = viewModel::toggleFullscreen,
+                    isFullscreen = uiState.isFullscreen,
+                )
             },
             settingsModal = {},
         )

@@ -151,42 +151,59 @@ class PlayerScreenWiringTest {
     }
 
     @Test
-    fun `bottom controls omit settings button and place rotate and speed beside transport`() {
+    fun `bottom controls keep five transport buttons and float speed and rotate on right edge`() {
         showVideo(7L)
         composeRule.onNodeWithTag("player_aurora_open_settings").assertDoesNotExist()
-        val rotate = composeRule.onNodeWithTag("player_aurora_rotate").fetchSemanticsNode().boundsInRoot
         val prev = composeRule.onNodeWithTag("player_aurora_previous_video").fetchSemanticsNode().boundsInRoot
         val play = composeRule.onNodeWithTag("player_aurora_play").fetchSemanticsNode().boundsInRoot
         val next = composeRule.onNodeWithTag("player_aurora_next_video").fetchSemanticsNode().boundsInRoot
+        val rotate = composeRule.onNodeWithTag("player_aurora_rotate").fetchSemanticsNode().boundsInRoot
         val speed = composeRule.onNodeWithTag("player_speed_shortcut").fetchSemanticsNode().boundsInRoot
         val track = composeRule.onNodeWithTag("player_aurora_progress_track").fetchSemanticsNode().boundsInRoot
-        val time = composeRule.onNodeWithTag("player_elapsed_time").fetchSemanticsNode().boundsInRoot
-        assertTrue("rotate should sit left of previous", rotate.center.x < prev.center.x)
+        val elapsed = composeRule.onNodeWithTag("player_elapsed_time").fetchSemanticsNode().boundsInRoot
+        val total = composeRule.onNodeWithTag("player_total_duration").fetchSemanticsNode().boundsInRoot
         assertTrue("previous should sit left of play", prev.center.x < play.center.x)
         assertTrue("play should sit left of next", play.center.x < next.center.x)
-        assertTrue("next should sit left of speed", next.center.x < speed.center.x)
-        assertTrue("time should sit below the progress track", time.top >= track.bottom - 1f)
+        assertTrue("speed should float right of center play button", speed.center.x > play.center.x)
+        assertTrue("rotate should float right of center play button", rotate.center.x > play.center.x)
+        assertEquals(speed.center.x, rotate.center.x, 1f)
+        assertTrue("speed should sit above rotate", speed.center.y < rotate.center.y)
+        assertTrue("floating actions should sit above progress bar", rotate.bottom <= track.top + 1f)
+        assertTrue("elapsed time should sit left of the progress track", elapsed.right <= track.left + 1f)
+        assertTrue("total duration should sit right of the progress track", total.left >= track.right - 1f)
+        assertEquals(track.center.y, elapsed.center.y, 1.5f)
+        assertEquals(track.center.y, total.center.y, 1.5f)
+
+        uiState.value = uiState.value.copy(showControls = false)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("player_speed_shortcut").assertDoesNotExist()
+        composeRule.onNodeWithTag("player_aurora_rotate").assertDoesNotExist()
     }
 
     @Test
-    fun `time stays centered over the track as speed and controls change`() {
+    fun `elapsed and total times stay on opposite ends of the track as speed and controls change`() {
         showVideo(7L)
-        fun assertCentered() {
-            val track = composeRule.onNodeWithTag("player_aurora_progress_zone").fetchSemanticsNode().boundsInRoot
-            val time = composeRule.onNodeWithTag("player_elapsed_time").fetchSemanticsNode().boundsInRoot
-            assertEquals(track.center.x, time.center.x, 1f)
+        fun assertFlankingTrack() {
+            val zone = composeRule.onNodeWithTag("player_aurora_progress_zone").fetchSemanticsNode().boundsInRoot
+            val elapsed = composeRule.onNodeWithTag("player_elapsed_time").fetchSemanticsNode().boundsInRoot
+            val total = composeRule.onNodeWithTag("player_total_duration").fetchSemanticsNode().boundsInRoot
+            assertTrue(elapsed.right <= zone.left + 1f)
+            assertTrue(total.left >= zone.right - 1f)
+            assertEquals(zone.center.y, elapsed.center.y, 1.5f)
+            assertEquals(zone.center.y, total.center.y, 1.5f)
             if (uiState.value.showControls) {
                 val speed = composeRule.onNodeWithTag("player_speed_shortcut").fetchSemanticsNode().boundsInRoot
-                assertFalse(time.overlaps(speed))
+                assertFalse(elapsed.overlaps(speed))
+                assertFalse(total.overlaps(speed))
             }
         }
-        assertCentered()
+        assertFlankingTrack()
         uiState.value = uiState.value.copy(playbackSpeed = 1.5f, duration = 36_000_000L)
         seekPresentation.value = SeekPresentation(phase = SeekPhase.Dragging, targetMs = 18_000_000L)
-        assertCentered()
+        assertFlankingTrack()
         gestureSeekState.value = gestureSeekState.value.copy(isSeeking = true)
         uiState.value = uiState.value.copy(showControls = false)
-        assertCentered()
+        assertFlankingTrack()
     }
 
     @Test
@@ -203,14 +220,24 @@ class PlayerScreenWiringTest {
     }
 
     @Test
-    fun `dragging keeps time in the progress row without a preview`() {
+    fun `dragging keeps time in the progress row without a preview or height jump`() {
         showVideo(7L)
+        val idleProgress = composeRule.onNodeWithTag("player_aurora_progress_zone").fetchSemanticsNode().boundsInRoot
         composeRule.onNodeWithTag("player_elapsed_time").assertExists()
+        composeRule.onNodeWithTag("player_total_duration").assertExists()
         seekPresentation.value = SeekPresentation(
             phase = SeekPhase.Dragging, input = SeekInput.Track, targetMs = 20_000L
         )
         uiState.value = uiState.value.copy(isUserSeeking = true)
+        val draggingProgress = composeRule
+            .onNodeWithTag("player_aurora_progress_zone")
+            .fetchSemanticsNode()
+            .boundsInRoot
+        assertEquals(idleProgress.top, draggingProgress.top, 0.5f)
+        assertEquals(idleProgress.bottom, draggingProgress.bottom, 0.5f)
+        composeRule.onNodeWithTag("player_seek_delta").assertDoesNotExist()
         composeRule.onNodeWithTag("player_elapsed_time").assertExists()
+        composeRule.onNodeWithTag("player_total_duration").assertExists()
         composeRule.onNodeWithTag("player_aurora_coarse_preview").assertDoesNotExist()
         composeRule.onNodeWithTag("player_aurora_progress_zone").assertExists()
     }

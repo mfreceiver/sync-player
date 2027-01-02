@@ -511,7 +511,7 @@ class MediaOverlayPositionTest {
                             bottomChrome = {
                                 PlayerBottomChrome(
                                     resolveAuroraChromeVisibility(showControls = true, SeekSource.NONE),
-                                    60_000L, true, {}, {}, {}, null, null, false, {}, {}, {}, vm, player,
+                                    60_000L, true, {}, {}, null, null, {}, {}, vm, player,
                                 )
                             },
                             settingsModal = {},
