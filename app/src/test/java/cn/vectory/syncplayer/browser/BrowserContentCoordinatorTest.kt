@@ -401,9 +401,11 @@ class BrowserContentCoordinatorTest {
         coEvery { userPrefs.getGridColumns() } returns 1
         val sut = sut()
         advanceTimeBy(10)
-        assertEquals(3, sut.gridColumns.value)
+        assertEquals(2, sut.gridColumns.value)
+        sut.setGridColumns(1)
+        assertEquals(2, sut.gridColumns.value)
         sut.setGridColumns(2)
-        assertEquals(3, sut.gridColumns.value)
+        assertEquals(2, sut.gridColumns.value)
     }
 
     @Test
@@ -414,7 +416,7 @@ class BrowserContentCoordinatorTest {
         advanceTimeBy(10)
         assertEquals(4, sut.gridColumns.value)
         sut.setViewMode(ViewMode.STAGGERED_GRID)
-        assertEquals(3, sut.gridColumns.value)
+        assertEquals(2, sut.gridColumns.value)
         sut.setGridColumns(5)
         sut.setViewMode(ViewMode.GRID)
         assertEquals(4, sut.gridColumns.value)

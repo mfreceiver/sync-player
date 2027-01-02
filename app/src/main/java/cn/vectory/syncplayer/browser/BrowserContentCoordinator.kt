@@ -475,4 +475,4 @@ internal class BrowserContentCoordinator(
     }
 }
 
-internal val BROWSE_COLUMNS = 3..5
+internal val BROWSE_COLUMNS = 2..5

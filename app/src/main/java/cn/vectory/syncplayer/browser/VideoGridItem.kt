@@ -215,14 +215,16 @@ internal fun VideoGridItem(
 
 
       }
-      Text(
-          text = fileName,
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurface,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)
-      )
+      if (!staggeredMode) {
+          Text(
+              text = fileName,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)
+          )
+      }
     }
 }
 
