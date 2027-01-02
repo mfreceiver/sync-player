@@ -234,7 +234,7 @@ class MediaOverlayClockTest {
                         topChrome = {},
                         bottomChrome = {
                             PlayerBottomChrome(
-                                visibility, 60_000L, true, {}, {}, {}, {}, null, null,
+                                visibility, 60_000L, true, {}, {}, {}, null, null,
                                 false, {}, {}, {}, vm, player,
                             )
                         },
@@ -396,7 +396,7 @@ class MediaOverlayClockTest {
                         bottomChrome = {
                             PlayerBottomChrome(
                                 resolveAuroraChromeVisibility(showControls = config.visible(), SeekSource.NONE),
-                                60_000L, true, {}, {}, {}, {}, null, null, false, {}, {}, {}, vm, player,
+                                60_000L, true, {}, {}, {}, null, null, false, {}, {}, {}, vm, player,
                                 onHeightChanged = onBottomHeight,
                             )
                         },

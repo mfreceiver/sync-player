@@ -4,19 +4,21 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.Lifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import cn.vectory.syncplayer.NoOpTestApp
 import cn.vectory.syncplayer.R
+import cn.vectory.syncplayer.data.local.entity.PlaybackRecordEntity
 import cn.vectory.syncplayer.data.local.entity.VideoItemEntity
 import cn.vectory.syncplayer.data.model.OrientationPreference
 import cn.vectory.syncplayer.playback.actions.UndoResult
@@ -111,6 +113,59 @@ class PlayerScreenWiringTest {
         showVideo(8L)
         composeRule.onNodeWithTag("player_aurora_next_video").assertIsNotEnabled()
         assertEquals(center, play.fetchSemanticsNode().boundsInRoot.center.x, 1f)
+    }
+
+    @Test
+    fun `top right recycle action tracks trashed state hides with controls and avoids duplicate taps`() {
+        showVideo(7L)
+        val recycle = composeRule.onNodeWithTag("player_aurora_recycle_action")
+        val titleIsland = composeRule.onNodeWithTag("player_top_island").fetchSemanticsNode().boundsInRoot
+        val recycleBounds = recycle.fetchSemanticsNode().boundsInRoot
+        assertTrue("recycle button must sit right of title island", recycleBounds.left >= titleIsland.right - 0.5f)
+        val untrashedDesc = recycle.fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
+        assertEquals(listOf(composeRule.activity.getString(R.string.player_a11y_recycle_action)), untrashedDesc)
+
+        uiState.value = uiState.value.copy(playbackRecord = PlaybackRecordEntity(videoItemId = 7L, isTrashed = true))
+        composeRule.waitForIdle()
+        val trashedDesc = recycle.fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
+        assertEquals(listOf(composeRule.activity.getString(R.string.player_a11y_restore_action)), trashedDesc)
+
+        every { viewModel.toggleTrashed(any()) } returns false
+        recycle.performClick()
+        verify(exactly = 1) { viewModel.toggleTrashed(any()) }
+        recycle.assertIsEnabled()
+
+        var pendingCallback: ((Long) -> Unit)? = null
+        every { viewModel.toggleTrashed(any()) } answers {
+            pendingCallback = firstArg()
+            true
+        }
+        recycle.performClick()
+        recycle.assertIsNotEnabled()
+        composeRule.runOnIdle { pendingCallback?.invoke(7L) }
+        recycle.assertIsEnabled()
+
+        uiState.value = uiState.value.copy(showControls = false)
+        composeRule.waitForIdle()
+        recycle.assertDoesNotExist()
+    }
+
+    @Test
+    fun `bottom controls omit settings button and place rotate and speed beside transport`() {
+        showVideo(7L)
+        composeRule.onNodeWithTag("player_aurora_open_settings").assertDoesNotExist()
+        val rotate = composeRule.onNodeWithTag("player_aurora_rotate").fetchSemanticsNode().boundsInRoot
+        val prev = composeRule.onNodeWithTag("player_aurora_previous_video").fetchSemanticsNode().boundsInRoot
+        val play = composeRule.onNodeWithTag("player_aurora_play").fetchSemanticsNode().boundsInRoot
+        val next = composeRule.onNodeWithTag("player_aurora_next_video").fetchSemanticsNode().boundsInRoot
+        val speed = composeRule.onNodeWithTag("player_speed_shortcut").fetchSemanticsNode().boundsInRoot
+        val track = composeRule.onNodeWithTag("player_aurora_progress_track").fetchSemanticsNode().boundsInRoot
+        val time = composeRule.onNodeWithTag("player_elapsed_time").fetchSemanticsNode().boundsInRoot
+        assertTrue("rotate should sit left of previous", rotate.center.x < prev.center.x)
+        assertTrue("previous should sit left of play", prev.center.x < play.center.x)
+        assertTrue("play should sit left of next", play.center.x < next.center.x)
+        assertTrue("next should sit left of speed", next.center.x < speed.center.x)
+        assertTrue("time should sit below the progress track", time.top >= track.bottom - 1f)
     }
 
     @Test
@@ -347,28 +402,6 @@ class PlayerScreenWiringTest {
     }
 
     @Test
-    fun `back closes the settings panel before exiting`() {
-        showVideo(7L)
-        openSettingsPanel()
-
-        pressBack()
-
-        assertEquals(0, exits)
-        composeRule.onNodeWithTag("player_aurora_settings_panel").assertDoesNotExist()
-    }
-
-    @Test
-    fun `settings panel closes when controls hide`() {
-        showVideo(7L)
-        openSettingsPanel()
-
-        uiState.value = uiState.value.copy(showControls = false)
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithTag("player_aurora_settings_panel").assertDoesNotExist()
-    }
-
-    @Test
     fun `error event is cleared after its snackbar and a new sequence is shown again`() {
         uiState.value = uiState.value.copy(error = ErrorEvent("first", seq = 1L))
         composeRule.waitForIdle()
@@ -388,14 +421,13 @@ class PlayerScreenWiringTest {
         showVideo(7L)
         every { viewModel.toggleTrashed(any()) } answers { firstArg<(Long) -> Unit>().invoke(7L); true }
         coEvery { viewModel.undoDelete(any()) } returns UndoResult.Success
-        openSettingsPanel()
-        // The recycle row sits below the fold of the panel on a small screen.
-        composeRule.onNodeWithTag("player_aurora_recycle_action").performScrollTo()
         // The undo confirmation only stays up for a fixed window and automatic idling would
         // run straight through it before the action can be clicked: drive the clock by hand.
         composeRule.mainClock.autoAdvance = false
 
-        composeRule.onNodeWithTag("player_aurora_recycle_action").performClick()
+        composeRule.runOnIdle {
+            gestureView().gestureListener?.onDoubleTap(GesturePlayerView.DoubleTapZone.CENTER_BOTTOM, 0.5f, 0.8f)
+        }
         val undoLabel = composeRule.activity.getString(R.string.undo_action)
         advanceUntil { composeRule.onAllNodesWithText(undoLabel).fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithText(undoLabel).performClick()
@@ -518,11 +550,6 @@ class PlayerScreenWiringTest {
             ),
         )
         composeRule.waitForIdle()
-    }
-
-    private fun openSettingsPanel() {
-        composeRule.onNodeWithTag("player_aurora_open_settings").performClick()
-        composeRule.onNodeWithTag("player_aurora_settings_panel").assertExists()
     }
 
     private fun pressBack() {

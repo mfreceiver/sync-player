@@ -27,7 +27,7 @@ class AuroraBottomChromeTest {
         var timeouts = 0
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
-            val state = PlayerUiState(autoHideControls = true, isPlaying = playing.value)
+            val state = PlayerUiState(isPlaying = playing.value)
             Box(Modifier.playerIdleControls(state, blocked.value) { timeouts++ })
         }
         composeRule.mainClock.advanceTimeBy(3_500)
@@ -85,31 +85,35 @@ class AuroraBottomChromeTest {
         }
     }
     @Test fun groupedWideControlsKeepTheirActions() {
-        var settingsCalls = 0
+        var speedMenuOpens = 0
         var rotateCalls = 0
         var playCalls = 0
         var nextCalls = 0
         composeRule.setContent {
             Box(Modifier.width(420.dp)) {
                 AuroraControlRow(
+                    playbackSpeed = 1f,
                     isPlaying = false,
                     onTogglePlay = { playCalls++ },
-                    onOpenSettings = { settingsCalls++ },
                     onBack10 = {},
                     onForward10 = {},
                     onRotate = { rotateCalls++ },
+                    speedMenu = false,
+                    onSpeedMenu = { if (it) speedMenuOpens++ },
+                    onSelectSpeed = {},
                     onPreviousVideo = {},
                     onNextVideo = { nextCalls++ },
                 )
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("player_aurora_open_settings").performClick()
+        composeRule.onNodeWithTag("player_aurora_open_settings").assertDoesNotExist()
         composeRule.onNodeWithTag("player_aurora_rotate").performClick()
+        composeRule.onNodeWithTag("player_speed_shortcut").performClick()
         composeRule.onNodeWithTag("player_aurora_play").performClick()
         composeRule.onNodeWithTag("player_aurora_next_video").performClick()
         composeRule.runOnIdle {
-            assertEquals(1, settingsCalls)
+            assertEquals(1, speedMenuOpens)
             assertEquals(1, rotateCalls)
             assertEquals(1, playCalls)
             assertEquals(1, nextCalls)

@@ -95,8 +95,7 @@ class PlayerViewModelToggleTest {
     )
 
     @Test
-    fun `idle hide respects playback and persisted preference`() = runTest {
-        coEvery { userPrefs.getAutoHideControls() } returns true
+    fun `idle hide hides controls only while playing`() = runTest {
         val vm = createVm()
         runCurrent()
         vm.hideIdleControls()
@@ -105,10 +104,6 @@ class PlayerViewModelToggleTest {
         vm.hideIdleControls()
         assertFalse(vm.uiState.value.showControls)
         vm.toggleControls()
-        vm.setAutoHideControls(false)
-        runCurrent()
-        coVerify(exactly = 1) { userPrefs.setAutoHideControls(false) }
-        vm.hideIdleControls()
         assertTrue(vm.uiState.value.showControls)
     }
 

@@ -47,7 +47,6 @@ class UserPreferencesRepository @Inject constructor(
         val GRID_COLUMNS = intPreferencesKey("grid_columns")
         val STAGGERED_COLUMNS = intPreferencesKey("staggered_columns")
         val VOLUME_BALANCE = booleanPreferencesKey("volume_balance")
-        val AUTO_HIDE_CONTROLS = booleanPreferencesKey("auto_hide_player_controls")
         val QUICK_RECYCLE = booleanPreferencesKey("quick_recycle")
         val SECURE_LOCK_ENABLED = booleanPreferencesKey("secure_lock_enabled")
         val ONBOARDING_DISMISSED = booleanPreferencesKey("onboarding_dismissed")
@@ -119,11 +118,6 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun getGridColumns(): Int = gridColumns.first()
     suspend fun getStaggeredColumns(): Int = staggeredColumns.first()
     suspend fun getVolumeBalance(): Boolean = volumeBalance.first()
-    suspend fun getAutoHideControls(): Boolean = dataStore.data.first()[Keys.AUTO_HIDE_CONTROLS] ?: true
-
-    suspend fun setAutoHideControls(enabled: Boolean) {
-        dataStore.edit { it[Keys.AUTO_HIDE_CONTROLS] = enabled }
-    }
 
     suspend fun getQuickRecycle(): Boolean = quickRecycle.first()
 

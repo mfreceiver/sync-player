@@ -451,7 +451,6 @@
     <string name="player_settings_restore">从回收站恢复</string>
     <string name="player_settings_recycle_hint">当前视频将移入回收站</string>
     <string name="player_a11y_progress">播放进度</string>
-    <string name="player_auto_hide">播放时 3 秒后隐藏控件</string>
     <string name="player_delta_forward">+%1$s</string>
     <string name="player_delta_backward">−%1$s</string>
     <string name="player_level_percent">%1$d%%</string>

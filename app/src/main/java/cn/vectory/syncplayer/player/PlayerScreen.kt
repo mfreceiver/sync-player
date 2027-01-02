@@ -138,11 +138,11 @@ internal fun PlayerScreen(
     val overlayState by viewModel.overlayState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val pendingUndoTriggerState = remember { mutableIntStateOf(0) }
-    var pendingUndoTrigger by pendingUndoTriggerState
+    val pendingUndoTrigger by pendingUndoTriggerState
     // The video id captured at toggle time, used as expectedId for the undo Snackbar so a
     // stale Snackbar (from an earlier video) never undoes a newer toggle.
     val pendingUndoIdState = remember { mutableStateOf<Long?>(null) }
-    var pendingUndoId by pendingUndoIdState
+    val pendingUndoId by pendingUndoIdState
     // NOTE: currentPosition (200 ms high-frequency flow) is intentionally NOT
     // subscribed here. The only top-level consumer used to be `seekDisplayProgress`,
     // The narrow Aurora progress components subscribe on their own so
@@ -339,7 +339,6 @@ internal fun PlayerScreen(
     )
 
     var speedMenu by remember { mutableStateOf(false) }
-    var showSettingsPopup by remember { mutableStateOf(false) }
     val guidePreferences = remember(context) { context.getSharedPreferences("player_guide", Context.MODE_PRIVATE) }
     var showGestureGuide by remember { mutableStateOf(!guidePreferences.getBoolean("read", false)) }
     if (showGestureGuide) {
@@ -364,12 +363,6 @@ internal fun PlayerScreen(
         showControls = uiState.showControls,
         seekSource = seekSource,
     )
-    PlayerSettingsPopupGuard(
-        showSettingsPopup = showSettingsPopup,
-        showControls = uiState.showControls,
-        videoId = uiState.videoItem?.id,
-        onDismiss = { showSettingsPopup = false },
-    )
 
     BackHandler { doExit() }
 
@@ -391,7 +384,7 @@ internal fun PlayerScreen(
     val index = remember(queue, uiState.videoItem?.id) { queue.indexOf(uiState.videoItem?.id) }
     val idleModifier = Modifier.playerIdleControls(
         state = uiState,
-        blocked = showSettingsPopup || showGestureGuide || speedMenu || seekSource != SeekSource.NONE,
+        blocked = showGestureGuide || speedMenu || seekSource != SeekSource.NONE,
         onTimeout = viewModel::hideIdleControls,
     )
     val canInteractWithGesture = !uiState.isLoadingVideo &&
@@ -417,9 +410,37 @@ internal fun PlayerScreen(
             rippleEvent = rippleEvent,
             snackbarHostState = snackbarHostState,
             topChrome = {
+                var trashTogglePending by remember(uiState.videoItem?.id) { mutableStateOf(false) }
+                var trashErrorSeqAtStart by remember { mutableStateOf<Long?>(null) }
+                val currentVideoId by rememberUpdatedState(uiState.videoItem?.id)
+                LaunchedEffect(uiState.error?.seq, trashTogglePending) {
+                    val seq = uiState.error?.seq
+                    if (trashTogglePending && seq != null && seq != trashErrorSeqAtStart) {
+                        trashTogglePending = false
+                    }
+                }
+                val toggleTrashAction: (() -> Unit)? = uiState.videoItem?.id?.let { activeId ->
+                    {
+                        if (!trashTogglePending) {
+                            trashTogglePending = true
+                            trashErrorSeqAtStart = uiState.error?.seq
+                            val accepted = viewModel.toggleTrashed { completedId ->
+                                pendingUndoIdState.value = completedId
+                                pendingUndoTriggerState.intValue++
+                                if (currentVideoId == activeId) {
+                                    trashTogglePending = false
+                                }
+                            }
+                            if (!accepted) trashTogglePending = false
+                        }
+                    }
+                }
                 PlayerTopChrome(
                     fileName = uiState.videoItem?.fileName?.substringBeforeLast(".") ?: "",
                     visible = chromeVisibility.showControlRow,
+                    isTrashed = uiState.playbackRecord?.isTrashed == true,
+                    trashEnabled = !trashTogglePending,
+                    onToggleTrash = toggleTrashAction,
                     onExit = ::doExit,
                 )
             },
@@ -431,7 +452,6 @@ internal fun PlayerScreen(
                         chromeVisibility = chromeVisibility,
                         durationMs = uiState.duration,
                         isPlaying = uiState.isPlaying,
-                        onOpenSettings = { showSettingsPopup = true },
                         onBack10 = { seekBy(viewModel, exoPlayer, -10_000L) },
                         onForward10 = { seekBy(viewModel, exoPlayer, 10_000L) },
                         onRotate = viewModel::toggleFullscreen,
@@ -460,37 +480,7 @@ internal fun PlayerScreen(
                     )
                 }
             },
-            settingsModal = {
-                PlayerSettingsModalHost(
-                    showSettingsPopup = showSettingsPopup,
-                    isFullscreen = uiState.isFullscreen,
-                    showControls = uiState.showControls,
-                    videoId = uiState.videoItem?.id,
-                    playbackSpeed = uiState.playbackSpeed,
-                    autoHide = uiState.autoHideControls,
-                    onAutoHide = viewModel::setAutoHideControls,
-                    isTrashed = uiState.playbackRecord?.isTrashed == true,
-                    errorSequence = uiState.error?.seq,
-                    onDismiss = { showSettingsPopup = false },
-                    onDirectionChange = { fullscreen ->
-                        // Close the settings panel explicitly before switching mode/overlay —
-                        // never rely on indirect state changes to dismiss it.
-                        showSettingsPopup = false
-                        viewModel.setFullscreen(fullscreen)
-                        viewModel.showOverlay(
-                            PlayerOverlay.Orientation(
-                                if (fullscreen) OrientationMode.FULLSCREEN else OrientationMode.ROTATION
-                            )
-                        )
-                    },
-                    onSpeedChange = viewModel::setPlaybackSpeed,
-                    onToggleTrash = viewModel::toggleTrashed,
-                    onTrashSucceeded = { completedId ->
-                        pendingUndoId = completedId
-                        pendingUndoTrigger++
-                    },
-                )
-            },
+            settingsModal = {},
         )
 
         uiState.loadFailure?.let { failedId ->
