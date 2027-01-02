@@ -121,34 +121,25 @@ class MediaOverlayPositionTest {
         assertTopSafeCenteredBelow("player_frame", "player_top_island", "player_feedback_pill", leftInset = 24)
     }
 
-    @Test fun playerSkipOverlaysRemainSideAnchoredWithPoliteLiveRegion() {
+    @Test fun playerSkipOverlaysUseTopCenterAlignmentWithPoliteLiveRegion() {
+        var current by mutableStateOf(PlayerOverlay.Skip(-10_000L))
         composeRule.setContent {
             MaterialTheme {
                 Box(Modifier.fillMaxSize().testTag("player_frame")) {
-                    AuroraPill(PlayerOverlay.Skip(-10_000L))
+                    AuroraPill(current)
                 }
             }
         }
         val frame = composeRule.onNodeWithTag("player_frame").fetchSemanticsNode().boundsInRoot
-        val node = composeRule.onNodeWithTag("player_feedback_pill").fetchSemanticsNode()
-        val pill = node.boundsInRoot
-        assertTrue("backward skip stays on left half", pill.center.x < frame.center.x)
-        assertEquals(frame.center.y, pill.center.y, 1f)
-        assertEquals(LiveRegionMode.Polite, node.config.getOrNull(SemanticsProperties.LiveRegion))
-    }
-
-    @Test fun playerRightSkipOverlayRemainsOnRightSideNearMiddle() {
-        composeRule.setContent {
-            MaterialTheme {
-                Box(Modifier.fillMaxSize().testTag("player_frame")) {
-                    AuroraPill(PlayerOverlay.Skip(10_000L))
-                }
-            }
+        for (skip in listOf(PlayerOverlay.Skip(-10_000L), PlayerOverlay.Skip(10_000L))) {
+            composeRule.runOnIdle { current = skip }
+            composeRule.waitForIdle()
+            val node = composeRule.onNodeWithTag("player_feedback_pill").fetchSemanticsNode()
+            val pill = node.boundsInRoot
+            assertEquals(frame.center.x, pill.center.x, 1f)
+            assertTrue("skip pill stays in top half: $pill", pill.top < frame.center.y)
+            assertEquals(LiveRegionMode.Polite, node.config.getOrNull(SemanticsProperties.LiveRegion))
         }
-        val frame = composeRule.onNodeWithTag("player_frame").fetchSemanticsNode().boundsInRoot
-        val pill = composeRule.onNodeWithTag("player_feedback_pill").fetchSemanticsNode().boundsInRoot
-        assertTrue("forward skip stays on right half", pill.center.x > frame.center.x)
-        assertEquals(frame.center.y, pill.center.y, 1f)
     }
 
     @Test fun playerNonSideOverlaysUseTopCenterAlignmentAndPoliteLiveRegion() {
@@ -157,6 +148,10 @@ class MediaOverlayPositionTest {
             PlayerOverlay.Previous,
             PlayerOverlay.NoNext,
             PlayerOverlay.NoPrevious,
+            PlayerOverlay.Trashed,
+            PlayerOverlay.Restored,
+            PlayerOverlay.Skip(-10_000L),
+            PlayerOverlay.Skip(10_000L),
             PlayerOverlay.Orientation(OrientationMode.FULLSCREEN),
             PlayerOverlay.Orientation(OrientationMode.ROTATION),
         )

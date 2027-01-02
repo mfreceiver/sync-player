@@ -5,7 +5,6 @@ import android.media.AudioManager
 import android.view.Window
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.media3.common.PlaybackParameters
@@ -19,8 +18,7 @@ import cn.vectory.syncplayer.ui.gesture.CancelReason
  * holders, so the listener never caches a stale plain value:
  *  - [context], [window], [exoPlayer], [viewModel]: single instances for the whole composition.
  *  - [uiState]: a `rememberUpdatedState` — read `.value` at event time, never a snapshot.
- *  - [rippleEvent], [pendingUndoId], [pendingUndoTrigger]: state holders the listener writes and
- *    the layout / snackbar effect read.
+ *  - [rippleEvent]: state holder the listener writes and the layout reads.
  */
 internal data class GestureBindingDeps(
     val context: Context,
@@ -29,8 +27,6 @@ internal data class GestureBindingDeps(
     val viewModel: PlayerViewModel,
     val uiState: State<PlayerUiState>,
     val rippleEvent: MutableState<RippleEvent?>,
-    val pendingUndoId: MutableState<Long?>,
-    val pendingUndoTrigger: MutableIntState,
     val gestureView: GesturePlayerView? = null,
 )
 
@@ -56,8 +52,6 @@ internal fun createGestureListener(
     val viewModel = deps.viewModel
     val uiStateRef = deps.uiState
     val rippleEvent = deps.rippleEvent
-    val pendingUndoId = deps.pendingUndoId
-    val pendingUndoTrigger = deps.pendingUndoTrigger
     return object : GesturePlayerView.GestureListener {
         private var boostMultiplier = 2.0f
         override fun onSpeedUpChanged(speedUp: Boolean) {
@@ -150,15 +144,9 @@ internal fun createGestureListener(
                 }
                 DoubleTapZone.CENTER_BOTTOM -> {
                     if (s.quickRecycle) {
-                        // Defer the Snackbar trigger until the async toggle succeeds.
-                        // The callback receives the FIXED video id captured at call time —
-                        // even if the user double-taps "next" before the toggle completes,
-                        // pendingUndoId will hold the original video, so the Snackbar can
-                        // never undo a toggle on the new (different) video.
-                        viewModel.toggleTrashed { completedId ->
-                            pendingUndoId.value = completedId
-                            pendingUndoTrigger.intValue++
-                        }
+                        // PlayerViewModel refreshes the persisted record and posts the accurate
+                        // Trashed/Restored top pill only if this video is still active.
+                        viewModel.toggleTrashed()
                     } else {
                         actions.togglePlay()
                     }

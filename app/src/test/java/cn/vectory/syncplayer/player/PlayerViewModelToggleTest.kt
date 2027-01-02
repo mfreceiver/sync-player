@@ -108,6 +108,35 @@ class PlayerViewModelToggleTest {
     }
 
     @Test
+    fun `toggleTrashed posts Trashed then Restored overlay based on persisted record`() = runTest {
+        val vm = createVm()
+        val videoId = 100L
+        coEvery { videoRepository.getById(videoId) } returns videoEntity(videoId)
+        coEvery { playbackRepository.getByVideoId(videoId) } returns playbackRecord(videoId, false)
+        vm.loadVideo(videoId)
+        advanceUntilIdle()
+
+        val onSuccessSlot = slot<() -> Unit>()
+        every {
+            playbackUndo.performTrashToggleNoGuard(any(), any(), any(), capture(onSuccessSlot))
+        } returns Unit
+
+        coEvery { playbackRepository.getByVideoId(videoId) } returns playbackRecord(videoId, true)
+        vm.toggleTrashed()
+        runCurrent()
+        onSuccessSlot.captured.invoke()
+        runCurrent()
+        assertEquals(PlayerOverlay.Trashed, vm.overlayState.value.overlay)
+
+        coEvery { playbackRepository.getByVideoId(videoId) } returns playbackRecord(videoId, false)
+        vm.toggleTrashed()
+        runCurrent()
+        onSuccessSlot.captured.invoke()
+        runCurrent()
+        assertEquals(PlayerOverlay.Restored, vm.overlayState.value.overlay)
+    }
+
+    @Test
     fun `toggleTrashed callback receives the captured videoId, not the current state id`() = runTest {
         val vm = createVm()
         val originalId = 100L

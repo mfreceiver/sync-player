@@ -287,7 +287,7 @@ class MediaOverlayClockTest {
     }
 
     @Test fun sideOverlayKeepsExitingContentAnchoredToOriginEdge() {
-        var overlay by mutableStateOf<PlayerOverlay?>(PlayerOverlay.Skip(-10_000L))
+        var overlay by mutableStateOf<PlayerOverlay?>(PlayerOverlay.Brightness(40))
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             MaterialTheme {
@@ -299,19 +299,7 @@ class MediaOverlayClockTest {
         advanceFrames(15)
         val frame = composeRule.onNodeWithTag("player_frame").fetchSemanticsNode().boundsInRoot
 
-        // 1. Backward skip -> forward skip: exiting negative stays left, entering positive stays right.
-        composeRule.runOnIdle { overlay = PlayerOverlay.Skip(10_000L) }
-        advanceFrames(3)
-        val skipNodes = composeRule.onAllNodesWithTag("player_feedback_pill").fetchSemanticsNodes()
-        assertEquals("skipNodes=${skipNodes.map { it.boundsInRoot }}", 2, skipNodes.size)
-        assertTrue(skipNodes.minOf { it.boundsInRoot.center.x } < frame.center.x)
-        assertTrue(skipNodes.maxOf { it.boundsInRoot.center.x } > frame.center.x)
-
-        // 2. Brightness (left) -> Volume (right): exiting brightness stays left, entering volume stays right.
-        advanceFrames(15)
-        composeRule.runOnIdle { overlay = PlayerOverlay.Brightness(40) }
-        advanceFrames(15)
-        assertEquals(1, composeRule.onAllNodesWithTag("player_side_level").fetchSemanticsNodes().size)
+        // 1. Brightness (left) -> Volume (right): exiting brightness stays left, entering volume stays right.
         composeRule.runOnIdle { overlay = PlayerOverlay.Volume(70) }
         advanceFrames(3)
         val levelNodes = composeRule.onAllNodesWithTag("player_side_level").fetchSemanticsNodes()
@@ -319,13 +307,13 @@ class MediaOverlayClockTest {
         assertTrue(levelNodes.minOf { it.boundsInRoot.center.x } < frame.center.x)
         assertTrue(levelNodes.maxOf { it.boundsInRoot.center.x } > frame.center.x)
 
-        // 3. Left skip -> null: exiting skip stays on the left edge while fading out.
+        // 2. Brightness (left) -> null: exiting brightness stays on the left edge while fading out.
         advanceFrames(15)
-        composeRule.runOnIdle { overlay = PlayerOverlay.Skip(-10_000L) }
+        composeRule.runOnIdle { overlay = PlayerOverlay.Brightness(40) }
         advanceFrames(15)
         composeRule.runOnIdle { overlay = null }
         advanceFrames(3)
-        val exiting = composeRule.onAllNodesWithTag("player_feedback_pill").fetchSemanticsNodes()
+        val exiting = composeRule.onAllNodesWithTag("player_side_level").fetchSemanticsNodes()
         assertEquals("exiting=${exiting.map { it.boundsInRoot }}", 1, exiting.size)
         assertTrue(exiting.first().boundsInRoot.center.x < frame.center.x)
     }
@@ -580,19 +568,6 @@ class MediaOverlayClockTest {
             "entering volume stays on physical right",
             levels.maxOf { it.boundsInRoot.center.x } > frame.center.x,
         )
-
-        advanceFrames(15)
-        composeRule.runOnIdle { overlay = PlayerOverlay.Skip(-10_000L) }
-        advanceFrames(15)
-        val negSkip = composeRule.onNodeWithTag("player_feedback_pill").fetchSemanticsNode().boundsInRoot
-        assertTrue("negative skip must remain on physical left in RTL", negSkip.center.x < frame.center.x)
-
-        composeRule.runOnIdle { overlay = PlayerOverlay.Skip(10_000L) }
-        advanceFrames(3)
-        val skips = composeRule.onAllNodesWithTag("player_feedback_pill").fetchSemanticsNodes()
-        assertEquals(2, skips.size)
-        assertTrue("exiting negative skip stays left", skips.minOf { it.boundsInRoot.center.x } < frame.center.x)
-        assertTrue("entering positive skip stays right", skips.maxOf { it.boundsInRoot.center.x } > frame.center.x)
     }
 
     @Test fun imageOverlayHostShowsImmediatelyAndRetainsValueOnExit() {

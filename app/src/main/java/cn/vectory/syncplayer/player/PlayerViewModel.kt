@@ -51,6 +51,8 @@ sealed class PlayerOverlay {
     data object Next : PlayerOverlay()
     data object NoPrevious : PlayerOverlay()
     data object NoNext : PlayerOverlay()
+    data object Trashed : PlayerOverlay()
+    data object Restored : PlayerOverlay()
     data class Orientation(val mode: OrientationMode) : PlayerOverlay()
 }
 
@@ -497,13 +499,14 @@ class PlayerViewModel @Inject constructor(
         val videoId = _uiState.value.videoItem?.id ?: return false
         if (!actionGuard.tryBegin(videoId)) return false
         val capturedGeneration = gate.current?.generation ?: 0L
+        val expectedTrashed = !(_uiState.value.playbackRecord?.isTrashed == true)
         viewModelScope.launch {
             try {
                 coroutineScope {
                     playbackUndo.performTrashToggleNoGuard(videoId, this, errors.legacyFlow) {
                         if (gate.current?.generation == capturedGeneration) {
                             val ticket = actionGuard.nextRefresh(videoId, capturedGeneration)
-                            viewModelScope.launch { refreshTrashRecord(ticket) }
+                            viewModelScope.launch { refreshTrashRecord(ticket, fallbackTrashed = expectedTrashed) }
                         }
                         onSuccess(videoId)
                     }
@@ -515,13 +518,21 @@ class PlayerViewModel @Inject constructor(
         return true
     }
 
-    private suspend fun refreshTrashRecord(ticket: RefreshTicket) {
+    private suspend fun refreshTrashRecord(ticket: RefreshTicket, fallbackTrashed: Boolean? = null) {
         try {
             val record = playbackRepository.getByVideoId(ticket.mediaId)
+            var matchedCurrent = false
             _uiState.update { state ->
                 if (state.videoItem?.id == ticket.mediaId &&
                     gate.current?.generation == ticket.loadGeneration && actionGuard.isLatest(ticket)
-                ) state.copy(playbackRecord = record) else state
+                ) {
+                    matchedCurrent = true
+                    state.copy(playbackRecord = record)
+                } else state
+            }
+            if (matchedCurrent && fallbackTrashed != null) {
+                val isTrashed = record?.isTrashed ?: fallbackTrashed
+                feedback.show(if (isTrashed) PlayerOverlay.Trashed else PlayerOverlay.Restored)
             }
         } catch (e: CancellationException) {
             throw e

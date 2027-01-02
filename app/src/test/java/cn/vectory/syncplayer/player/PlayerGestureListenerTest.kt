@@ -3,7 +3,6 @@ package cn.vectory.syncplayer.player
 import android.app.Activity
 import android.media.AudioManager
 import android.view.Window
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.media3.common.PlaybackParameters
 import androidx.compose.runtime.mutableStateOf
 import androidx.media3.exoplayer.ExoPlayer
@@ -35,8 +34,6 @@ class PlayerGestureListenerTest {
     private lateinit var audioManager: AudioManager
     private val uiState = mutableStateOf(PlayerUiState())
     private val rippleEvent = mutableStateOf<RippleEvent?>(null)
-    private val pendingUndoId = mutableStateOf<Long?>(null)
-    private val pendingUndoTrigger = mutableIntStateOf(0)
 
     private val switched = mutableListOf<Pair<Long, PlayerOverlay>>()
     private var toggles = 0
@@ -60,8 +57,6 @@ class PlayerGestureListenerTest {
                 viewModel = viewModel,
                 uiState = uiState,
                 rippleEvent = rippleEvent,
-                pendingUndoId = pendingUndoId,
-                pendingUndoTrigger = pendingUndoTrigger,
             ),
             actions = PlayerActions(
                 togglePlay = { toggles++ },
@@ -128,32 +123,13 @@ class PlayerGestureListenerTest {
     }
 
     @Test
-    fun `double tap lower centre with quick recycle on trashes and triggers undo with the captured id`() {
+    fun `double tap lower centre with quick recycle on calls toggleTrashed`() {
         uiState.value = PlayerUiState(quickRecycle = true)
-        every { viewModel.toggleTrashed(any()) } answers {
-            firstArg<(Long) -> Unit>().invoke(7L)
-            true
-        }
+        every { viewModel.toggleTrashed(any()) } returns true
         listener.onDoubleTap(DoubleTapZone.CENTER_BOTTOM, 0.5f, 0.8f)
         verify(exactly = 1) { viewModel.toggleTrashed(any()) }
         verify(exactly = 0) { viewModel.showOverlay(any()) }
-        assertEquals(7L, pendingUndoId.value)
-        assertEquals(1, pendingUndoTrigger.intValue)
         assertEquals(0, toggles)
-    }
-
-    @Test
-    fun `quick recycle reports success only after completion`() {
-        uiState.value = PlayerUiState(quickRecycle = true)
-        val callback = io.mockk.slot<(Long) -> Unit>()
-        every { viewModel.toggleTrashed(capture(callback)) } returns true
-        listener.onDoubleTap(DoubleTapZone.CENTER_BOTTOM, 0.5f, 0.8f)
-        verify(exactly = 0) { viewModel.showOverlay(any()) }
-        assertEquals(0, pendingUndoTrigger.intValue)
-        callback.captured(7L)
-        verify(exactly = 0) { viewModel.showOverlay(any()) }
-        assertEquals(7L, pendingUndoId.value)
-        assertEquals(1, pendingUndoTrigger.intValue)
     }
 
     @Test
@@ -162,7 +138,6 @@ class PlayerGestureListenerTest {
         listener.onDoubleTap(DoubleTapZone.CENTER_BOTTOM, 0.5f, 0.8f)
         assertEquals(1, toggles)
         verify(exactly = 0) { viewModel.toggleTrashed(any()) }
-        assertEquals(0, pendingUndoTrigger.intValue)
     }
 
     @Test
@@ -246,8 +221,7 @@ class PlayerGestureListenerTest {
         every { context.getSystemService(android.content.Context.AUDIO_SERVICE) } returns audio
         every { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) } returns 0
         val zeroVolumeListener = createGestureListener(
-            GestureBindingDeps(context, window, exoPlayer, viewModel, uiState, rippleEvent, pendingUndoId,
-                pendingUndoTrigger),
+            GestureBindingDeps(context, window, exoPlayer, viewModel, uiState, rippleEvent),
             PlayerActions({}, { _, _ -> }, {}),
         )
         zeroVolumeListener.onVolumeChanged(1f)

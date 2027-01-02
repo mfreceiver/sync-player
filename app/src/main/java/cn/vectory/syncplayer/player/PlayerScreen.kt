@@ -137,12 +137,6 @@ internal fun PlayerScreen(
     }.collectAsStateWithLifecycle(initialValue = false)
     val overlayState by viewModel.overlayState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    val pendingUndoTriggerState = remember { mutableIntStateOf(0) }
-    val pendingUndoTrigger by pendingUndoTriggerState
-    // The video id captured at toggle time, used as expectedId for the undo Snackbar so a
-    // stale Snackbar (from an earlier video) never undoes a newer toggle.
-    val pendingUndoIdState = remember { mutableStateOf<Long?>(null) }
-    val pendingUndoId by pendingUndoIdState
     // NOTE: currentPosition (200 ms high-frequency flow) is intentionally NOT
     // subscribed here. The only top-level consumer used to be `seekDisplayProgress`,
     // The narrow Aurora progress components subscribe on their own so
@@ -320,8 +314,6 @@ internal fun PlayerScreen(
                 gestureView = gestureView,
                 uiState = uiStateRef,
                 rippleEvent = rippleEventState,
-                pendingUndoId = pendingUndoIdState,
-                pendingUndoTrigger = pendingUndoTriggerState,
             ),
             actions = PlayerActions(
                 togglePlay = { togglePlay() },
@@ -365,13 +357,6 @@ internal fun PlayerScreen(
     )
 
     BackHandler { doExit() }
-
-    PlayerUndoSnackbarEffect(
-        pendingUndoTrigger = pendingUndoTrigger,
-        pendingUndoId = pendingUndoId,
-        snackbarHostState = snackbarHostState,
-        onUndo = { expectedId -> viewModel.undoDelete(expectedId = expectedId) },
-    )
 
     PlayerErrorSnackbarEffect(
         error = uiState.error,
@@ -424,9 +409,7 @@ internal fun PlayerScreen(
                         if (!trashTogglePending) {
                             trashTogglePending = true
                             trashErrorSeqAtStart = uiState.error?.seq
-                            val accepted = viewModel.toggleTrashed { completedId ->
-                                pendingUndoIdState.value = completedId
-                                pendingUndoTriggerState.intValue++
+                            val accepted = viewModel.toggleTrashed {
                                 if (currentVideoId == activeId) {
                                     trashTogglePending = false
                                 }

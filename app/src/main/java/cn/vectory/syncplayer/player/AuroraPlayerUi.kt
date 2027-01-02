@@ -172,9 +172,10 @@ internal object AuroraTokens {
     val AuroraEdgePadding = GlassTokens.gutter
     val AuroraTopRowHeight = 48.dp
     val AuroraTopBarGap = GlassTokens.gap
-    // Shrunk card height is 116dp (48dp progress+time row + 64dp controls + 4dp bottom padding).
+    // Card height is 104dp: 48dp progress+time row overlapped by 12dp with 64dp control row + 4dp bottom padding.
     val AuroraBottomInset = 48.dp
     val AuroraProgressTouchHeight = 48.dp
+    val AuroraControlRowOverlap = 12.dp
     val AuroraControlRowBottomPadding = 4.dp
     val AuroraTrackInset = 12.dp
     val AuroraProgressHeight = 4.dp
@@ -589,10 +590,36 @@ internal fun AuroraBottomArea(
             .padding(bottom = AuroraTokens.AuroraControlRowBottomPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (visibility.showProgressZone) {
+        if (visibility.showProgressZone && visibility.showControlRow) {
+            // Overlap unused lower touch padding of the track row and upper padding of the
+            // control row so icons sit closer to the timeline without shrinking touch targets.
+            Layout(
+                modifier = Modifier.fillMaxWidth(),
+                content = {
+                    AuroraProgressAndTime(viewModel, exoPlayer, durationMs)
+                    AuroraControlRow(
+                        isPlaying = isPlaying,
+                        onTogglePlay = onTogglePlay,
+                        onBack10 = onBack10,
+                        onForward10 = onForward10,
+                        onPreviousVideo = onPreviousVideo,
+                        onNextVideo = onNextVideo,
+                    )
+                },
+            ) { children, constraints ->
+                val progress = children[0].measure(constraints.copy(minHeight = 0))
+                val controls = children[1].measure(constraints.copy(minHeight = 0))
+                val overlapPx = AuroraTokens.AuroraControlRowOverlap.roundToPx()
+                val controlsY = (progress.height - overlapPx).coerceAtLeast(0)
+                val height = maxOf(progress.height, controlsY + controls.height)
+                layout(constraints.maxWidth, height) {
+                    progress.placeRelative(0, 0)
+                    controls.placeRelative(0, controlsY)
+                }
+            }
+        } else if (visibility.showProgressZone) {
             AuroraProgressAndTime(viewModel, exoPlayer, durationMs)
-        }
-        if (visibility.showControlRow) {
+        } else if (visibility.showControlRow) {
             AuroraControlRow(
                 isPlaying = isPlaying,
                 onTogglePlay = onTogglePlay,
@@ -1263,7 +1290,7 @@ private fun seekDelta(deltaMs: Long): String = stringResource(
 )
 
 internal fun isSidePlayerOverlay(overlay: PlayerOverlay): Boolean = when (overlay) {
-    is PlayerOverlay.Volume, is PlayerOverlay.Brightness, is PlayerOverlay.Skip -> true
+    is PlayerOverlay.Volume, is PlayerOverlay.Brightness -> true
     else -> false
 }
 
@@ -1298,11 +1325,9 @@ private fun SideLevel(overlay: PlayerOverlay, percent: Int) {
     }
 }
 
-private fun isLeftSideOverlay(overlay: PlayerOverlay): Boolean =
-    overlay is PlayerOverlay.Brightness || (overlay is PlayerOverlay.Skip && overlay.deltaMs < 0)
+private fun isLeftSideOverlay(overlay: PlayerOverlay): Boolean = overlay is PlayerOverlay.Brightness
 
-private fun isRightSideOverlay(overlay: PlayerOverlay): Boolean =
-    overlay is PlayerOverlay.Volume || (overlay is PlayerOverlay.Skip && overlay.deltaMs >= 0)
+private fun isRightSideOverlay(overlay: PlayerOverlay): Boolean = overlay is PlayerOverlay.Volume
 
 @Composable
 internal fun AuroraTopOverlayContent(
@@ -1441,6 +1466,8 @@ private fun auroraOverlayText(overlay: PlayerOverlay): String = when (overlay) {
     is PlayerOverlay.Next -> stringResource(R.string.player_overlay_next)
     is PlayerOverlay.NoPrevious -> stringResource(R.string.player_overlay_no_previous)
     is PlayerOverlay.NoNext -> stringResource(R.string.player_overlay_no_next)
+    is PlayerOverlay.Trashed -> stringResource(R.string.player_overlay_trashed)
+    is PlayerOverlay.Restored -> stringResource(R.string.player_overlay_restored)
     is PlayerOverlay.Orientation -> if (overlay.mode == OrientationMode.FULLSCREEN) {
         stringResource(R.string.player_overlay_orientation_fullscreen)
     } else {
@@ -1455,6 +1482,8 @@ private fun auroraOverlayIcon(overlay: PlayerOverlay): ImageVector = when (overl
     is PlayerOverlay.Previous -> Icons.Filled.SkipPrevious
     is PlayerOverlay.Next -> Icons.Filled.SkipNext
     is PlayerOverlay.NoPrevious, is PlayerOverlay.NoNext -> Icons.Filled.Block
+    is PlayerOverlay.Trashed -> Icons.Filled.Delete
+    is PlayerOverlay.Restored -> Icons.Filled.RestoreFromTrash
     is PlayerOverlay.Orientation -> if (overlay.mode == OrientationMode.FULLSCREEN) {
         Icons.Filled.Fullscreen
     } else {

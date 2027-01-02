@@ -10,7 +10,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.media3.common.MediaItem
@@ -21,10 +20,7 @@ import cn.vectory.syncplayer.R
 import cn.vectory.syncplayer.data.local.entity.PlaybackRecordEntity
 import cn.vectory.syncplayer.data.local.entity.VideoItemEntity
 import cn.vectory.syncplayer.data.model.OrientationPreference
-import cn.vectory.syncplayer.playback.actions.UndoResult
 import io.mockk.clearMocks
-import io.mockk.coEvery
-import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -444,23 +440,18 @@ class PlayerScreenWiringTest {
     }
 
     @Test
-    fun `undo action targets the video captured at toggle time`() {
+    fun `double tap lower center calls toggleTrashed without showing undo snackbar`() {
         showVideo(7L)
         every { viewModel.toggleTrashed(any()) } answers { firstArg<(Long) -> Unit>().invoke(7L); true }
-        coEvery { viewModel.undoDelete(any()) } returns UndoResult.Success
-        // The undo confirmation only stays up for a fixed window and automatic idling would
-        // run straight through it before the action can be clicked: drive the clock by hand.
-        composeRule.mainClock.autoAdvance = false
 
         composeRule.runOnIdle {
             gestureView().gestureListener?.onDoubleTap(GesturePlayerView.DoubleTapZone.CENTER_BOTTOM, 0.5f, 0.8f)
         }
-        val undoLabel = composeRule.activity.getString(R.string.undo_action)
-        advanceUntil { composeRule.onAllNodesWithText(undoLabel).fetchSemanticsNodes().isNotEmpty() }
-        composeRule.onNodeWithText(undoLabel).performClick()
-        composeRule.mainClock.advanceTimeBy(FRAME_SETTLE_MS)
+        composeRule.waitForIdle()
 
-        coVerify(exactly = 1) { viewModel.undoDelete(expectedId = 7L) }
+        verify(exactly = 1) { viewModel.toggleTrashed(any()) }
+        val undoLabel = composeRule.activity.getString(R.string.undo_action)
+        assertTrue(composeRule.onAllNodesWithText(undoLabel).fetchSemanticsNodes().isEmpty())
     }
 
     @Test

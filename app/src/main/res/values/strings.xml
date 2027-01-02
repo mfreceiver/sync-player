@@ -25,6 +25,8 @@
     <string name="player_overlay_next">下一个</string>
     <string name="player_overlay_no_previous">没有上一个</string>
     <string name="player_overlay_no_next">没有下一个</string>
+    <string name="player_overlay_trashed">已移入回收站</string>
+    <string name="player_overlay_restored">已从回收站恢复</string>
     <string name="player_overlay_orientation_fullscreen">全屏</string>
     <string name="player_overlay_orientation_rotation">跟随系统</string>
 
