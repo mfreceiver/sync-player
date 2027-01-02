@@ -579,15 +579,22 @@ internal fun AuroraBottomArea(
     // direct inline control of exoPlayer here is forbidden to avoid breaking switch-while-paused semantics.
     onTogglePlay: () -> Unit,
 ) {
+    val progressOnly = visibility.showProgressZone && !visibility.showControlRow
+    val outerBottomPadding = AuroraTokens.AuroraBottomInset + if (progressOnly) {
+        AuroraTokens.AuroraPlaySize - AuroraTokens.AuroraControlRowOverlap + AuroraTokens.AuroraControlRowBottomPadding
+    } else {
+        0.dp
+    }
+    val cardBottomPadding = if (visibility.showControlRow) AuroraTokens.AuroraControlRowBottomPadding else 0.dp
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .padding(horizontal = AuroraTokens.AuroraEdgePadding)
-            .padding(bottom = AuroraTokens.AuroraBottomInset)
+            .padding(bottom = outerBottomPadding)
             .glassSurface(GlassRole.Viewer, GlassTokens.cardRadius)
-            .padding(bottom = AuroraTokens.AuroraControlRowBottomPadding),
+            .padding(bottom = cardBottomPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (visibility.showProgressZone && visibility.showControlRow) {

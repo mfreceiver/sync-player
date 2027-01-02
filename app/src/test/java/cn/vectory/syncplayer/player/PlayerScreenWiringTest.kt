@@ -239,10 +239,20 @@ class PlayerScreenWiringTest {
     }
 
     @Test
-    fun `gesture seeking with hidden controls does not show speed shortcut`() {
+    fun `gesture seeking with hidden controls keeps progress bar aligned without showing speed shortcut`() {
         showVideo(7L)
+        val visibleTrack = composeRule
+            .onNodeWithTag("player_aurora_progress_track")
+            .fetchSemanticsNode()
+            .boundsInRoot
         uiState.value = uiState.value.copy(showControls = false)
         gestureSeekState.value = gestureSeekState.value.copy(isSeeking = true)
+        val gestureTrack = composeRule
+            .onNodeWithTag("player_aurora_progress_track")
+            .fetchSemanticsNode()
+            .boundsInRoot
+        assertEquals(visibleTrack.top, gestureTrack.top, 0.5f)
+        assertEquals(visibleTrack.bottom, gestureTrack.bottom, 0.5f)
         composeRule.onNodeWithTag("player_aurora_progress_zone").assertExists()
         composeRule.onNodeWithTag("player_speed_shortcut").assertDoesNotExist()
         composeRule.onNodeWithTag("player_aurora_exit").assertDoesNotExist()
